@@ -480,6 +480,7 @@ class AcceptedSceneEditTests(ReviewCase):
         proof = next(directory.glob('package.*.references/studio/' + source['proof_sha256'] + '/proof.json'))
         studio_reference.validate_source(source, active=False, source_archive=proof.parent.parent.parent / 'sources')
 
+    @cases.cold_case
     def test_accepted_scene_reference_preparation_is_independent_of_prompt_form(self):
         import pack_manager
         import studio_reference

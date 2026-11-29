@@ -304,35 +304,27 @@ class AcceptedStudioImageTests(unittest.TestCase):
 
 
 class ProductionStudioSourceTests(unittest.TestCase):
-    def setUp(self):
-        import adoption_workflow as adoption
+    @staticmethod
+    def build(base):
         import production_case_fixtures as fixtures
         import production_execution as execution
-        import production_fixtures as fixture
         import production_operations as workflow
-        from catalog_retrieval import runtime
-        from revision_contract import digest
         from test_production_execution import decisions
-        from visual_continuity import file_ref
 
-        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
-        self.enterContext(fixture.scratch_home(self.base / 'home'))
-        self.addCleanup(runtime.configure_pack_runtime, None)
-        case = fixtures.create(self.base / 'studio', self.base / 'runtime')
-        self.root, self.settings = case['root'], case['settings']
-        authority = c.load(self.root / 'fixture-authority.json')
+        case = fixtures.create(base / 'studio', base / 'runtime')
+        root = case['root']
+        authority = c.load(root / 'fixture-authority.json')
         authority['grants'][0]['targets'].append('canon:catalog')
-        fixtures.write(self.root / 'fixture-authority.json', authority)
+        fixtures.write(root / 'fixture-authority.json', authority)
         task = case['task']
         task['recording'].update(slot='base.front', sheet_panel=True, subject_map={'robot': 'robot'})
         task['generation']['continuity']['robot'] = 'undecided'
-        fixtures.write(self.root / 'task.json', task)
-        self.run = workflow.prepare(self.root, 'task.json')['run']
-        output = execution.execute(self.root, self.run, decisions_file=decisions(self.root, self.run))
-        self.candidate = output['runs'][0]['candidates'][0]
-        self.row = studio.read_iterations(studio.character_home(self.root, 'robot'))[0]
-        review = workflow.draft_review(self.root, self.run, self.candidate)
+        fixtures.write(root / 'task.json', task)
+        run = workflow.prepare(root, 'task.json')['run']
+        output = execution.execute(root, run, decisions_file=decisions(root, run))
+        candidate = output['runs'][0]['candidates'][0]
+        row = studio.read_iterations(studio.character_home(root, 'robot'))[0]
+        review = workflow.draft_review(root, run, candidate)
         review.update(reviewer='Synthetic test reviewer', observations=[{
             'evidence': 'candidate', 'locator': {'kind': 'whole'},
             'observation': 'A real local synthetic PNG was captured.',
@@ -341,8 +333,44 @@ class ProductionStudioSourceTests(unittest.TestCase):
             conclusion='Synthetic test decision.')
         for check in review['checks']:
             check.update(verdict='pass', observation_indices=[0], reason='Explicit synthetic fixture assessment.')
-        fixtures.write(self.root / 'review.json', review)
-        workflow.review(self.root, self.run, 'review.json')
+        fixtures.write(root / 'review.json', review)
+        workflow.review(root, run, 'review.json')
+        return case, {'run': run, 'candidate': candidate, 'row': row}
+
+    @classmethod
+    def setUpClass(cls):
+        import production_case_fixtures as fixtures
+        cls._case_template = fixtures.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        import adoption_workflow as adoption
+        import production_case_fixtures as fixtures
+        import production_fixtures as fixture
+        import production_operations as workflow
+        from catalog_retrieval import runtime
+        from revision_contract import digest
+        from visual_continuity import file_ref
+
+        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        case, metadata = fixtures.CaseTemplate.for_test(
+            self, self.base, self.build, self._case_template)
+        self.root = case['root']
+        # Promotion changes activation state. Each test owns that state and its
+        # catalog files; only the unchanged synthetic pack sources are shared.
+        runtime_root = self.base / 'runtime'
+        self.settings = fixtures.packs.default_settings(extra_roots=[case['pack']],
+            state_file=runtime_root / 'state.json', cache_dir=runtime_root / 'cache',
+            managed_root=runtime_root / 'managed')
+        runtime_root.mkdir()
+        shutil.copyfile(case['settings'].state_file, self.settings.state_file)
+        shutil.copytree(case['settings'].cache_dir, self.settings.cache_dir)
+        runtime.configure_pack_runtime(self.settings)
+        self.run = metadata['run']
+        self.candidate = metadata['candidate']
+        self.row = metadata['row']
+        # Sheet acceptance pins this Studio's absolute sheet path, so selection
+        # and adoption still run against the private copy for every test.
         selection = workflow.draft_selection(self.root, self.run, self.candidate)
         selection['reason'] = 'Explicit synthetic selection for later reference adoption.'
         fixture.selection(self.root, self.run, selection)

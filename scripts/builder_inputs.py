@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import stat
 from types import MappingProxyType
@@ -63,14 +64,16 @@ class BuilderInputs:
     def read_bytes(self, path: str | Path) -> bytes:
         """Read acquired bytes by relative path or an absolute path inside root."""
         selected = Path(path)
+        if ".." in selected.parts:
+            raise ValueError(f"implementation input is outside its root: {path}")
         if selected.is_absolute():
-            selected = selected.resolve()
+            # Capture already resolved the installation and rejected its links.
+            # Select that edition lexically; later filesystem changes cannot
+            # redirect an immutable input or introduce an external dependency.
             try:
                 selected = selected.relative_to(self.root)
             except ValueError as exc:
                 raise ValueError(f"implementation input is outside its root: {path}") from exc
-        if ".." in selected.parts:
-            raise ValueError(f"implementation input is outside its root: {path}")
         relative = selected.as_posix()
         try:
             return self._content[relative]
@@ -78,7 +81,7 @@ class BuilderInputs:
             raise FileNotFoundError(f"file is not in the acquired implementation: {relative}") from exc
 
 
-def _regular_files(directory: Path, root: Path) -> Iterator[Path]:
+def _regular_files(directory: str, relative: str) -> Iterator[tuple[os.DirEntry[str], str]]:
     """Traverse a source family while rejecting file and directory links.
 
     Inspect directory entries before descending, since rglob can silently omit
@@ -86,26 +89,31 @@ def _regular_files(directory: Path, root: Path) -> Iterator[Path]:
     alongside symbolic links. Missing optional source families are empty.
     """
     try:
-        metadata = directory.lstat()
+        metadata = os.lstat(directory)
     except FileNotFoundError:
         return
     reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     if stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & reparse:
-        raise ValueError(f"implementation input is a link or reparse point: {directory.relative_to(root).as_posix()}")
+        raise ValueError(f"implementation input is a link or reparse point: {relative}")
     if not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError(f"implementation source family is not a directory: {directory.relative_to(root).as_posix()}")
-    for path in sorted(directory.iterdir()):
-        metadata = path.lstat()
-        if stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & reparse:
-            raise ValueError(f"implementation input is a link or reparse point: {path.relative_to(root).as_posix()}")
-        if path.name == "__pycache__":
-            continue
-        if stat.S_ISDIR(metadata.st_mode):
-            yield from _regular_files(path, root)
-        elif stat.S_ISREG(metadata.st_mode):
-            yield path
-        else:
-            raise ValueError(f"implementation input is not a regular file: {path.relative_to(root).as_posix()}")
+        raise ValueError(f"implementation source family is not a directory: {relative}")
+    with os.scandir(directory) as entries:
+        # Keep acquisition and the first invalid-entry diagnostic in name order.
+        for entry in sorted(entries, key=lambda entry: entry.name):
+            selected = f"{relative}/{entry.name}"
+            # DirEntry may hold enumeration-time metadata on Windows. Observe
+            # the current entry before reading it or descending into it.
+            metadata = os.lstat(entry.path)
+            if stat.S_ISLNK(metadata.st_mode) or getattr(metadata, "st_file_attributes", 0) & reparse:
+                raise ValueError(f"implementation input is a link or reparse point: {selected}")
+            if entry.name == "__pycache__":
+                continue
+            if stat.S_ISDIR(metadata.st_mode):
+                yield from _regular_files(entry.path, selected)
+            elif stat.S_ISREG(metadata.st_mode):
+                yield entry, selected
+            else:
+                raise ValueError(f"implementation input is not a regular file: {selected}")
 
 
 def capture(root: Path) -> BuilderInputs:
@@ -116,19 +124,20 @@ def capture(root: Path) -> BuilderInputs:
     validation result. A later operation observes additions, edits and removals.
     """
     root = Path(root).resolve()
-    root_depth = len(root.parts)
     files = []
     for family in ("scripts", *DATA_DIRECTORIES):
-        for path in _regular_files(root / family, root):
-            # The owned traversal yields descendants of this resolved root.
-            # Slice their components without rebuilding every ancestor per file.
-            relative = "/".join(path.parts[root_depth:])
+        for entry, relative in _regular_files(os.fspath(root / family), family):
             if relative in DERIVED_INVENTORIES:
                 continue
             if family == "scripts":
-                if path.suffix in {".pyc", ".pyo"}:
+                dot = entry.name.rfind(".")
+                suffix = entry.name[dot:] if dot > 0 else ""
+                if suffix in {".pyc", ".pyo"}:
                     continue
-                if path.suffix == ".py" and (path.name.startswith("test_") or path.name.endswith("_test.py")):
+                if suffix == ".py" and (entry.name.startswith("test_") or entry.name.endswith("_test.py")):
                     continue
-            files.append(FileInput(relative, path.read_bytes()))
+            with open(entry, "rb") as source:
+                files.append(FileInput(relative, source.read()))
+    # Filesystem enumeration order has no semantic meaning. Canonicalize the
+    # complete inventory once in BuilderInputs, after acquiring current bytes.
     return BuilderInputs(root, tuple(files))

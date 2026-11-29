@@ -726,6 +726,19 @@ def _claim_execution(rows: list[dict], prepared: dict, run: str, claim: dict) ->
     return next((item for item in states.values() if item['authorization_sha256'] in claim['data']['authorizations']), None)
 
 
+def external_settlement_open(loaded) -> bool:
+    """Project pending host results from one verified run's execution history.
+
+    Plan transitions and displayed status use the same lifecycle interpreter.
+    Current authority and saved-input checks stay with their effect owners;
+    this progress query acquires no navigation report or current draft sources.
+    """
+    if not any(row['event'] == 'external-claim' for row in loaded.rows):
+        return False
+    states = accounting.derive(loaded.rows, loaded.prepared, loaded.prepared['run'])
+    return any(state['status'] != 'complete' for state in states.values())
+
+
 def submission_state(rows: list[dict], prepared: dict, run: str, *, sender_alive: bool = False) -> tuple[str, list[dict]]:
     """The submission axis and the started external effects, from formal events only.
 
@@ -2097,11 +2110,9 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
     submission, effects = submission_state(rows, prepared, identifier, sender_alive=_sender_alive(root, claims))
     capture = captures[-1]['data']['capture'] if captures else 'none'
     candidates = [row['sha256'] for row in rows if row['event'] == 'candidate']
-    states = accounting.derive(rows, prepared, identifier)
-    settlement_open = False
+    settlement_open = external_settlement_open(loaded)
     if external_claims:
         capture = 'complete' if len(candidates) == external_claims[-1]['data']['count'] else 'partial' if candidates else 'none'
-        settlement_open = any(entry['status'] != 'complete' for entry in states.values())
     claim = (claims or external_claims or [None])[-1]
     execution_state = _claim_execution(rows, prepared, identifier, claim) if claim else None
     candidate_states = [workflow.candidate_state(root, identifier, key, loaded=loaded) for key in candidates]

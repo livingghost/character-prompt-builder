@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026.11.29.3
+
+- Give each validation command and its children a private runtime, copying a
+  completed catalog seed into independent databases while keeping state,
+  reading records and operation logs separate between commands.
+- Reuse completed immutable catalog views after acquiring matching current
+  pack and implementation bytes. Bound retained data and attach fresh input
+  owners and runtime-specific diagnostics to each request.
+- Acquire source names and current node metadata together during directory
+  traversal, preserving full content hashing and link checks without repeatedly
+  deriving the same relative paths.
+- Hash current file bytes at publication instead of trusting metadata-identical
+  cached digests, while retaining read-only report reuse. Keep product-root
+  isolation tests independent of the validation directory's location.
+- Retain bounded lexical path checks and immutable projections of acquired
+  implementation indexes and route manifests. Keep current file checks and
+  independent editable exports at every receiving boundary.
+- Reduce repeated search normalization, canonical model construction and
+  dependency traversal while preserving complete input validation and order.
+- Reuse validation of exact acquired pack and implementation inputs while
+  retaining current discovery, schema ownership, lock requirements and
+  independent source checks before publication.
+- Keep record order, nested fields and search results identical when a
+  catalog is returned from its construction or reopened from storage.
+- Use the current input inspection for each work-plan decision and retain
+  the inspection returned after a stage change instead of rebuilding its view.
+- Share one acquired dispatcher runtime from editable input evidence through
+  target projection and compilation, retaining a fresh publication check.
+- Reuse immutable JSON parsing and reading-ledger structure under bounded
+  process caches. Every reading still acquires current bytes and checks live
+  resource paths; a ledger append uses the bytes acquired under its writer lock.
+- Construct completed test preconditions at their owning suite boundary and
+  give each case independent editable files. Preserve actual construction,
+  process isolation, changed-source and publication checks at their boundaries.
+- Keep check output and child temporary files inside the selected validation
+  directory, and share the CPU budget across suites and native numeric workers.
+
 ## 2026.11.29.2
 
 - Ground revisions in the current request, distinguishing an authored proposal

@@ -19,6 +19,7 @@ import tempfile
 import unittest
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 import production_case_fixtures as cases
 import production_diagnostics
 import production_inputs
@@ -95,15 +96,13 @@ class ChoiceReports:
         return found
 
 
-class AuthoredChoiceReportTests(ChoiceReports, unittest.TestCase):
+class AuthoredChoiceReportTests(ChoiceReports, input_cases.SourceInputFixture, unittest.TestCase):
     """A text task and an external task drafted from nothing, then edited one choice at a time."""
 
     save_choices = input_fixtures.InputToolsTests.save_choices
     prepared_source = input_fixtures.InputToolsTests.prepared_source
     external_choice = input_fixtures.InputToolsTests.external_choice
 
-    def setUp(self):
-        input_fixtures.InputToolsTests.setUp(self, draft=False)
 
     def begin(self) -> None:
         import work_ledger
@@ -197,20 +196,9 @@ class AuthoredChoiceReportTests(ChoiceReports, unittest.TestCase):
         self.assert_guidance(owner)
 
 
-class DispatcherChoiceReportTests(ChoiceReports, unittest.TestCase):
+class DispatcherChoiceReportTests(ChoiceReports, input_cases.DispatcherInputFixture, unittest.TestCase):
     """A complete synthetic image task whose draft is edited one choice at a time."""
 
-    def setUp(self):
-        import production_case_fixtures as cases
-        import production_fixtures
-        from catalog_retrieval import runtime
-        temporary = tempfile.TemporaryDirectory(prefix='cpb-choice-reports-')
-        self.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        self.enterContext(production_fixtures.scratch_home(base / 'home'))
-        self.case = cases.create(base / 'studio', base / 'runtime', with_upscale=True)
-        self.root = self.case['root']
-        self.addCleanup(runtime.configure_pack_runtime, None)
 
     def draft(self, task: str = 'task.json', directory: str = 'draft') -> tuple[dict, dict]:
         result = authoring_fixtures.authoring_inputs(self.root, task, directory)

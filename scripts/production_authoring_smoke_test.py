@@ -13,17 +13,18 @@ import tempfile
 import unittest
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 import production_case_fixtures as cases
 import production_authoring as authored
 import production_inputs as inputs
 import production_inputs_smoke_test as fixtures
 
 
-class CommonAuthoringTests(unittest.TestCase):
+class CommonAuthoringTests(input_cases.SourceInputFixture, unittest.TestCase):
     save_choices = fixtures.InputToolsTests.save_choices
 
     def setUp(self):
-        fixtures.InputToolsTests.setUp(self, draft=False)
+        input_cases.SourceInputFixture.setUp(self)
         import work_ledger
         self.work = work_ledger.begin(self.root, 'Synthetic editable authoring.', ['Compose'])
         self.task['task_id'] = self.work['task_id']
@@ -233,21 +234,9 @@ class InitialCLITests(unittest.TestCase):
         self.assertTrue(result['next_actions'])
 
 
-class DispatcherAuthoringTests(unittest.TestCase):
-    def setUp(self):
-        import tempfile
-        from pathlib import Path
-        import production_fixtures
-        import production_case_fixtures as cases
-        from catalog_retrieval import runtime
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        self.enterContext(production_fixtures.scratch_home(base / 'home'))
-        self.case = cases.create(base / 'studio', base / 'runtime', with_upscale=True)
-        self.root = self.case['root']
-        self.addCleanup(runtime.configure_pack_runtime, None)
+class DispatcherAuthoringTests(input_cases.DispatcherInputFixture, unittest.TestCase):
 
+    @cases.cold_case
     def test_standalone_document_edits_change_new_inputs_and_preserve_captured_revisions(self):
         import production_operations as workflow
         drafted = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'editor')

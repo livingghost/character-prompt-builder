@@ -25,6 +25,7 @@ import production_fixtures as fixtures
 import production_inputs as inputs
 import production_operations as workflow
 from reading_fixtures import fixture_reading
+from test_production_identity import IdentityAuthoringFixture
 import work_ledger
 
 
@@ -335,26 +336,38 @@ class ActualWorkProjectionTests(unittest.TestCase):
 
 
 class SavedAuthoringWorkTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='cpb-authoring-work-')
-        self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.root = base / 'studio'
-        self.root.mkdir()
-        self.enterContext(fixtures.scratch_home(base / 'home'))
-        self.enterContext(patch.dict(os.environ, {'CPB_READS_LEDGER': str(self.root / 'work/reads.jsonl')}))
-        task_id = work_ledger.begin(self.root, 'Navigation title only.', ['Compose the text.'])['task_id']
-        self.task = {'task_id': task_id, 'route': 'development', 'features': [],
+    @staticmethod
+    def build(base):
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        root = base / 'studio'
+        root.mkdir()
+        os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+        task_id = work_ledger.begin(root, 'Navigation title only.', ['Compose the text.'])['task_id']
+        task = {'task_id': task_id, 'route': 'development', 'features': [],
             'sources': [source_row('original', 'definition.json'), source_row('method', 'method.txt')],
             'delivery': {'path': 'delivery.txt', 'translation_notes': None},
             'criteria': [{'id': 'connection', 'strength': 'hard', 'text': 'The text states the shell connection.'}],
             'world_views': []}
-        self.write('definition.json', DEFINITION)
-        self.write('method.txt', 'An earlier catalog display convention.')
-        self.write('delivery.txt', 'A catalog description of the connected shell.\n')
-        fixtures.task(self.root, self.task)
-        self.write('task.json', self.task)
-        self.write('request.txt', 'Describe the shell character in a catalog display.\n')
+        cases.write(root / 'definition.json', DEFINITION)
+        cases.write(root / 'method.txt', 'An earlier catalog display convention.')
+        cases.write(root / 'delivery.txt', 'A catalog description of the connected shell.\n')
+        fixtures.task(root, task)
+        cases.write(root / 'task.json', task)
+        cases.write(root / 'request.txt', 'Describe the shell character in a catalog display.\n')
+        return {'root': root, 'settings': runtime.selected_pack_settings()}, {'task': task}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, SavedAuthoringWorkTests.build)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='cpb-authoring-work-')
+        self.addCleanup(self.temp.cleanup)
+        case, metadata = cases.CaseTemplate.for_test(self, Path(self.temp.name), SavedAuthoringWorkTests.build,
+            getattr(type(self), '_case_template', None))
+        self.root = case['root']
+        self.task = metadata['task']
 
     def write(self, path, value):
         cases.write(self.root / path, value)
@@ -703,38 +716,6 @@ class SavedAuthoringWorkTests(unittest.TestCase):
             self.assertTrue(workflow.world_views(held.source_root('world_views'), reopened['choices']['authoring']['task'],
                 lambda base, path, space='studio': held.read(path)))
 
-    def test_rejected_state_owner_change_can_complete_as_a_new_compose(self):
-        from test_production_identity import IdentityAuthoringTests
-        from production_diagnostics import ProductionError
-        from production_source_acquisition import acquire_source
-        helper = IdentityAuthoringTests()
-        helper.setUp()
-        self.addCleanup(helper.doCleanups)
-        first, choices = helper.draft_identity(graph=True)
-        graph_file = choices['authoring']['documents']['state_graphs']['file']
-        graphs = c.load(helper.root / graph_file)
-        graphs[0]['identity_contract']['identity']['outline'] = 'A closed solid disc.'
-        (helper.root / graph_file).write_bytes(c.encoded(graphs))
-        (helper.root / first['choices_file']).write_bytes(c.encoded(choices))
-        descriptor = copy.deepcopy(helper.task['sources'][0])
-        descriptor['path'] = graph_file
-        (helper.root / 'replacement-source.json').write_bytes(c.encoded(descriptor))
-        with self.assertRaises(ProductionError) as caught:
-            acquire_source(helper.root, first['choices_file'], 'replacement-source.json')
-        diagnostic = caught.exception.diagnostic.as_dict()
-        action = diagnostic['next_action']['argv']
-        snapshot_path = action[action.index('--choices') + 1]
-        composed = inputs.draft_inputs(helper.root, None, 'fresh-state', source_choices=snapshot_path)
-        current = composed['choices']
-        current['reading'] = copy.deepcopy(choices['reading'])
-        built = helper.build_identity(composed, current, 'fresh-state-built')
-        self.assertTrue(built['ok'], built.get('unresolved'))
-        task = c.load(helper.root / built['inputs']['production-task']['path'])
-        restored = c.load(helper.root / task['generation']['state_graphs'])
-        self.assertEqual(restored[0]['identity_contract']['identity']['outline'], 'A closed solid disc.')
-        self.assertEqual((helper.root / 'canon.json').read_bytes(), helper.raw)
-        self.assertEqual({row['id'] for row in composed['retained_identity_sources']['sources']},
-                         {'canon', 'state:A:identity_contract'})
 
     def test_inspect_names_retained_requirement_owners_and_public_context_repair(self):
         draft = self.start()
@@ -973,6 +954,38 @@ class SavedAuthoringWorkTests(unittest.TestCase):
         basis = c.load(self.root / recovered['authoring_work']['basis'])
         self.assertEqual(basis['request'], retained_request.read_text(encoding='utf-8'))
         self.assertEqual(basis['subjects'], {'shell': ['original']})
+
+
+class IdentityComposeTests(IdentityAuthoringFixture, unittest.TestCase):
+    def test_rejected_state_owner_change_can_complete_as_a_new_compose(self):
+        from production_diagnostics import ProductionError
+        from production_source_acquisition import acquire_source
+        helper = self
+        first, choices = helper.draft_identity(graph=True)
+        graph_file = choices['authoring']['documents']['state_graphs']['file']
+        graphs = c.load(helper.root / graph_file)
+        graphs[0]['identity_contract']['identity']['outline'] = 'A closed solid disc.'
+        (helper.root / graph_file).write_bytes(c.encoded(graphs))
+        (helper.root / first['choices_file']).write_bytes(c.encoded(choices))
+        descriptor = copy.deepcopy(helper.task['sources'][0])
+        descriptor['path'] = graph_file
+        (helper.root / 'replacement-source.json').write_bytes(c.encoded(descriptor))
+        with self.assertRaises(ProductionError) as caught:
+            acquire_source(helper.root, first['choices_file'], 'replacement-source.json')
+        diagnostic = caught.exception.diagnostic.as_dict()
+        action = diagnostic['next_action']['argv']
+        snapshot_path = action[action.index('--choices') + 1]
+        composed = inputs.draft_inputs(helper.root, None, 'fresh-state', source_choices=snapshot_path)
+        current = composed['choices']
+        current['reading'] = copy.deepcopy(choices['reading'])
+        built = helper.build_identity(composed, current, 'fresh-state-built')
+        self.assertTrue(built['ok'], built.get('unresolved'))
+        task = c.load(helper.root / built['inputs']['production-task']['path'])
+        restored = c.load(helper.root / task['generation']['state_graphs'])
+        self.assertEqual(restored[0]['identity_contract']['identity']['outline'], 'A closed solid disc.')
+        self.assertEqual((helper.root / 'canon.json').read_bytes(), helper.raw)
+        self.assertEqual({row['id'] for row in composed['retained_identity_sources']['sources']},
+                         {'canon', 'state:A:identity_contract'})
 
 
 if __name__ == '__main__':

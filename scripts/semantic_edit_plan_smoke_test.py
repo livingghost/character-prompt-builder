@@ -140,16 +140,26 @@ def synthetic_external_record(plan, model_id='example-editor'):
 
 
 class SemanticEditPlanTests(unittest.TestCase):
+    """Private plan mutations against a class-owned default pack runtime."""
+
+    @staticmethod
+    def build(base):
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        root = base / 'studio'
+        plan = setup_plan(root)
+        return {'root': root, 'settings': runtime.selected_pack_settings()}, {'plan': plan}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        from production_fixtures import scratch_home
-        from catalog_retrieval.runtime import configure_pack_runtime
-        self.enterContext(scratch_home(self.root / 'home'))
-        configure_pack_runtime(None)
-        self.addCleanup(configure_pack_runtime, None)
-        self.plan = setup_plan(self.root)
+        case, metadata = cases.CaseTemplate.for_test(self, Path(self.temp.name), self.build, self._case_template)
+        self.root = case['root']
+        self.plan = metadata['plan']
 
     def validate(self):
         return inputs.validate(self.plan, self.root)
@@ -808,16 +818,15 @@ class SemanticEditPlanTests(unittest.TestCase):
 
 
 class ExternalPromptInputTests(unittest.TestCase):
-    def setUp(self):
-        from production_fixtures import scratch_home
+    """Independent request files against one immutable synthetic pack."""
+
+    @staticmethod
+    def build(base):
         from catalog_retrieval.runtime import configure_pack_runtime
-        import production_case_fixtures as cases
         import pack_manager as packs
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.enterContext(scratch_home(self.root / 'home'))
-        pack = cases.create_pack(self.root / 'pack')
+        root = base / 'studio'
+        runtime = base / 'runtime'
+        pack = cases.create_pack(runtime / 'pack')
         manifest = c.load(pack / 'pack.json')
         manifest['content']['resource_bindings'].update({
             'prompt-vocabulary': 'resources/vocabulary.json',
@@ -841,12 +850,23 @@ class ExternalPromptInputTests(unittest.TestCase):
                           'tag_separator': 'comma and space',
                           'block_order': ['content', 'optional controls']}]})
         packs.write_lock(pack)
-        settings = packs.default_settings(extra_roots=[pack], state_file=self.root / 'state.json',
-            cache_dir=self.root / 'cache', managed_root=self.root / 'managed')
+        settings = packs.default_settings(extra_roots=[pack], state_file=runtime / 'state.json',
+            cache_dir=runtime / 'cache', managed_root=runtime / 'managed')
         packs.save_state(settings.state_file, {'pack_roots': [], 'enabled_packs': [cases.PACK_ID]})
         configure_pack_runtime(settings)
-        self.addCleanup(configure_pack_runtime, None)
-        self.plan = setup_text_only_plan(self.root)
+        plan = setup_text_only_plan(root)
+        return {'root': root, 'settings': settings, 'pack': pack}, {'plan': plan}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        case, metadata = cases.CaseTemplate.for_test(self, Path(self.temp.name), self.build, self._case_template)
+        self.root = case['root']
+        self.plan = metadata['plan']
 
     def request(self, value):
         write(self.root, 'request.json', value)
@@ -1907,18 +1927,19 @@ class SemanticEditSuppliedDispatchTests(unittest.TestCase):
 
 
 class SemanticEditProductionTests(unittest.TestCase):
-    def setUp(self):
+    @staticmethod
+    def build(base):
         import production_fixtures as fixture
         import work_ledger as ledger
-        self.fixture = fixture
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.enterContext(fixture.scratch_home(base / 'home'))
-        self.root = base / 'studio'
-        self.plan = setup_plan(self.root)
-        entry = ledger.begin(self.root, 'Synthetic product background editing', ['prepare', 'review'])
-        self.task = {'task_id': entry['task_id'], 'route': 'generation',
+        import os
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        settings = runtime.selected_pack_settings()
+        root = base / 'studio'
+        plan = setup_plan(root)
+        os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+        entry = ledger.begin(root, 'Synthetic product background editing', ['prepare', 'review'])
+        task = {'task_id': entry['task_id'], 'route': 'generation',
                      'features': ['semantic-instruction-edit', 'instruction-edit'],
                      'sources': [{'id': 'source-scene', 'path': 'scene.png', 'role': 'accepted-source',
                                   'disposition': 'applied', 'locator': 'whole', 'reason': 'Synthetic product scene.'},
@@ -1929,10 +1950,24 @@ class SemanticEditProductionTests(unittest.TestCase):
                      'criteria': [{'id': 'wall', 'strength': 'hard', 'text': 'Requested wall edit is visible.'},
                                   {'id': 'geometry', 'strength': 'hard', 'text': 'Product geometry remains stable.'}],
                      'world_views': [], 'semantic_edit': 'edit-plan.json', 'image_input': 'image-input.json'}
-        fixture.task(self.root, self.task, artifact='image', execution='external', focus='supporting-setting')
-        for row in self.task['criteria']:
+        fixture.task(root, task, artifact='image', execution='external', focus='supporting-setting')
+        for row in task['criteria']:
             row['evidence'] = 'image'
-        write(self.root, 'task.json', self.task)
+        write(root, 'task.json', task)
+        return {'root': root, 'settings': settings, 'task': task}, {'plan': plan}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        import production_fixtures as fixture
+        self.fixture = fixture
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        case, metadata = cases.CaseTemplate.for_test(
+            self, Path(self.temp.name), self.build, self._case_template)
+        self.root, self.task, self.plan = case['root'], case['task'], metadata['plan']
 
     def prepared(self):
         import production_operations as workflow

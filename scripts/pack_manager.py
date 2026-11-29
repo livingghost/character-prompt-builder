@@ -392,7 +392,7 @@ def _snapshot_issues(inputs: PackInput, offering: dict[str, Any], model_id: str)
     return [f"{where}: {issue}" for issue in parameter_schema_issues(snapshot, expected, model_key=model_key)]
 
 
-def _all_pack_files(root: Path, *, nodes: dict[str, str] | None = None) -> tuple[list[Path], list[PackIssue]]:
+def _all_pack_files(root: Path, *, nodes: dict[str, str] | None = None) -> tuple[list[tuple[str, Path]], list[PackIssue]]:
     """Inventory every file the pack root itself holds.
 
     The walk is explicit rather than ``rglob`` so a redirecting entry is
@@ -401,13 +401,23 @@ def _all_pack_files(root: Path, *, nodes: dict[str, str] | None = None) -> tuple
     names an ancestor would not terminate.
     """
 
-    files: list[Path] = []
+    files: list[tuple[str, Path]] = []
     issues: list[PackIssue] = []
 
-    def walk(directory: Path) -> None:
-        for path in sorted(directory.iterdir(), key=lambda item: item.name):
-            relative = path.relative_to(root).as_posix()
-            if _is_link(path):
+    def walk(directory: Path, prefix: str) -> None:
+        # Keep each relative name with its file instead of deriving it again
+        # for sorting, hashing and document acquisition. Inspect current node
+        # metadata once; directory-entry metadata can predate an earlier read.
+        with os.scandir(directory) as entries:
+            children = sorted(entries, key=lambda entry: entry.name)
+        for entry in children:
+            relative = prefix + entry.name
+            path = Path(entry.path)
+            try:
+                metadata = os.lstat(entry.path)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(metadata.st_mode) or (os.name == "nt" and path.is_junction()):
                 if nodes is not None:
                     nodes[relative] = "link"
                 issues.append(
@@ -418,17 +428,17 @@ def _all_pack_files(root: Path, *, nodes: dict[str, str] | None = None) -> tuple
                         relative,
                     )
                 )
-            elif path.is_dir():
+            elif stat.S_ISDIR(metadata.st_mode):
                 if nodes is not None:
                     nodes[relative] = "directory"
-                walk(path)
-            elif path.is_file():
+                walk(path, relative + "/")
+            elif stat.S_ISREG(metadata.st_mode):
                 if nodes is not None:
                     nodes[relative] = "file"
-                files.append(path)
+                files.append((relative, path))
 
-    walk(root)
-    files.sort(key=lambda item: item.relative_to(root).as_posix())
+    walk(root, "")
+    files.sort(key=lambda item: item[0])
     return files, issues
 
 
@@ -496,6 +506,7 @@ class PackInput:
     exists: bool
     commons: bool
     _documents: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    _media_types: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def read(cls, root: Path, *, manifest: AcquiredFile | None = None,
@@ -506,10 +517,10 @@ class PackInput:
         nodes: dict[str, str] = {}
         paths, issues = _all_pack_files(root, nodes=nodes)
         files = {
-            path.relative_to(root).as_posix(): (
-                manifest if path.name == "pack.json" and path.parent == root and manifest is not None
-                else AcquiredFile.read(path, path.relative_to(root).as_posix())
-            ) for path in paths
+            relative: (
+                manifest if relative == "pack.json" and manifest is not None
+                else AcquiredFile.read(path, relative)
+            ) for relative, path in paths
         }
         # A manifest acquired by discovery remains part of this input even if
         # its source disappears before the rest of the inventory is acquired.
@@ -544,8 +555,14 @@ class PackInput:
         if self.issues:
             raise PackError(self.issues[0].message)
         return [{"path": relative, "bytes": item.size, "sha256": item.sha256,
-                 "media_type": _media_type(Path(relative)), "role": _file_role(relative)}
+                 "media_type": self.media_type(relative), "role": _file_role(relative)}
                 for relative, item in self.files.items() if relative != "pack.lock.json"]
+
+    def media_type(self, relative: str) -> str:
+        """Use explicitly captured validation policy, or the ordinary MIME lookup."""
+        if self._media_types is not None:
+            return self._media_types[relative]
+        return _media_type(Path(relative))
 
     def snapshot(self, pack_id: str) -> dict[str, Any]:
         if self.issues:
@@ -890,9 +907,8 @@ def _validate_asset_contract(
                     )
                 )
         else:
-            actual_path = root / relative
             if (
-                _media_type(actual_path) != expected_media_type
+                inputs.media_type(relative) != expected_media_type
                 or inputs.files[relative].sha256 != expected_sha256
             ):
                 issues.append(

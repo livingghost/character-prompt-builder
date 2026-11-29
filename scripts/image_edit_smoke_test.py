@@ -14,6 +14,7 @@ import execution_contract as c
 import image_edit as edit
 import production_operations as w
 import production_fixtures as fixture
+import production_case_fixtures as cases
 import work_ledger
 
 
@@ -22,21 +23,58 @@ def png(size=(12, 8), color=(20, 40, 60, 255)):
 
 
 class ImageEditTests(unittest.TestCase):
+    """Run pixel operations and failure boundaries on private prepared Studios."""
+
+    @staticmethod
+    def build(base):
+        import os
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        root = base / 'studio'
+
+        def put(path, value):
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(value if isinstance(value, bytes) else value.encode() if isinstance(value, str) else c.encoded(value))
+
+        work = work_ledger.begin(root, 'Synthetic image operations', ['prepare', 'deliver'])
+        put('source.png', png())
+        put('overlay.png', png((2, 2), (200, 0, 0, 255)))
+        put('delivery.txt', 'Create the specified synthetic plate.')
+        task = {'task_id': work['task_id'], 'route': 'development', 'features': [], 'execution': 'external',
+            'sources': [{'id': name, 'path': name + '.png', 'role': 'world', 'locator': 'whole',
+                'disposition': 'applied', 'reason': 'Synthetic test source.'} for name in ('source', 'overlay')],
+            'delivery': {'path': 'delivery.txt', 'translation_notes': 'Synthetic only.'},
+            'criteria': [{'id': 'pixels', 'strength': 'hard', 'text': 'Observed pixel structure.'}], 'world_views': []}
+        with patch.dict(os.environ, {'CPB_READS_LEDGER': str(root / 'work/reads.jsonl')}):
+            fixture.task(root, task, artifact='image', execution='external', focus='supporting-setting')
+            task['criteria'][0]['evidence'] = 'image'
+            fixture.external_image_input(root, task)
+            put('task.json', task)
+            run = w.prepare(root, 'task.json')['run']
+            fixture.handoff(root, run, 'pixel editor', 'manual')
+            source = next(item['path'] for item in task['sources'] if item['id'] == 'source')
+            plan = {'input_sha256': w.load_run(root, run)[1]['input_sha256'],
+                'source': {'path': source, 'sha256': c.digest(c.read(root / source))},
+                'operations': [{'operation': 'crop', 'box': [1, 2, 7, 6]}],
+                'output': 'art/result.png', 'targets': ['delivery'], 'repair': None,
+                'reason': 'Synthetic declared realization, not artistic assessment.', 'limitations': ['Test only.']}
+            put('edit.json', plan)
+            return {'root': root, 'settings': runtime.selected_pack_settings()}, {'task': task, 'run': run, 'plan': plan}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
-        task=work_ledger.begin(self.root,'Synthetic image operations',['prepare','deliver'])
-        self.put('source.png',png());self.put('overlay.png',png((2,2),(200,0,0,255)));self.put('delivery.txt','Create the specified synthetic plate.')
-        self.task={'task_id':task['task_id'],'route':'development','features':[], 'execution':'external',
-          'sources':[{'id':name,'path':name+'.png','role':'world','locator':'whole','disposition':'applied','reason':'Synthetic test source.'} for name in ('source','overlay')],
-          'delivery':{'path':'delivery.txt','translation_notes':'Synthetic only.'},
-          'criteria':[{'id':'pixels','strength':'hard','text':'Observed pixel structure.'}],'world_views':[]}
-        fixture.task(self.root,self.task,artifact='image',execution='external',focus='supporting-setting');self.task['criteria'][0]['evidence']='image'
-        fixture.external_image_input(self.root,self.task)
-        self.put('task.json',self.task);self.run=w.prepare(self.root,'task.json')['run'];fixture.handoff(self.root,self.run,'pixel editor','manual')
-        self.plan={'input_sha256':w.load_run(self.root,self.run)[1]['input_sha256'],
-          'source':self.source('source.png'),'operations':[{'operation':'crop','box':[1,2,7,6]}],
-          'output':'art/result.png','targets':['delivery'],'repair':None,'reason':'Synthetic declared realization, not artistic assessment.','limitations':['Test only.']}
-        self.put('edit.json',self.plan)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        case, metadata = cases.CaseTemplate.for_test(self, Path(self.temp.name), self.build, self._case_template)
+        self.root = case['root']
+        self.task = metadata['task']
+        self.run = metadata['run']
+        self.plan = metadata['plan']
+
     def put(self,path,value):
         p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True)
         p.write_bytes(value if isinstance(value,bytes) else value.encode() if isinstance(value,str) else c.encoded(value));return p

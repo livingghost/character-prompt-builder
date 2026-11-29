@@ -10,7 +10,7 @@ import read_context
 import operation_context as _operation_context
 
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 import json
 from pathlib import Path
 import shutil
@@ -212,9 +212,12 @@ def _imports(path: Path, package: str, tree: ast.Module | None = None) -> tuple[
     if tree is None:
         tree = ast.parse(c.read(path).decode('utf-8'))
     names, literals = set(), set()
-    for node in ast.walk(tree):
+    pending = [tree]
+    while pending:
+        node = pending.pop()
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
+            continue
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ''
             if node.level:
@@ -223,15 +226,66 @@ def _imports(path: Path, package: str, tree: ast.Module | None = None) -> tuple[
             if base:
                 names.add(base)
             names.update(f'{base}.{alias.name}' if base else alias.name for alias in node.names)
+            continue
         elif isinstance(node, ast.Call) and getattr(node.func, 'attr', getattr(node.func, 'id', None)) == 'import_module':
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 names.add(node.args[0].value)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            literals.add(node.value)
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                literals.add(node.value)
+            continue
+        elif isinstance(node, ast.Name):
+            continue
+        # Identifiers, operators and expression contexts have no import or
+        # literal children. Inspect the remaining fields directly instead of
+        # yielding every node through ast.walk's nested generators.
+        for field in node._fields:
+            value = getattr(node, field, None)
+            if isinstance(value, ast.AST):
+                if value._fields:
+                    pending.append(value)
+            elif isinstance(value, list):
+                pending.extend(child for child in value
+                               if isinstance(child, ast.AST) and child._fields)
     return names, literals
 
 
 IMPLEMENTATION_INDEX = 'config/implementation-files.json'
+_IMPLEMENTATION_INDEX_CACHE_BYTES = 64 * 1024
+
+
+@dataclass(frozen=True)
+class _ImplementationIndex:
+    files: tuple[str, ...]
+    sources: tuple[tuple[str, str], ...]
+    inventories: tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def _parse_implementation_index(raw: bytes) -> _ImplementationIndex:
+    """Project exact acquired index bytes into immutable validation inputs."""
+    try:
+        value = c.decode(raw)
+        files = value['files']
+        sources = value['sources']
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f'{IMPLEMENTATION_INDEX} is missing or invalid; run scripts/rebuild_metadata.py') from exc
+    if (not isinstance(files, list) or any(not isinstance(item, str) or not item for item in files)
+            or not isinstance(sources, dict)
+            or any(not isinstance(key, str) or not isinstance(digest, str) for key, digest in sources.items())):
+        raise ValueError(f'{IMPLEMENTATION_INDEX} must list file paths and module digests; run scripts/rebuild_metadata.py')
+    if sorted(sources) != sorted(path for path in files if path.endswith('.py')):
+        raise ValueError(f'{IMPLEMENTATION_INDEX} does not record a digest for each listed module; run scripts/rebuild_metadata.py')
+    return _ImplementationIndex(
+        tuple(sorted(set(files) | {IMPLEMENTATION_INDEX})),
+        tuple(sorted(sources.items())),
+        tuple((parent, tuple(path for path in files if path.startswith(parent + '/')))
+              for parent in ('schemas', 'protocols')),
+    )
+
+
+# Only bounded index bytes and their pure projections are retained. Current
+# module contents, path checks and directory inventories are never cached here.
+_cached_implementation_index = lru_cache(maxsize=8)(_parse_implementation_index)
 
 
 def implementation_files() -> list[str]:
@@ -244,35 +298,41 @@ def implementation_files() -> list[str]:
     a listed module changed since it was written, because a changed module may
     import other files, or when the schema directory holds other files.
     """
+    files, _ = _read_implementation_index()
+    return files
+
+
+def _read_implementation_index() -> tuple[list[str], dict[str, tuple[str, int]]]:
+    """Verify the current index and retain the fingerprints it already checked.
+
+    A snapshot pins the same index and module editions this acquisition
+    verified. Publication independently checks their current files again.
+    """
     try:
-        value = c.load(ROOT / IMPLEMENTATION_INDEX)
-        files = value['files']
-        sources = value['sources']
+        raw = c.read(c.local(ROOT, IMPLEMENTATION_INDEX))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError(f'{IMPLEMENTATION_INDEX} is missing or invalid; run scripts/rebuild_metadata.py') from exc
-    if (not isinstance(files, list) or any(not isinstance(item, str) or not item for item in files)
-            or not isinstance(sources, dict)
-            or any(not isinstance(key, str) or not isinstance(digest, str) for key, digest in sources.items())):
-        raise ValueError(f'{IMPLEMENTATION_INDEX} must list file paths and module digests; run scripts/rebuild_metadata.py')
-    if sorted(sources) != sorted(path for path in files if path.endswith('.py')):
-        raise ValueError(f'{IMPLEMENTATION_INDEX} does not record a digest for each listed module; run scripts/rebuild_metadata.py')
+    index = (_cached_implementation_index(raw) if len(raw) <= _IMPLEMENTATION_INDEX_CACHE_BYTES
+             else _parse_implementation_index(raw))
+    acquired = {IMPLEMENTATION_INDEX: (c.digest(raw), len(raw))}
     rebuild = 'Run scripts/rebuild_metadata.py so the index matches the installation, then run the same command again.'
-    for path, expected in sorted(sources.items()):
+    for path, expected in index.sources:
         try:
-            actual = c.file_digest(ROOT, path)[0]
+            actual, size = c.file_digest(ROOT, path)
         except (OSError, ValueError):
             actual = None
         if actual != expected:
             raise ProductionError('IMPLEMENTATION_CHANGED',
                                   f'A module of the installed implementation differs from {IMPLEMENTATION_INDEX}.',
                                   phase='implementation', file=path, expected=expected, actual=actual, required_action=rebuild)
-    for parent in ('schemas', 'protocols'):
+        acquired[path] = (actual, size)
+    for parent, expected in index.inventories:
         listed = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / parent).rglob('*.json'))
-        if listed != [path for path in files if path.startswith(parent + '/')]:
+        if tuple(listed) != expected:
             raise ProductionError('IMPLEMENTATION_CHANGED',
                                   f'The {parent} directory differs from the files {IMPLEMENTATION_INDEX} lists for it.',
                                   phase='implementation', file=parent, required_action=rebuild)
-    return sorted(set(files) | {IMPLEMENTATION_INDEX})
+    return list(index.files), acquired
 
 
 def implementation_closure(*, parsed: Mapping[Path, ast.Module] | None = None) -> list[str]:
@@ -513,13 +573,13 @@ def snapshot(root: Path, task_path: str, *, captured: dict[str, bytes] | None = 
     # acquiring that source again.
     knowledge = {record['path']: {'space': 'skill', **record}
                  for record in route['document_records'].values()}
-    skill_files = set(implementation_files()) | set(knowledge)
+    skill_files, acquired = _read_implementation_index()
     implementation = []
-    for path in sorted(skill_files):
+    for path in sorted(set(skill_files) | set(knowledge)):
         if path in knowledge:
             implementation.append(knowledge[path])
             continue
-        key, size = c.file_digest(ROOT, path)
+        key, size = acquired[path] if path in acquired else c.file_digest(ROOT, path)
         implementation.append({'space': 'skill', 'path': path, 'sha256': key, 'size': size})
     implementation_bytes = c.encoded(implementation)
     implementation_key = c.digest(implementation_bytes)
@@ -928,16 +988,18 @@ def load_run(root: Path, run: str, *, force: bool = False) -> RunSnapshot:
     return read_run(root, run, force=force).snapshot()
 
 
-def current_sha256(root: Path, dependency: dict, *, read=None) -> str:
-    """Hash the current bytes behind one pinned dependency."""
+def current_sha256(root: Path, dependency: dict, *, read=None, fresh: bool = False) -> str:
+    """Hash one pinned dependency, with fresh acquisition at an effect boundary."""
     if read is not None:
+        if fresh:
+            raise ValueError('a fresh effect-boundary check cannot reuse an acquired read owner')
         source=read.dependency(dependency)
         raw=source.content
         if not dependency.get('selection_kind'):
             return source.sha256
     else:
         if dependency['space'] == 'skill':
-            return c.file_digest(ROOT, dependency['path'])[0]
+            return c.file_digest(ROOT, dependency['path'], fresh=fresh)[0]
         raw=c.read(c.local(root,dependency['path']))
     if dependency.get('selection_kind'):
         from sheet_artifacts import selection_bytes

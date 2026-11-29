@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 import tempfile
 from typing import Any
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 
 import execution_contract as c
 import execution_routes
@@ -1743,16 +1743,21 @@ def _choice_source(root: Path, choices_path: str, reader: InputEvidence, *, choi
     return bound(copy.deepcopy(context['task_content'])), current, recovered, task_path, None
 
 
-def _load_editable(root: Path, choices_path: str, reader: InputEvidence, *, register: bool = True) -> tuple[dict,dict,dict,list,dict]:
+def _editable_choices(root: Path, choices_path: str) -> tuple[bytes, dict]:
+    raw = c.read(c.local(root, choices_path))
+    return raw, normalize_task_choices(read_choices(c.decode(raw), file=choices_path, root=root))
+
+
+def _load_editable(root: Path, choices_path: str, reader: InputEvidence, *, register: bool = True,
+                   selection: tuple[bytes, dict] | None = None) -> tuple[dict,dict,dict,list,dict]:
     path = c.local(root, choices_path)
-    raw = c.read(path)
+    raw, selected = selection if selection is not None else _editable_choices(root, choices_path)
     acquired = reader
     reader = InputEvidence(root, snapshots=copy.deepcopy(acquired.snapshots), live=acquired.live,
         named_roots=acquired.named_roots, space=acquired.space, read_source=acquired.read_source,
         retained_snapshots=copy.deepcopy(acquired.retained_snapshots),
         derived_inputs=dict(acquired.derived_inputs))
     reader.read({'path': choices_path, 'sha256': c.digest(raw)})
-    selected = normalize_task_choices(read_choices(c.decode(raw), file=choices_path, root=root))
     import production_reference_inputs
     production_reference_inputs.identify_choices(selected)
     choices = copy.deepcopy(selected)
@@ -1962,8 +1967,9 @@ def _assemble_inputs(root: Path, task_path: str | None, choices_path: str, out_d
                  from_run: str | None = None, runtime_arguments: dict | None = None,
                  publish: bool = True) -> dict:
     try:
-        return _assemble_current(root, task_path, choices_path, out_dir, from_run=from_run,
-                                 runtime_arguments=runtime_arguments, publish=publish)
+        with ExitStack() as runtime_context:
+            return _assemble_current(root, task_path, choices_path, out_dir, from_run=from_run,
+                runtime_arguments=runtime_arguments, publish=publish, runtime_context=runtime_context)
     except ProductionError as exc:
         diagnostic = from_exception(exc, phase='authoring', file=choices_path)
         return {'state': 'draft', 'ok': False, 'inputs': {}, 'diagnostics': [diagnostic],
@@ -1973,12 +1979,33 @@ def _assemble_inputs(root: Path, task_path: str | None, choices_path: str, out_d
 
 def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_dir: str, *,
                  from_run: str | None = None, runtime_arguments: dict | None = None,
-                 publish: bool = True) -> dict:
+                 publish: bool = True, runtime_context: ExitStack) -> dict:
     import runtime_evidence
-    reader = runtime_evidence.reader(root)
-    choices,choices_ref,locations,file_gaps,current_basis = _load_editable(root,choices_path,reader)
+    selection = _editable_choices(root, choices_path)
+    # The registered task and editable selection determine execution before
+    # any model or pack evidence is opened.
+    reader = InputEvidence(root, named_roots={'@skill': ROOT})
+    reader.read({'path': choices_path, 'sha256': c.digest(selection[0])})
     base_task, task_ref, saved, task_path, from_run = _authoring_source(
-        root, choices_path, reader, choices, task_path=task_path, from_run=from_run)
+        root, choices_path, reader, selection[1], task_path=task_path, from_run=from_run)
+    task = _chosen_task(base_task, selection[1])
+    runtime_inputs = None
+    if not publish and task['execution'] == 'dispatcher':
+        from runtime_snapshot import compilation_inputs
+        runtime_inputs = compilation_inputs(root)
+        # Target projection and compilation consume this operation's same
+        # acquired edition. Publication still compares its bound bytes afresh.
+        runtime_context.enter_context(runtime_inputs.runtime.using())
+    selected_reader = reader
+    reader = runtime_evidence.reader(root,
+        source=runtime_inputs.runtime if runtime_inputs is not None else None)
+    choices,choices_ref,locations,file_gaps,current_basis = _load_editable(
+        root, choices_path, reader, selection=selection)
+    # Keep task-source witnesses outside the editable choices reference, as
+    # before, and reject any source change since execution was selected.
+    for path, witness in selected_reader.snapshots.items():
+        if path != choices_path:
+            reader.read({'path': path, 'sha256': witness['sha256']})
     if saved is not None:
         with _captured_inputs(root, saved) as captured:
             captured.bind(reader)
@@ -1995,7 +2022,8 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     if publish:
         production_authoring_state.remember_inputs(root, task, 'build-inputs', out_dir,
             task_path=task_path, from_run=from_run, choices_path=choices_path, runtime_arguments=runtime_arguments)
-    projected = production_target.project(choices, task, root, reader, out_dir)
+    projected = production_target.project(choices, task, root, reader, out_dir,
+        source=runtime_inputs.runtime if runtime_inputs is not None else None)
     choices['target'] = copy.deepcopy(projected['choices']['target'])
     missing = _unresolved(choices, task, root=root, runtime_arguments=runtime_arguments,
         choices_path=choices_path)+file_gaps
@@ -2192,6 +2220,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
         result['_captured']={path:reader._decode(item) for path,item in reader.snapshots.items() if not path.startswith('@')}
         result['_source_map']=locations
         result['_task']=copied_task
+        result['_runtime_inputs']=runtime_inputs
     return result
 
 
@@ -2228,7 +2257,8 @@ def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
         retained = retained_candidate(root, assembled['_task'],
             assembled['derived_from'].get('candidate_inputs'), captured)
         compiled=compiler.compile_task(root,path,persist=persist,identity=identity,
-            derived=assembled['_files'],source_inputs=assembled['_captured'],retained_inputs=retained)
+            derived=assembled['_files'],source_inputs=assembled['_captured'],retained_inputs=retained,
+            runtime_inputs=assembled['_runtime_inputs'])
         compiled.report['authoring']={'choices':choices_path,
             'choices_ref':assembled['derived_from']['choices'],'source_map':assembled['_source_map'],
             'source_run': (assembled['derived_from'].get('source_run') or {}).get('run'),

@@ -181,29 +181,69 @@ def register_harvested(
 def protected_region_mask(edit_mask):
     """Protect pixels beyond the editable mask's two-pixel square guard.
 
-    The thresholded mask needs a maximum over each five-pixel row and column.
-    Separating those passes preserves the square dilation and board clipping
-    without ranking a complete two-dimensional neighborhood for every pixel.
+    Binary rows use one bit per pixel. Row masks prevent horizontal shifts
+    from wrapping into another row; the final bounds clip vertical shifts.
     """
-    from PIL import ImageChops, ImageOps
+    from PIL import Image
 
-    maximum = edit_mask.point(lambda value: 255 if value >= 128 else 0)
-    width, height = maximum.size
-    for horizontal in (True, False):
-        source = maximum
-        limit = width if horizontal else height
-        for distance in (-2, -1, 1, 2):
-            if abs(distance) >= limit:
+    width, height = edit_mask.size
+    stride = (width + 7) // 8
+    padding = stride * 8 - width
+    packed = edit_mask.point(lambda value: 255 if value >= 128 else 0, mode="1").tobytes()
+    source = int.from_bytes(packed, "big")
+    horizontal = source
+    for distance in (1, 2):
+        if distance >= width:
+            continue
+        row = (1 << (width - distance)) - 1
+        right_sources = int.from_bytes(
+            (row << (padding + distance)).to_bytes(stride, "big") * height, "big")
+        left_sources = int.from_bytes(
+            (row << padding).to_bytes(stride, "big") * height, "big")
+        horizontal |= (source & right_sources) >> distance
+        horizontal |= (source & left_sources) << distance
+    expanded = horizontal
+    for distance in (1, 2):
+        if distance < height:
+            shift = stride * 8 * distance
+            expanded |= horizontal >> shift
+            expanded |= horizontal << shift
+    row_bounds = ((1 << width) - 1) << padding
+    bounds = int.from_bytes(row_bounds.to_bytes(stride, "big") * height, "big")
+    protected = (~expanded) & bounds
+    return Image.frombytes(
+        "1", (width, height), protected.to_bytes(stride * height, "big")
+    ).convert("L")
+
+
+def protected_difference_histogram(scaffold, image, protected_mask):
+    """Count the exact maximum RGB difference in bounded protected regions.
+
+    Each protected pixel contributes once, including unchanged pixels. Image
+    decoding belongs to the caller; only the difference intermediates are
+    limited to a tile, and tiles without protected pixels need no comparison.
+    """
+    from PIL import ImageChops
+
+    histogram = [0] * 256
+    width, height = image.size
+    tile_size = 256
+    for top in range(0, height, tile_size):
+        for left in range(0, width, tile_size):
+            tile = (left, top, min(left + tile_size, width), min(top + tile_size, height))
+            mask = protected_mask.crop(tile)
+            bounds = mask.getbbox()
+            if bounds is None:
                 continue
-            shifted = ImageChops.offset(source, distance if horizontal else 0,
-                                        0 if horizontal else distance)
-            if horizontal:
-                edge = (0, 0, distance, height) if distance > 0 else (width + distance, 0, width, height)
-            else:
-                edge = (0, 0, width, distance) if distance > 0 else (0, height + distance, width, height)
-            shifted.paste(0, edge)
-            maximum = ImageChops.lighter(maximum, shifted)
-    return ImageOps.invert(maximum)
+            region = (left + bounds[0], top + bounds[1], left + bounds[2], top + bounds[3])
+            if bounds != (0, 0, mask.width, mask.height):
+                mask = mask.crop(bounds)
+            difference = ImageChops.difference(scaffold.crop(region), image.crop(region))
+            red, green, blue = difference.split()
+            maximum = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+            for value, count in enumerate(maximum.histogram(mask=mask)):
+                histogram[value] += count
+    return histogram
 
 
 def harvest_sheet(
@@ -238,7 +278,7 @@ def harvest_sheet(
     if not selected:
         raise ValueError("no harvestable panels were selected")
 
-    from PIL import Image, ImageChops
+    from PIL import Image
 
     with Image.open(filled_png) as source:
         image = source.convert("RGB")
@@ -269,10 +309,7 @@ def harvest_sheet(
     scaffold_scaled = scaffold if scaffold.size == image.size else scaffold.resize(image.size, Image.Resampling.LANCZOS)
     mask_scaled = edit_mask if edit_mask.size == image.size else edit_mask.resize(image.size, Image.Resampling.NEAREST)
     protected_mask = protected_region_mask(mask_scaled)
-    difference = ImageChops.difference(scaffold_scaled, image)
-    red, green, blue = difference.split()
-    maximum_difference = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-    histogram = maximum_difference.histogram(mask=protected_mask)
+    histogram = protected_difference_histogram(scaffold_scaled, image, protected_mask)
     protected_pixels = sum(histogram)
     if protected_pixels <= 0:
         raise ValueError("edit mask declares no protected pixels to verify")

@@ -19,9 +19,18 @@ import transport_synthetic as transport
 
 
 class ProductionMaskTests(unittest.TestCase):
+    @staticmethod
+    def build(base_path):
+        return fixture.production_base(base_path/'studio',base_path/'runtime'),{}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template=base.CaseTemplate.for_class(cls,cls.build)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.case=fixture.production(Path(self.temp.name)/'studio',Path(self.temp.name)/'runtime')
+        self.case,_=base.CaseTemplate.for_test(self,Path(self.temp.name),self.build,self._case_template)
+        fixture.production(self.case)
         self.root=self.case['root']
     def write(self,path,value):
         (self.root/path).write_bytes(c.encoded(value))
@@ -33,6 +42,7 @@ class ProductionMaskTests(unittest.TestCase):
         return run
     def directory(self,run):return self.root/'production/runs'/run
     def execute(self,run):return w.execute(self.root,run,decisions_file='decisions.json')
+    @base.cold_case
     def test_dispatch_sends_three_separate_byte_bound_inputs_and_retains_each(self):
         self.assertTrue(self.check()['ok'])
         run=self.prepare()
@@ -131,6 +141,7 @@ class ProductionMaskTests(unittest.TestCase):
     def test_changed_dimensions_are_rejected(self):
         params=c.load(self.root/'parameters.json');params['width']=64;self.write('parameters.json',params)
         self.assertFalse(self.check()['ok'])
+    @base.cold_case
     def test_no_native_mask_field_is_rejected(self):
         import pack_manager
         from catalog_retrieval import runtime

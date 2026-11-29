@@ -6,6 +6,7 @@ artistic decision on behalf of the user.
 """
 from __future__ import annotations
 from collections.abc import Callable
+from dataclasses import dataclass
 import copy
 import io
 import json
@@ -220,13 +221,8 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
     return {'root':root,'task':task,'settings':settings,'pack':pack,'model':MODEL_ID}
 
 
-def adopted_case(root:Path,runtime_root:Path)->dict:
-    """Generate, review, select and adopt the synthetic robot as the identity of slot base.front.
-
-    Every decision is the labeled synthetic fixture author's, never user consent.
-    The returned case adds the adopted run, candidate, iteration and its current
-    Studio source to the case that `create` returns.
-    """
+def reviewed_adoption_case(root:Path,runtime_root:Path)->dict:
+    """A real reviewed candidate and explicit, still-unused adoption approval."""
     import production_execution as execution
     import production_fixtures
     import production_operations as workflow
@@ -254,6 +250,118 @@ def adopted_case(root:Path,runtime_root:Path)->dict:
         'continuity_decision':{'character_id':'robot','continuity':'recurring',
             'basis':file_ref(root,'adoption-basis.txt',locator='whole'),'by':ACTOR,'at':'2000-01-01T00:00:00Z'}}
     write(root/'approval.json',approval)
+    return {**case,'run':run,'candidate':candidate,'row':row,'approval':approval}
+
+
+def prepared_package_case(base: Path) -> tuple[dict, dict]:
+    """Own a prepared two-output package before any synthetic execution."""
+    import production_operations as workflow
+    case = create(base / 'studio', base / 'runtime')
+    spec = case['task']
+    spec['recording'].update(slot='base.front', sheet_panel=True, subject_map={'robot': 'robot'})
+    spec['generation']['continuity']['robot'] = 'undecided'
+    spec['generation']['count'] = 2
+    write(case['root'] / 'task.json', spec)
+    run = workflow.prepare(case['root'], 'task.json')['run']
+    return case, {'spec': spec, 'run': run}
+
+
+@dataclass
+class ExternalTextCase:
+    """A synthetic external-text precondition and explicit fixture operations."""
+    root: Path
+    spec: dict
+
+    def write(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(value if isinstance(value, bytes) else value.encode('utf-8')
+                         if isinstance(value, str) else c.encoded(value))
+        return path
+
+    def save_spec(self):
+        from reading_fixtures import task_reading
+        task_reading(self.root, self.spec)
+        self.write('task.json', self.spec)
+
+    def prepare(self):
+        import production_operations as workflow
+        return workflow.prepare(self.root, 'task.json')['run']
+
+    def candidate(self, run=None, name='output.txt', content='One lamp.\n'):
+        import production_operations as workflow
+        run = run or self.prepare()
+        production_fixtures.handoff(self.root, run, 'test', 'manual')
+        token = production_fixtures.grant(self.root, run, workflow.external_intent(self.root, run, 1))
+        workflow.claim_external(self.root, run, 1, token)
+        self.write(name, content)
+        candidate = workflow.capture(self.root, run, name, 'Synthetic fixture')
+        self.write('host-receipt.json', {'synthetic': True, 'status': 'received'})
+        workflow.receive_external(self.root, run, response_file='host-receipt.json', artifacts=[name],
+            final=True, reason='The synthetic delegated fixture was received.')
+        return run, candidate
+
+    def review_data(self, run, candidate):
+        import production_operations as workflow
+        value = workflow.draft_review(self.root, run, candidate['sha256'])
+        value.update(reviewer='synthetic reviewer', observations=[{'locator': {'kind': 'whole'},
+            'observation': 'The fixture is inspected.'}], conclusion='Synthetic test only.')
+        for check in value['checks']:
+            check.update(verdict='pass', observation_indices=[0], reason='Test observation.')
+        return production_fixtures.observation(value)
+
+    def record_review(self, run, candidate, data=None, name='review.json'):
+        import production_operations as workflow
+        self.write(name, data or self.review_data(run, candidate))
+        return workflow.review(self.root, run, name)
+
+    def select(self, run, candidate):
+        import production_operations as workflow
+        value = workflow.draft_selection(self.root, run, candidate['sha256'])
+        value.update(selector='synthetic selector', reason='Test delivery only.')
+        production_fixtures.selection(self.root, run, value)
+        self.write('selection.json', value)
+        return workflow.select(self.root, run, 'selection.json')
+
+    def finish(self):
+        import production_operations as workflow
+        run, candidate = self.candidate()
+        self.record_review(run, candidate)
+        self.select(run, candidate)
+        return run, workflow.complete(self.root, run)
+
+
+def external_text_inputs(base: Path) -> tuple[dict, dict]:
+    """Author the external-text task once; callers own its private Studio copy."""
+    import work_ledger
+    from catalog_retrieval import runtime
+    root = base / 'studio'; root.mkdir()
+    settings = packs.default_settings()
+    runtime.configure_pack_runtime(settings)
+    os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+    task = work_ledger.begin(root, 'Synthetic test', ['prepare', 'deliver'])
+    case = ExternalTextCase(root, {})
+    case.write('brief.md', 'A lamp. PRIVATE_SOURCE_NOT_FOR_CONSUMER.\n')
+    case.write('delivery.txt', 'Describe one lamp.\n')
+    spec = {'task_id': task['task_id'], 'route': 'development', 'features': [], 'execution': 'external',
+        'sources': [{'id': 'brief', 'path': 'brief.md', 'role': 'world', 'locator': 'whole',
+            'disposition': 'applied', 'reason': 'Explicit test premise.'}],
+        'delivery': {'path': 'delivery.txt', 'translation_notes': 'Only public instructions.'},
+        'criteria': [{'id': 'lamp', 'strength': 'hard', 'text': 'Keep one lamp.'},
+                     {'id': 'style', 'strength': 'advisory', 'text': 'Optional spare wording.'}],
+        'world_views': []}
+    production_fixtures.task(root, spec, execution='external', focus='supporting-setting')
+    case.write('task.json', spec)
+    return {'root': root, 'settings': settings}, {'spec': spec}
+
+
+def adopted_case(root:Path,runtime_root:Path)->dict:
+    """Complete the synthetic reviewed candidate's selection, adoption and work."""
+    import production_operations as workflow
+    import studio_reference
+    case=reviewed_adoption_case(root,runtime_root)
+    root=case['root'];run=case['run'];candidate=case['candidate']
+    row=case['row'];approval=case['approval']
     choice=workflow.draft_selection(root,run,candidate)
     choice.update(reason='Synthetic delivery-only selection.')
     production_fixtures.selection(root,run,choice);write(root/'selection.json',choice)
@@ -445,6 +553,8 @@ class CaseTemplate:
         _case_scope(owner, base)
         method = getattr(owner, owner._testMethodName)
         if template is None or getattr(method, 'cold_case', False):
+            from reading_fixtures import cold_reading_content
+            owner.enterContext(cold_reading_content())
             return build(base)
         runtime.configure_pack_runtime(template.case['settings'])
         case = copy.deepcopy(template.case)

@@ -7,16 +7,18 @@ import mimetypes
 import os
 import sqlite3
 import sys
+import threading
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from builder_inputs import BuilderInputs, capture as capture_builder_inputs
 from pack_manager import DiscoveredPack, PackError, PackRecord, PackValidation, PackValidationResult, RuntimeInputs, acquire_runtime_inputs, canonical_json, default_settings, pack_cli_command, required_dependency_cycles, sha256_bytes, validate_pack_input
 from runtime_paths import PackSettings
-from owned_json import freeze
+from owned_json import FrozenDict, FrozenList, freeze
 from state_protocol import schema_read_scope
+from pack_validation_cache import validate_acquired_pack
 
 from search_discovery import (
     FACET_BY_CATEGORY,
@@ -71,6 +73,130 @@ class RuntimePackCatalog:
     # Only outcomes produced for this acquired runtime and builder are shared.
     validations: Mapping[str, PackValidationResult] = field(default_factory=dict, compare=False, repr=False)
     builder_inputs: BuilderInputs | None = field(default=None, compare=False, repr=False)
+
+
+# Retain only the immutable derived model, never an operation's acquired files,
+# schema owner or validation reports. A new request still acquires every source
+# byte before selecting this value. Registration and publication share a short
+# process-local lock. A publication generation prevents an earlier acquisition
+# from registering an obsolete model after a forced replacement.
+_CATALOG_MAX_ENTRIES = 8
+_CATALOG_MAX_BYTES = 32 * 1024 * 1024
+_CATALOG_ENTRY_OVERHEAD = sys.getsizeof({None: None}) + sys.getsizeof((None, 0)) + 2 * sys.getsizeof(0)
+_CATALOG_SCALAR_TYPES = frozenset((str, int, float, bool, bytes, type(None)))
+_CATALOG_STATE: tuple[dict[tuple[Path, str], tuple[RuntimePackCatalog, int]], int] = ({}, 0)
+_CATALOG_LOCK = threading.RLock()
+_CATALOG_GENERATION = 0
+
+
+def _reset_catalog_after_fork() -> None:
+    """Discard parent observations and replace a possibly held parent lock."""
+    global _CATALOG_LOCK, _CATALOG_STATE, _CATALOG_GENERATION
+    _CATALOG_LOCK = threading.RLock()
+    _CATALOG_STATE = ({}, 0)
+    _CATALOG_GENERATION += 1
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_catalog_after_fork)
+
+
+def _catalog_generation() -> int:
+    with _CATALOG_LOCK:
+        return _CATALOG_GENERATION
+
+
+def _catalog_key(builder: BuilderInputs, fingerprint: str) -> tuple[Path, str]:
+    return builder.root, fingerprint
+
+
+def _retained_catalog(builder: BuilderInputs, fingerprint: str,
+                      *, generation: int | None = None) -> RuntimePackCatalog | None:
+    with _CATALOG_LOCK:
+        if generation is not None and generation != _CATALOG_GENERATION:
+            return None
+        retained = _CATALOG_STATE[0].get(_catalog_key(builder, fingerprint))
+        return retained[0] if retained is not None else None
+
+
+def _discard_catalog(fingerprint: str) -> int:
+    """A successful new publication replaces any earlier derived model."""
+    global _CATALOG_STATE, _CATALOG_GENERATION
+    with _CATALOG_LOCK:
+        previous, _ = _CATALOG_STATE
+        current = {key: value for key, value in previous.items() if key[1] != fingerprint}
+        _CATALOG_STATE = current, sum(value[1] for value in current.values())
+        _CATALOG_GENERATION += 1
+        return _CATALOG_GENERATION
+
+
+def _catalog_size(value: Any, seen: set[int]) -> int:
+    """Account for retained Python containers, records and path components."""
+    size = 0
+    pending = [value]
+    while pending:
+        current = pending.pop()
+        identity = id(current)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        size += sys.getsizeof(current)
+        if type(current) in _CATALOG_SCALAR_TYPES:
+            continue
+        if isinstance(current, dict):
+            pending.extend(current)
+            pending.extend(current.values())
+        elif isinstance(current, (tuple, list, set, frozenset)):
+            pending.extend(current)
+        elif isinstance(current, Mapping):
+            pending.extend(current)
+            pending.extend(current.values())
+        elif is_dataclass(current) and not isinstance(current, type):
+            if hasattr(current, "__dict__"):
+                pending.append(vars(current))
+            else:
+                pending.extend(getattr(current, item.name) for item in fields(current))
+        elif isinstance(current, Path):
+            for owner in type(current).__mro__:
+                for slot in getattr(owner, "__slots__", ()):
+                    if hasattr(current, slot):
+                        pending.append(getattr(current, slot))
+    return size
+
+
+def _remember_catalog(builder: BuilderInputs, catalog: RuntimePackCatalog, generation: int) -> None:
+    """Keep a bounded immutable materialization without retaining read owners."""
+    global _CATALOG_STATE
+    if _CATALOG_MAX_ENTRIES < 1 or _CATALOG_MAX_BYTES < 1:
+        return
+    key = _catalog_key(builder, catalog.fingerprint)
+    held = replace(catalog, inputs=None, builder_inputs=None, resource_reader=None,
+                   validations=freeze({}), warnings=())
+    weight = _catalog_size((key, held), set()) + _CATALOG_ENTRY_OVERHEAD
+    if weight > _CATALOG_MAX_BYTES:
+        return
+    with _CATALOG_LOCK:
+        if generation != _CATALOG_GENERATION:
+            return
+        previous, size = _CATALOG_STATE
+        current = dict(previous)
+        old = current.pop(key, None)
+        if old is not None:
+            size -= old[1]
+        while current and (len(current) >= _CATALOG_MAX_ENTRIES or size + weight > _CATALOG_MAX_BYTES):
+            _, removed_weight = current.pop(next(iter(current)))
+            size -= removed_weight
+        current[key] = (held, weight)
+        _CATALOG_STATE = current, size + weight
+
+
+def _bind_catalog(catalog: RuntimePackCatalog, settings: PackSettings, inputs: RuntimeInputs,
+                  builder: BuilderInputs, *, quiet: bool) -> RuntimePackCatalog:
+    """Attach this observation's owners and runtime-specific repair commands."""
+    warnings = tuple(pack_warnings(catalog.diagnostics, settings).values())
+    if not quiet:
+        _print_warnings(warnings)
+    return replace(catalog, inputs=inputs, builder_inputs=builder, warnings=warnings)
 
 
 CACHE_STEM, _, CACHE_SUFFIX = CACHE_FILENAME.rpartition(".")
@@ -481,6 +607,8 @@ def _conflict(name: str, pack_ids: Sequence[str]) -> dict[str, Any]:
 
 def _resolve_runtime_pack_inputs(
     inputs: RuntimeInputs,
+    *,
+    force_validation: bool = False,
 ) -> tuple[
     list[DiscoveredPack],
     list[tuple[DiscoveredPack, list[PackRecord]]],
@@ -489,13 +617,16 @@ def _resolve_runtime_pack_inputs(
     list[dict[str, Any]],
 ]:
     """Validate enabled packs and apply the runtime dependency-closure policy once."""
+    from state_protocol import schema_documents
+    builder = schema_documents().source
     selected = inputs.selected
     diagnostics: list[dict[str, Any]] = [issue.to_dict() for issue in inputs.issues]
     valid_packs: list[tuple[DiscoveredPack, list[PackRecord]]] = []
     pack_reports: dict[str, dict[str, Any]] = {}
     pack_validations: dict[str, PackValidation] = {}
     for pack in selected:
-        report = validate_pack_input(inputs.packs[pack.pack_id])
+        report = validate_acquired_pack(inputs.packs[pack.pack_id], builder,
+                                       force=force_validation, validator=validate_pack_input)
         pack_reports[pack.pack_id] = report.to_dict()
         pack_validations[pack.pack_id] = report
         if report.valid:
@@ -672,9 +803,9 @@ def _record_aliases(record: Mapping[str, Any]) -> list[str]:
 
 def _runtime_profile_is_complete(profile: Mapping[str, Any]) -> bool:
     aliases = {
-        normalize(value)
+        normalized
         for value in profile.get("aliases") or []
-        if normalize(value)
+        if (normalized := normalize(value))
     }
     return (
         len(aliases) >= 3
@@ -748,7 +879,6 @@ def _phrase_rows(
     if isinstance(search_profile, Mapping):
         for alias in search_profile.get("aliases") or []:
             add_generated(alias, 1.05, "pack-author-alias")
-    aliases = _record_aliases(value)
     profile = None
     if isinstance(search_profile, Mapping) and _runtime_profile_is_complete(search_profile):
         profile = dict(search_profile)
@@ -756,7 +886,7 @@ def _phrase_rows(
         profile.setdefault("category", record.category)
         profile.setdefault("tier", value.get("curation_status") or "vocabulary")
     elif isinstance(search_profile, Mapping) or value.get("curation_status") == "curated":
-        profile = build_search_profile(record.kind, record.category, value, aliases)
+        profile = build_search_profile(record.kind, record.category, value, _record_aliases(value))
     if profile is not None:
         profile["source_pack"] = pack.pack_id
     return [*explicit_rows, *generated_rows], profile
@@ -779,22 +909,62 @@ class CatalogBuild:
     validations: Mapping[str, PackValidationResult]
 
 
-def _derive_catalog(inputs: RuntimeInputs, fingerprint: str, builder: str) -> CatalogBuild:
+def _canonical_view(value: Any, memo: dict[int, tuple[Any, Any]] | None = None) -> Any:
+    """Own JSON in the same recursive key order as its persisted canonical form."""
+    if type(value) in _CATALOG_SCALAR_TYPES:
+        return value
+    if memo is None:
+        memo = {}
+    identity = id(value)
+    previous = memo.get(identity)
+    if previous is not None:
+        return previous[1]
+    if isinstance(value, dict) or isinstance(value, Mapping):
+        keys = sorted(value)
+        children = {key: _canonical_view(value[key], memo) for key in keys}
+        if (isinstance(value, FrozenDict) and list(value) == keys
+                and all(children[key] is item for key, item in value.items())):
+            result = value
+        else:
+            result = FrozenDict(children)
+    elif isinstance(value, (list, tuple)):
+        children = [_canonical_view(item, memo) for item in value]
+        if isinstance(value, FrozenList) and all(left is right for left, right in zip(children, value)):
+            result = value
+        else:
+            result = FrozenList(children)
+    else:
+        return value
+    # Keep the source alive with its result. Temporary profile dictionaries
+    # cannot reuse an earlier identity during this one construction.
+    memo[identity] = value, result
+    return result
+
+
+def _derive_catalog(inputs: RuntimeInputs, fingerprint: str, builder: str, *,
+                    force_validation: bool = False) -> CatalogBuild:
     """Validate and resolve the acquired values before opening a database."""
-    selected, valid_packs, reports, validations, diagnostics = _resolve_runtime_pack_inputs(inputs)
+    selected, valid_packs, reports, validations, diagnostics = _resolve_runtime_pack_inputs(
+        inputs, force_validation=force_validation)
     order = inputs.snapshot.get("pack_order") or ()
     records = _remove_broken_record_references(_resolve_records(valid_packs, diagnostics, order), diagnostics)
     resources = _resolve_resources(valid_packs, validations, inputs, diagnostics, order)
     phrases: list[tuple] = []
     profiles: list[tuple[str, Mapping[str, Any]]] = []
+    canonical: dict[int, tuple[Any, Any]] = {}
     for pack, record in records:
         rows, profile = _phrase_rows(pack, record)
         phrases.extend((*row, index) for index, row in enumerate(rows))
         if profile is not None:
-            profiles.append((str(record.record["id"]), freeze(profile)))
+            profiles.append((str(record.record["id"]), _canonical_view(profile, canonical)))
+    # Search metadata is derived from the acquired authoring edition. Runtime
+    # records then expose the same mapping iteration as reopening canonical
+    # SQLite rows, while the validation owner retains the original edition.
+    records = [(pack, replace(record, record=_canonical_view(record.record, canonical)))
+               for pack, record in records]
     return CatalogBuild(inputs.snapshot, fingerprint, builder, tuple(selected), freeze(reports),
                         frozenset(pack.pack_id for pack, _ in valid_packs), tuple(records),
-                        tuple(resources), tuple(freeze(row) for row in diagnostics),
+                        tuple(resources), tuple(_canonical_view(row, canonical) for row in diagnostics),
                         tuple(phrases), tuple(profiles),
                         freeze({pack_id: report.snapshot() for pack_id, report in validations.items()}))
 
@@ -952,7 +1122,7 @@ def _build(
     builder: str,
     *,
     force: bool = False,
-) -> CatalogBuild | None:
+) -> tuple[CatalogBuild, int] | None:
     """Build privately and atomically replace the cache for this exact input.
 
     Concurrent builders may duplicate derivation, but readers see one complete
@@ -965,10 +1135,13 @@ def _build(
         f".{output_path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}"
     )
     try:
-        catalog = _derive_catalog(inputs, fingerprint, builder)
+        catalog = (_derive_catalog(inputs, fingerprint, builder, force_validation=True) if force
+                   else _derive_catalog(inputs, fingerprint, builder))
         _create_database(temporary, catalog)
-        _publish(temporary, output_path)
-        return catalog
+        with _CATALOG_LOCK:
+            _publish(temporary, output_path)
+            generation = _discard_catalog(fingerprint)
+        return catalog, generation
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -981,17 +1154,20 @@ def refresh_cache(
     resolved_settings = settings or default_settings()
     builder = capture_builder_inputs(ROOT)
     with schema_read_scope(source=builder):
-        report, _ = _refresh_inputs(resolved_settings, acquire_runtime_inputs(resolved_settings),
-                                    builder=builder.fingerprint, force=force)
+        report, _, _ = _refresh_inputs(resolved_settings, acquire_runtime_inputs(resolved_settings),
+                                       builder=builder, force=force)
         return report
 
 
 def _refresh_inputs(resolved_settings: PackSettings, inputs: RuntimeInputs, *,
-                    builder: str, force: bool) -> tuple[dict[str, Any], CatalogBuild | None]:
+                    builder: BuilderInputs, force: bool) -> tuple[dict[str, Any], CatalogBuild | None, int]:
     """Select and construct a cache from this acquired input only."""
     snapshot = inputs.snapshot
-    fingerprint = _expected_fingerprint(snapshot, builder=builder)
+    fingerprint = _expected_fingerprint(snapshot, builder=builder.fingerprint)
     output_path = cache_path(resolved_settings, fingerprint)
+    # Capture before observing the persisted edition. A publication during
+    # hydration then invalidates registration of that earlier observation.
+    generation = _catalog_generation()
     result = {
         "ok": True,
         "enabled": True,
@@ -1008,20 +1184,28 @@ def _refresh_inputs(resolved_settings: PackSettings, inputs: RuntimeInputs, *,
         "fingerprint": fingerprint,
     }
     if output_path.is_file() and not force:
-        # Present means built, because the name is the fingerprint and the file
-        # arrives under it whole. Nothing is opened and no lock is taken.
-        result["active_pack_count"] = _cached_active_pack_count(output_path)
+        # Source bytes select an already materialized immutable model when
+        # available. Otherwise metadata comes from the published database.
+        retained = _retained_catalog(builder, fingerprint, generation=generation)
+        result["active_pack_count"] = (retained.active_pack_count if retained is not None
+                                       else _cached_active_pack_count(output_path))
         _discard_superseded(resolved_settings, output_path)
-        return result, None
-    built = _build(inputs, fingerprint, output_path, builder, force=force)
-    result["active_pack_count"] = _cached_active_pack_count(output_path)
+        return result, None, generation
+    published = _build(inputs, fingerprint, output_path, builder.fingerprint, force=force)
+    built = None
+    if published is not None:
+        # A cold build carries the generation of its actual publication, not
+        # whatever generation happens to exist when its caller resumes.
+        built, generation = published
+    result["active_pack_count"] = (len(built.active_ids) if built is not None
+                                   else _cached_active_pack_count(output_path))
     # Which cache is current is settled on both paths, so the caches that are
     # not go on both. One a reader still holds survives the attempt and is
     # removed by whoever asks next.
     _discard_superseded(resolved_settings, output_path)
     result["rebuilt"] = True
     result["discovery_issues"] = snapshot.get("discovery_issues") or []
-    return result, built
+    return result, built, generation
 
 
 def cache_status(settings: PackSettings | None = None) -> dict[str, Any]:
@@ -1087,19 +1271,33 @@ def refresh_runtime_catalog(
     force: bool = False,
     quiet: bool = False,
 ) -> tuple[dict[str, Any], RuntimePackCatalog]:
-    """Refresh once and hydrate that exact cache for callers publishing its views.
+    """Refresh once and retain the catalog values owned by that acquisition.
 
-    Published caches are immutable. A cache removed between refresh and open
-    is retried from fresh inputs; an already opened cache needs no reader lock.
-    The report and catalog always describe the same successful selection.
+    A fresh build serves its caller directly after publishing its SQLite cache.
+    Later callers reuse a bounded immutable materialization only after acquiring
+    identical current source bytes. A new process hydrates the persisted cache.
+    A cache removed before admission is retried from fresh inputs. Every path
+    attaches this acquisition's input and builder owners.
     """
     resolved_settings = settings or default_settings()
     builder = capture_builder_inputs(ROOT)
     with schema_read_scope(source=builder):
         for final_attempt in (False, True):
             inputs = acquire_runtime_inputs(resolved_settings)
-            report, built = _refresh_inputs(resolved_settings, inputs, builder=builder.fingerprint, force=force)
+            report, built, generation = _refresh_inputs(resolved_settings, inputs, builder=builder, force=force)
+            if built is not None:
+                catalog = _runtime_catalog_from_build(
+                    built, resolved_settings, inputs, quiet=quiet, builder=builder)
+                _remember_catalog(builder, catalog, generation)
+                return report, catalog
+            retained = (None if force else
+                        _retained_catalog(builder, report["fingerprint"], generation=generation))
             try:
+                if retained is not None:
+                    if not Path(report["cache_path"]).is_file():
+                        raise sqlite3.OperationalError("catalog cache was removed before admission")
+                    return report, _bind_catalog(
+                        retained, resolved_settings, inputs, builder, quiet=quiet)
                 connection = _connect_readonly(Path(report["cache_path"]))
             except sqlite3.Error:
                 if final_attempt:
@@ -1108,11 +1306,50 @@ def refresh_runtime_catalog(
                         "Something outside this runtime is removing the catalog cache."
                     ) from None
                 continue
-            return report, _read_runtime_catalog(
+            catalog = _read_runtime_catalog(
                 connection, resolved_settings, inputs, quiet=quiet, builder=builder,
-                validations=built.validations if built is not None else {},
+                validations={},
             )
+            report["active_pack_count"] = catalog.active_pack_count
+            _remember_catalog(builder, catalog, generation)
+            return report, catalog
     raise PackError("the catalog cache could not be opened")  # pragma: no cover
+
+
+def _runtime_catalog_from_build(
+    catalog: CatalogBuild,
+    resolved_settings: PackSettings,
+    inputs: RuntimeInputs,
+    *,
+    quiet: bool,
+    builder: BuilderInputs,
+) -> RuntimePackCatalog:
+    """Use the values just persisted, retaining their immutable record owners."""
+    entries = tuple(
+        RuntimePackEntry(record.kind, record.category, freeze(record.record),
+                         pack.pack_id, pack.root, record.source_file)
+        for pack, record in catalog.records
+    )
+    # Match the persisted phrase index: ties retain each record's authored row
+    # order, including distinct facets and sources for the same phrase.
+    phrase_rows = (row[:5] for row in sorted(
+        catalog.phrases, key=lambda row: (row[0], -row[3], row[1], row[5])))
+    resources = {
+        item.name: RuntimePackResource(item.name, item.path, item.media_type,
+                                       item.source_pack, item.relative_path)
+        for item in catalog.resources
+    }
+    pack_rows = ((pack.pack_id, pack.root,
+                  _canonical_view({**catalog.reports.get(pack.pack_id, {}),
+                                   "active": pack.pack_id in catalog.active_ids}))
+                 for pack in sorted(catalog.selected, key=lambda item: item.pack_id))
+    return _runtime_catalog(
+        resolved_settings, inputs, fingerprint=catalog.fingerprint,
+        active_pack_count=len(catalog.active_ids), entries=entries,
+        phrase_rows=phrase_rows, profiles=dict(catalog.profiles), resources=resources,
+        pack_rows=pack_rows, diagnostics=catalog.diagnostics, quiet=quiet,
+        builder=builder, validations=catalog.validations,
+    )
 
 
 def _read_runtime_catalog(
@@ -1154,20 +1391,11 @@ def _read_runtime_catalog(
                 "ORDER BY records.record_id",
             )
         )
-        phrases: dict[str, list[dict[str, Any]]] = {}
-        for phrase, record_id, facet, weight, source in _fetchall(
+        phrase_rows = _fetchall(
             connection,
             "SELECT phrase, record_id, facet, weight, source FROM phrases "
             "ORDER BY phrase, weight DESC, record_id, row_order",
-        ):
-            phrases.setdefault(str(phrase), []).append(
-                {
-                    "id": str(record_id),
-                    "facet": str(facet),
-                    "weight": float(weight),
-                    "source": str(source),
-                }
-            )
+        )
         profiles = {
             str(record_id): json.loads(profile_json)
             for record_id, profile_json in _fetchall(
@@ -1189,16 +1417,49 @@ def _read_runtime_catalog(
                 "FROM resources ORDER BY name",
             )
         }
-        pack_roots, pack_reports = {}, {}
-        for pack_id, root, validation_json in _fetchall(
-            connection, "SELECT pack_id, root, validation_json FROM packs ORDER BY pack_id"
-        ):
-            report = json.loads(validation_json)
-            pack_reports[str(pack_id)] = report
-            if report.get("active") is True:
-                pack_roots[str(pack_id)] = Path(str(root))
+        pack_rows = tuple(
+            (str(pack_id), Path(str(root)), json.loads(validation_json))
+            for pack_id, root, validation_json in _fetchall(
+                connection, "SELECT pack_id, root, validation_json FROM packs ORDER BY pack_id")
+        )
     finally:
         connection.close()
+    diagnostics_value = json.loads(meta.get("diagnostics_json") or "[]")
+    return _runtime_catalog(
+        resolved_settings, inputs, fingerprint=meta.get("cache_fingerprint", ""),
+        active_pack_count=int(meta.get("active_pack_count") or 0), entries=entries,
+        phrase_rows=phrase_rows, profiles=profiles, resources=resources, pack_rows=pack_rows,
+        diagnostics=(item for item in diagnostics_value if isinstance(item, Mapping)),
+        quiet=quiet, builder=builder, validations=validations,
+    )
+
+
+def _runtime_catalog(
+    resolved_settings: PackSettings,
+    inputs: RuntimeInputs,
+    *,
+    fingerprint: str,
+    active_pack_count: int,
+    entries: tuple[RuntimePackEntry, ...],
+    phrase_rows: Iterable[tuple[str, str, str, float, str]],
+    profiles: Mapping[str, Any],
+    resources: Mapping[str, RuntimePackResource],
+    pack_rows: Iterable[tuple[str, Path, Mapping[str, Any]]],
+    diagnostics: Iterable[Mapping[str, Any]],
+    quiet: bool,
+    builder: BuilderInputs,
+    validations: Mapping[str, PackValidationResult],
+) -> RuntimePackCatalog:
+    """Assemble the same immutable views from acquired or persisted values."""
+    phrases: dict[str, list[dict[str, Any]]] = {}
+    for phrase, record_id, facet, weight, source in phrase_rows:
+        phrases.setdefault(str(phrase), []).append(
+            {"id": str(record_id), "facet": str(facet), "weight": float(weight), "source": str(source)})
+    pack_roots, pack_reports = {}, {}
+    for pack_id, root, report in pack_rows:
+        pack_reports[pack_id] = report
+        if report.get("active") is True:
+            pack_roots[pack_id] = root
     assets_by_canonical_record_lists: dict[str, list[RuntimePackEntry]] = {
         str(entry.record.get("id")): []
         for entry in entries
@@ -1224,22 +1485,19 @@ def _read_runtime_catalog(
         )
         for record_id, linked in sorted(assets_by_canonical_record_lists.items())
     }
-    diagnostics_value = json.loads(meta.get("diagnostics_json") or "[]")
-    diagnostics = tuple(
-        dict(item) for item in diagnostics_value if isinstance(item, Mapping)
-    )
+    diagnostics = tuple(freeze(item) for item in diagnostics)
     warnings = tuple(pack_warnings(diagnostics, resolved_settings).values())
     if not quiet:
         _print_warnings(warnings)
     return RuntimePackCatalog(
-        fingerprint=meta.get("cache_fingerprint", ""),
-        active_pack_count=int(meta.get("active_pack_count") or 0),
+        fingerprint=fingerprint,
+        active_pack_count=active_pack_count,
         entries=entries,
         phrases=freeze(phrases),
         profiles=freeze(profiles),
         resources=freeze(resources),
         assets_by_canonical_record=freeze(assets_by_canonical_record),
-        diagnostics=tuple(freeze(row) for row in diagnostics),
+        diagnostics=diagnostics,
         warnings=warnings,
         pack_roots=freeze(pack_roots),
         pack_reports=freeze(pack_reports),

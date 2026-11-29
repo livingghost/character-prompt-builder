@@ -25,63 +25,31 @@ import production_operations as w
 import production_binding as binding
 import work_ledger as ledger
 import production_fixtures as fixture
+import production_case_fixtures as case_fixtures
 
 
 ROOT=Path(__file__).resolve().parents[1]
 
 
 class ProductionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._text_template = case_fixtures.CaseTemplate.for_class(cls, case_fixtures.external_text_inputs)
+
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name)
-        task=ledger.begin(self.root,'Synthetic test',['prepare','deliver'])
-        self.write('brief.md','A lamp. PRIVATE_SOURCE_NOT_FOR_CONSUMER.\n')
-        self.write('delivery.txt','Describe one lamp.\n')
-        self.spec={'task_id':task['task_id'],'route':'development','features':[], 'execution':'external',
-          'sources':[{'id':'brief','path':'brief.md','role':'world','locator':'whole','disposition':'applied','reason':'Explicit test premise.'}],
-          'delivery':{'path':'delivery.txt','translation_notes':'Only public instructions.'},
-          'criteria':[{'id':'lamp','strength':'hard','text':'Keep one lamp.'},{'id':'style','strength':'advisory','text':'Optional spare wording.'}],
-          'world_views':[]}
-        fixture.task(self.root,self.spec,execution='external',focus='supporting-setting')
-        self.write('task.json',self.spec)
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        case, metadata = case_fixtures.CaseTemplate.for_test(self, Path(self.temp.name),
+            case_fixtures.external_text_inputs, self._text_template)
+        self.root = case['root']; self.spec = metadata['spec']
 
-    def write(self,name,value):
-        p=self.root/name; p.parent.mkdir(parents=True,exist_ok=True)
-        if isinstance(value,bytes): p.write_bytes(value)
-        elif isinstance(value,str): p.write_bytes(value.encode('utf-8'))
-        else: p.write_bytes(c.encoded(value))
-        return p
-
-    def save_spec(self):
-        from reading_fixtures import task_reading
-        task_reading(self.root, self.spec)
-        self.write('task.json',self.spec)
-    def prepare(self): return w.prepare(self.root,'task.json')['run']
-    def candidate(self,run=None,name='output.txt',content='One lamp.\n'):
-        run=run or self.prepare(); fixture.handoff(self.root,run,'test','manual')
-        token=fixture.grant(self.root,run,w.external_intent(self.root,run,1))
-        w.claim_external(self.root,run,1,token)
-        self.write(name,content)
-        candidate=w.capture(self.root,run,name,'Synthetic fixture')
-        self.write('host-receipt.json',{'synthetic':True,'status':'received'})
-        w.receive_external(self.root,run,response_file='host-receipt.json',artifacts=[name],final=True,
-                           reason='The synthetic delegated fixture was received.')
-        return run,candidate
-    def review_data(self,run,candidate):
-        data=w.draft_review(self.root,run,candidate['sha256'])
-        data.update(reviewer='synthetic reviewer',observations=[{'locator':{'kind':'whole'},'observation':'The fixture is inspected.'}],conclusion='Synthetic test only.')
-        for x in data['checks']: x.update(verdict='pass',observation_indices=[0],reason='Test observation.')
-        return fixture.observation(data)
-    def record_review(self,run,candidate,data=None,name='review.json'):
-        data=data or self.review_data(run,candidate); self.write(name,data)
-        return w.review(self.root,run,name)
-    def select(self,run,candidate):
-        data=w.draft_selection(self.root,run,candidate['sha256']); data.update(selector='synthetic selector',reason='Test delivery only.')
-        fixture.selection(self.root,run,data)
-        self.write('selection.json',data); return w.select(self.root,run,'selection.json')
-    def finish(self):
-        run,candidate=self.candidate(); self.record_review(run,candidate); self.select(run,candidate)
-        return run,w.complete(self.root,run)
+    write = case_fixtures.ExternalTextCase.write
+    save_spec = case_fixtures.ExternalTextCase.save_spec
+    prepare = case_fixtures.ExternalTextCase.prepare
+    candidate = case_fixtures.ExternalTextCase.candidate
+    review_data = case_fixtures.ExternalTextCase.review_data
+    record_review = case_fixtures.ExternalTextCase.record_review
+    select = case_fixtures.ExternalTextCase.select
+    finish = case_fixtures.ExternalTextCase.finish
 
     def test_impact_names_the_runs_that_used_a_material(self):
         import scene_persona
@@ -392,6 +360,7 @@ class ProductionTests(unittest.TestCase):
         run=self.prepare()
         ledger.step_done(self.root,1); ledger.step_done(self.root,2)
         with self.assertRaises(ValueError): ledger.finish(self.root,run)
+    @case_fixtures.cold_case
     def test_complete_then_ledger_close_and_resume(self):
         run,done=self.finish(); ledger.step_done(self.root,1); ledger.step_done(self.root,2); ledger.finish(self.root,run)
         self.assertIsNone(ledger.read_current(self.root)); self.assertIsNone(w.status(self.root,run)['runs'][0]['next_action'])
@@ -591,10 +560,13 @@ class ProductionTests(unittest.TestCase):
         self.assertTrue(all(set(document)=={'document_id','sections'}
                             for document in reading['documents']))
         snapshot=w.snapshot; file_digest=c.file_digest
+        acquired_paths=set()
         def capture_acquired_knowledge(*args,**kwargs):
             def digest_other_inputs(base,path):
                 if Path(base)==ROOT:
                     self.assertNotIn(path,knowledge,'Capture must pin the already acquired document edition.')
+                    self.assertNotIn(path,acquired_paths,'Index verification and capture must share the acquired fingerprint.')
+                    acquired_paths.add(path)
                 return file_digest(base,path)
             with patch.object(c,'file_digest',side_effect=digest_other_inputs):
                 return snapshot(*args,**kwargs)
@@ -605,6 +577,8 @@ class ProductionTests(unittest.TestCase):
         skill=w.read_run(self.root,run).implementation_dependencies
         pins={item['path']:item for item in skill}
         self.assertIn('scripts/production_workflow.py',pins)
+        self.assertEqual({path for path in acquired_paths if path.endswith('.py')},
+                         {path for path in pins if path.endswith('.py')})
         self.assertEqual({path for path in pins if path.startswith('knowledge/')},selected_records)
         self.assertFalse({markdown_path(document['document_id']) for document in reading['documents']} & pins.keys())
         self.assertEqual({path:pins[path] for path in knowledge},knowledge)
@@ -647,6 +621,40 @@ class ProductionTests(unittest.TestCase):
                 self.assertNotEqual(state['readiness'],'blocked')
                 self.assertEqual(state['freshness_diagnostics'],[])
                 self.assertEqual([item['code'] for item in state['freshness_notices']],['IMPLEMENTATION_CHANGED'])
+
+    def test_publication_rechecks_the_module_edition_verified_by_the_index(self):
+        from knowledge_documents import record_path
+        from production_diagnostics import ProductionError
+        reading=c.load(self.root/self.spec['route_reading'])
+        files=set(w.implementation_files()) | {record_path(item['document_id']) for item in reading['documents']}
+        with tempfile.TemporaryDirectory() as temporary:
+            copied=Path(temporary)
+            for path in files:
+                target=copied/path;target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(ROOT/path,target)
+            relative='scripts/production_workflow.py'
+            module=copied/relative;before=module.stat();original=module.read_bytes()
+            changed=original.replace(b'production',b'Production',1)
+            self.assertNotEqual(changed,original)
+            acquire=w._read_implementation_index
+            def edit_after_index_verification():
+                observed=acquire()
+                module.write_bytes(changed)
+                os.utime(module,ns=(before.st_atime_ns,before.st_mtime_ns))
+                return observed
+            with patch.object(w,'ROOT',copied), \
+                 patch.object(w,'_read_implementation_index',side_effect=edit_after_index_verification) as read:
+                with self.assertRaises(ProductionError) as caught:
+                    self.prepare()
+            self.assertEqual(read.call_count,1)
+            self.assertEqual((module.stat().st_size,module.stat().st_mtime_ns),
+                             (before.st_size,before.st_mtime_ns))
+            diagnostic=caught.exception.diagnostic.as_dict()
+            self.assertEqual((diagnostic['code'],diagnostic['file']),('IMPLEMENTATION_CHANGED',relative))
+            self.assertEqual((diagnostic['expected'],diagnostic['actual']),
+                             (c.digest(original),c.digest(changed)))
+            self.assertEqual(w.store.runs(self.root),[])
+
     def clone_run(self,run,task_id=None):
         from pack_manager import generate_uuid7
         target=self.root/'production'/generate_uuid7(); shutil.copytree(w.run_dir(self.root,run),target)
@@ -771,17 +779,6 @@ class PackageIntegrationTests(unittest.TestCase):
     Another suite's test that calls this setUp without the class setup also
     builds everything itself.
     """
-    @staticmethod
-    def build(base):
-        import production_case_fixtures as cases
-        case=cases.create(base/'studio',base/'runtime')
-        spec=case['task']
-        spec['recording'].update(slot='base.front',sheet_panel=True,subject_map={'robot':'robot'})
-        spec['generation']['continuity']['robot']='undecided'
-        spec['generation']['count']=2
-        cases.write(case['root']/'task.json',spec)
-        return case,spec,w.prepare(case['root'],'task.json')['run']
-
     @classmethod
     def setUpClass(cls):
         from catalog_api import configure_pack_runtime
@@ -789,7 +786,8 @@ class PackageIntegrationTests(unittest.TestCase):
         temp=tempfile.TemporaryDirectory();cls.addClassCleanup(temp.cleanup)
         base=Path(temp.name);cls.enterClassContext(fixture.scratch_home(base/'home'))
         cls.addClassCleanup(configure_pack_runtime,None)
-        cls.case,cls.prepared_spec,cls.prepared_run=PackageIntegrationTests.build(base)
+        cls.case, metadata = case_fixtures.prepared_package_case(base)
+        cls.prepared_spec=metadata['spec'];cls.prepared_run=metadata['run']
         cls.prepared_decisions=decisions(cls.case['root'],cls.prepared_run)
 
     def setUp(self):
@@ -801,7 +799,8 @@ class PackageIntegrationTests(unittest.TestCase):
         self.base=Path(self.temp.name);self.enterContext(fixture.scratch_home(self.base/'home'))
         self.addCleanup(configure_pack_runtime,None)
         if getattr(getattr(self,self._testMethodName),'cold_setup',False) or not hasattr(self,'prepared_run'):
-            case,self.spec,self.run=PackageIntegrationTests.build(self.base)
+            case, metadata = case_fixtures.prepared_package_case(self.base)
+            self.spec=metadata['spec'];self.run=metadata['run']
             self.root=case['root'];self.decision_file=None
         else:
             configure_pack_runtime(self.case['settings'])

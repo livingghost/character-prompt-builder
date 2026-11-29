@@ -6,8 +6,10 @@ import ast
 from collections import defaultdict, deque
 from collections.abc import Callable
 import concurrent.futures
+from contextlib import ExitStack
 import html
 import json
+import multiprocessing
 import os
 import re
 import shlex
@@ -19,6 +21,7 @@ import unittest
 from pathlib import Path
 
 import runtime_read_footprint
+import production_fixtures as fixtures
 import scene_plot
 from validate import (
     AUTHORITATIVE_DOCUMENT_MARKERS,
@@ -52,15 +55,11 @@ UNPAINTED = {**os.environ, "PYTHON_COLORS": "0", "NO_COLOR": "1"}
 
 
 def run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run one catalog command and return its unpainted output."""
+    """Read the real catalog entrypoint's unpainted public output."""
 
-    return subprocess.run(
+    return fixtures.run_entrypoint(
         [sys.executable, "scripts/catalog_cli.py", *arguments],
         cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
         env=UNPAINTED,
     )
 
@@ -328,9 +327,9 @@ class DocumentationContractSmokeTest(unittest.TestCase):
         self.assertIn("../../schemas/authoring/authoring-work.schema.json", authoring)
         for command in ("begin", "context", "edit", "replace-text", "inspect", "check", "extract", "export"):
             self.assertIn(f"scripts/authoring_work.py {command}", authoring)
-        run = subprocess.run(
+        run = fixtures.run_entrypoint(
             [sys.executable, str(ROOT / "scripts/authoring_work.py"), "--help"],
-            cwd=self.root, env=UNPAINTED, capture_output=True, text=True, encoding="utf-8",
+            cwd=self.root, env=UNPAINTED,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         for command in ("begin", "context", "edit", "replace-text", "inspect", "check", "extract", "export"):
@@ -364,8 +363,8 @@ class DocumentationContractSmokeTest(unittest.TestCase):
                        "actions.next", "actions.all", "--snapshot", "--section", "--all", "non-null",
                        "--fresh-context", "--reading-context", "--host-page-bytes"):
             self.assertIn(marker, reading)
-        run = subprocess.run([sys.executable, str(ROOT / "scripts/execution_routes.py"), "read", "--help"],
-                             cwd=self.root, env=UNPAINTED, capture_output=True, text=True, encoding="utf-8")
+        run = fixtures.run_entrypoint([sys.executable, str(ROOT / "scripts/execution_routes.py"), "read", "--help"],
+                                     cwd=self.root, env=UNPAINTED)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         for option in ("--page-bytes", "--continue", "--replay", "--reading-ledger", "--known-reading",
                        "--snapshot", "--section", "--all", "--fresh-context",
@@ -467,13 +466,9 @@ class RepositoryDocumentationTests(unittest.TestCase):
 
     def test_footprint_tool_reports_static_words_without_quality_claim(self) -> None:
         self.assertIs(runtime_read_footprint.count_words, _skill_word_count)
-        result = subprocess.run(
+        result = fixtures.run_entrypoint(
             [sys.executable, "scripts/runtime_read_footprint.py"],
             cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
             env=UNPAINTED,
         )
         self.assertEqual(0, result.returncode, result.stderr)
@@ -524,9 +519,9 @@ class RepositoryDocumentationTests(unittest.TestCase):
             result = run_cli(command, "--help")
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn("--record PATH", result.stdout, command)
-        marking = subprocess.run(
+        marking = fixtures.run_entrypoint(
             [sys.executable, "scripts/prompt_retrieval.py", "--help"],
-            cwd=ROOT, check=False, capture_output=True, text=True, encoding="utf-8", env=UNPAINTED,
+            cwd=ROOT, env=UNPAINTED,
         )
         for option in ("--element", "--adopted ID", "--composed TEXT", "--reason"):
             self.assertIn(option, marking.stdout)
@@ -551,13 +546,9 @@ class RepositoryDocumentationTests(unittest.TestCase):
                 "reference_runtime.py schema surface-lighting-plan",
             ),
         ):
-            result = subprocess.run(
+            result = fixtures.run_entrypoint(
                 [sys.executable, "scripts/reference_runtime.py", *arguments],
                 cwd=ROOT,
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
             )
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn(routed_command, reference)
@@ -917,12 +908,12 @@ def parses_arguments(script: Path) -> bool:
     return False
 
 
-def script_help(words: tuple[str, ...]) -> str:
+def script_help(words: tuple[str, ...], root: str) -> str:
     """The --help of a script, or of one of its subcommands; empty when --help fails."""
 
-    result = subprocess.run(
+    result = fixtures.run_entrypoint(
         [sys.executable, f"scripts/{words[0]}.py", *words[1:], "--help"],
-        cwd=ROOT, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=Path(root), errors="replace",
         env={**UNPAINTED, "COLUMNS": "200", "PYTHONDONTWRITEBYTECODE": "1"},
     )
     return result.stdout if result.returncode == 0 else ""
@@ -1037,16 +1028,29 @@ def help_workers() -> int:
     return count
 
 
-def documented_command_problems(commands: list[str]) -> dict[str, list[str]]:
-    """Check every command, sharing each help key's completion within this batch."""
+def documented_command_problems(commands: list[str], *, fetch_help=None) -> dict[str, list[str]]:
+    """Check every documented option against its actual script entrypoint.
+
+    Threads schedule independent command checks and share each help result.
+    Separate process workers own the mutable argv/env/stdio of entrypoint calls;
+    each worker runs one call at a time and reuses imports across this batch.
+    A crashed worker or unhandled Python failure propagates as a test failure.
+    """
     commands = sorted(set(commands))
-    help_results = HelpResults(script_help)
+    workers = help_workers()
+    with ExitStack() as owners:
+        if fetch_help is None:
+            processes = owners.enter_context(concurrent.futures.ProcessPoolExecutor(
+                workers, mp_context=multiprocessing.get_context('spawn')))
+            def fetch_help(words):
+                return processes.submit(script_help, words, str(ROOT)).result()
+        help_results = HelpResults(fetch_help)
 
-    def check(command: str) -> list[str]:
-        return command_problems(command, read_help=help_results.read)
+        def check(command: str) -> list[str]:
+            return command_problems(command, read_help=help_results.read)
 
-    with concurrent.futures.ThreadPoolExecutor(help_workers()) as pool:
-        return dict(zip(commands, pool.map(check, commands)))
+        with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+            return dict(zip(commands, pool.map(check, commands)))
 
 
 class DocumentedCommandTests(unittest.TestCase):
@@ -1067,16 +1071,15 @@ class DocumentedCommandTests(unittest.TestCase):
 
         calls = Counter()
         subcommands_started = threading.Barrier(2)
-        def help_result(argv, **kwargs):
-            key = tuple(argv[1:-1])
+        def help_result(key):
             calls[key] += 1
-            name = Path(argv[1]).stem
+            name = key[0]
             if len(key) == 1:
                 text = f"usage: {name}.py\npositional arguments:\n  {{inspect,show}}\noptions:\n  --version\n"
             else:
                 subcommands_started.wait(timeout=5)
-                text = f"usage: {name}.py {argv[2]}\noptions:\n  --value VALUE\n"
-            return subprocess.CompletedProcess(argv, 0, stdout=text)
+                text = f"usage: {name}.py {key[1]}\noptions:\n  --value VALUE\n"
+            return text
 
         with tempfile.TemporaryDirectory(prefix="cpb-help-keys-") as temporary:
             root = Path(temporary)
@@ -1087,10 +1090,9 @@ class DocumentedCommandTests(unittest.TestCase):
                         "python scripts/fixture.py show --value second",
                         "python scripts/fixture.py show --absent"]
             with mock.patch.dict(os.environ, {"CPB_CHECK_CHILD_WORKERS": "2"}), \
-                    mock.patch.object(sys.modules[__name__], "ROOT", root), \
-                    mock.patch.object(subprocess, "run", side_effect=help_result):
+                    mock.patch.object(sys.modules[__name__], "ROOT", root):
                 for batch in (1, 2):
-                    problems = documented_command_problems(commands)
+                    problems = documented_command_problems(commands, fetch_help=help_result)
                     self.assertEqual(set(problems), set(commands))
                     self.assertEqual(len(calls), 3)
                     self.assertEqual(set(calls.values()), {batch})
@@ -1123,6 +1125,22 @@ class DocumentedCommandTests(unittest.TestCase):
                         else:
                             self.assertIs(result.exception(timeout=5), failure)
                 self.assertEqual(calls, [key])
+
+    def test_help_workers_propagate_python_failure_and_process_death(self) -> None:
+        from concurrent.futures.process import BrokenProcessPool
+        from unittest import mock
+
+        for source, error, message in (
+                ("raise RuntimeError('synthetic entrypoint failure')", RuntimeError, 'synthetic entrypoint failure'),
+                ("import os; os._exit(17)", BrokenProcessPool, 'terminated abruptly')):
+            with self.subTest(error=error.__name__), tempfile.TemporaryDirectory(prefix='cpb-help-worker-') as temporary:
+                root = Path(temporary)
+                (root / 'scripts').mkdir()
+                (root / 'scripts/fixture.py').write_text('import argparse\n' + source + '\n', encoding='utf-8')
+                with mock.patch.dict(os.environ, {'CPB_CHECK_CHILD_WORKERS': '1'}), \
+                        mock.patch.object(sys.modules[__name__], 'ROOT', root):
+                    with self.assertRaisesRegex(error, message):
+                        documented_command_problems(['python scripts/fixture.py --known'])
 
 
 DIAGNOSTICS_DOCUMENT = ROOT / "references/runtime/production-diagnostics.md"

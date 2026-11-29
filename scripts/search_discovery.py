@@ -529,8 +529,11 @@ _QUERY_SYNONYM_PATTERNS = tuple(
 
 
 def normalize(value: Any) -> str:
-    raw = unicodedata.normalize("NFKD", str(value or ""))
-    text = "".join(ch for ch in raw if not unicodedata.combining(ch)).lower().replace("_", "-")
+    raw = str(value or "")
+    if not raw.isascii():
+        raw = unicodedata.normalize("NFKD", raw)
+        raw = "".join(ch for ch in raw if not unicodedata.combining(ch))
+    text = raw.lower().replace("_", "-")
     text = text.replace("\u2013", "-").replace("\u2014", "-")
     text = _NORMALIZE_SEPARATORS.sub(" ", text)
     text = " ".join(text.split())

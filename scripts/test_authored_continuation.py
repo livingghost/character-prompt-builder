@@ -21,37 +21,11 @@ import production_operations as workflow
 import session_entry_points
 import studio_workspace as studio
 import work_ledger
+import production_case_fixtures as cases
+from authored_case_fixtures import AuthoredContinuationFixture
 
 
-class AuthoredContinuationTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.enterContext(fixtures.scratch_home(base / 'home'))
-        self.root = base / 'studio'
-        studio.init(self.root, 'continuation-fixture', 'Synthetic authored continuation')
-        task_id = work_ledger.begin(self.root, 'Write and deliver a synthetic description.',
-                                    ['Compose the description.'])['task_id']
-        task = {'task_id': task_id, 'route': 'development', 'features': [], 'sources': [],
-            'delivery': {'path': 'description.txt', 'translation_notes': 'Retain the authored description.'},
-            'criteria': [{'id': 'subject', 'strength': 'hard',
-                          'text': 'The description identifies a brass key on a table.'}],
-            'world_views': [], 'authored': {'requirements': ['save', 'delivery']}}
-        fixtures.task(self.root, task)
-        self.write('task.json', task)
-        self.write('description.txt', 'A brass key rests on a wooden table.\n')
-        drafted = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'edit')
-        self.choices_path = drafted['choices_file']
-        self.choices = c.load(self.root / self.choices_path)
-        self.choices['reading']['reading_key'] = c.load(self.root / task['route_reading'])['reading_key']
-        self.write(self.choices_path, self.choices)
-
-    def write(self, path, value):
-        file = self.root / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(value.encode('utf-8') if isinstance(value, str) else c.encoded(value))
-
+class AuthoredContinuationTests(AuthoredContinuationFixture, unittest.TestCase):
     def test_saved_delivery_is_the_same_continuation_in_work_and_production_status(self):
         saved = workflow.save(self.root, self.choices_path)
         current = authoring.current_task(self.root)
@@ -190,17 +164,23 @@ class AuthoredContinuationTests(unittest.TestCase):
 class RegisteredRuntimeContinuationTests(unittest.TestCase):
     """A draft's registered runtime owns its current target and reading guidance."""
 
+    @staticmethod
+    def build(base):
+        case = cases.create(base / 'studio', base / 'runtime', with_alternate=True)
+        task_path = cases.alternate_task(case['root'])
+        return case, {'task_path': task_path}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
     def setUp(self):
-        from catalog_retrieval import runtime
-        import production_case_fixtures as cases
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name)
-        self.enterContext(fixtures.scratch_home(base / 'home'))
-        self.enterContext(runtime.using_pack_runtime(None))
-        self.case = cases.create(base / 'studio', base / 'runtime', with_alternate=True)
+        self.case, metadata = cases.CaseTemplate.for_test(self, base, self.build, self._case_template)
         self.root = self.case['root']
-        self.task_path = cases.alternate_task(self.root)
+        self.task_path = metadata['task_path']
         settings = self.case['settings']
         self.runtime_arguments = {'state-file': str(settings.state_file),
             'cache-dir': str(settings.cache_dir), 'managed-root': str(settings.managed_root),
@@ -276,6 +256,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         return {'state-file': str(settings.state_file), 'cache-dir': str(settings.cache_dir),
                 'managed-root': str(settings.managed_root), 'pack-root': [str(pack)]}
 
+    @cases.cold_case
     def test_cli_explicit_runtime_observes_unbound_inputs_and_keeps_the_reading_action(self):
         saved = workflow.prepare(self.root, self.task_path)
         choices_path = self.draft('reopened', source_run=saved['run'], registered=False)
@@ -303,6 +284,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         self.assertTrue(report['pending'])
         self.assertEqual(self.source_snapshot(), original)
 
+    @cases.cold_case
     def test_cli_registered_runtime_keeps_precedence_and_restores_the_caller(self):
         from catalog_retrieval import runtime
         choices_path = self.draft()
@@ -505,6 +487,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         self.assertEqual((self.root / choices_path).read_bytes(), original)
         self.assertEqual(workflow.read_run(self.root, saved['run']).rows, [])
 
+    @cases.cold_case
     def test_reopened_choices_use_current_registered_guidance_and_restore_the_callers_runtime(self):
         from catalog_retrieval import runtime
         import pack_manager

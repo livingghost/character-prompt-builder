@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from visual_fixtures import fixture_visual, fixture_root
-from reading_fixtures import fixture_reading
+from reading_fixtures import PreparedReadings
 import base64
 import contextlib
 import copy
@@ -2615,7 +2615,8 @@ def run() -> dict[str, Any]:
         },
     )
 
-    with tempfile.TemporaryDirectory(prefix="cpb-state-generation-smoke-") as temp_value:
+    with (tempfile.TemporaryDirectory(prefix="cpb-state-generation-smoke-") as temp_value,
+          PreparedReadings() as readings):
         temp = Path(temp_value)
         round_trip_ok = True
         round_trip_details: list[Any] = []
@@ -2638,7 +2639,7 @@ def run() -> dict[str, Any]:
             if count:
                 inputs["production_spec"] = copy.deepcopy(graph["production_spec"])
                 inputs["production_spec"]["render_intent"]["execution_mode"] = "reference-guided"
-            payload = build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+            payload = build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                 **inputs,
                 prepared_reference_set=packaged_reference_set,
                 prepared_reference_root=package_root,
@@ -2697,7 +2698,7 @@ def run() -> dict[str, Any]:
                         **attempted,
                         visual_continuity=fixture_visual(graph['production_spec']),
                         visual_root=fixture_root(),
-                        route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL,
+                        route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL,
                                                       execution='dispatcher'),
                         prepared_reference_set=current_payload['prepared_reference_set'],
                         prepared_reference_root=temp / 'generation-package-1',
@@ -2751,7 +2752,7 @@ def run() -> dict[str, Any]:
             },
         ):
             try:
-                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'), **_payload_inputs(graph), **arguments)
+                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'), **_payload_inputs(graph), **arguments)
             except (TypeError, ValueError) as exc:
                 missing_reference_errors.append(str(exc))
         check(
@@ -2764,7 +2765,7 @@ def run() -> dict[str, Any]:
 
         old_array_error = ""
         try:
-            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                 **_payload_inputs(graph),
                 prepared_reference_set=copy.deepcopy(current_rows),  # type: ignore[arg-type]
             )
@@ -3098,7 +3099,7 @@ def run() -> dict[str, Any]:
                     model=STATE_REFERENCE_MODEL,
                     package_root=prepared_multi_root,
                 )
-                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                     **_payload_inputs(graph),
                     prepared_reference_set=reference_set,
                     prepared_reference_root=prepared_multi_root,
@@ -3137,7 +3138,7 @@ def run() -> dict[str, Any]:
                     model=STATE_REFERENCE_MODEL,
                     package_root=prepared_multi_root,
                 )
-                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                     **_payload_inputs(graph),
                     prepared_reference_set=reference_set,
                     prepared_reference_root=prepared_multi_root,
@@ -3169,7 +3170,7 @@ def run() -> dict[str, Any]:
                     model=STATE_REFERENCE_MODEL,
                     package_root=prepared_package_current_root,
                 )
-                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                     **_payload_inputs(graph),
                     prepared_reference_set=reference_set,
                     prepared_reference_root=prepared_package_current_root,
@@ -3208,7 +3209,7 @@ def run() -> dict[str, Any]:
                     model=STATE_REFERENCE_MODEL,
                     package_root=prepared_package_current_root,
                 )
-                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+                build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                     **_payload_inputs(graph),
                     prepared_reference_set=reference_set,
                     prepared_reference_root=prepared_package_current_root,
@@ -3223,7 +3224,7 @@ def run() -> dict[str, Any]:
         )
 
         try:
-            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                 **_payload_inputs(bad_graph),
                 prepared_reference_set=prepared_zero,
                 prepared_reference_root=prepared_zero_root,
@@ -3239,7 +3240,7 @@ def run() -> dict[str, Any]:
         mismatched_model_inputs = _payload_inputs(graph)
         mismatched_model_inputs["model"] = "different-image-model"
         try:
-            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+            build_package(visual_continuity=fixture_visual(graph["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                 **mismatched_model_inputs,
                 prepared_reference_set=prepared_zero,
                 prepared_reference_root=prepared_zero_root,
@@ -3271,7 +3272,7 @@ def run() -> dict[str, Any]:
             artifact_hash(mismatched_render_graph["lineage"])
         )
         try:
-            build_package(visual_continuity=fixture_visual(mismatched_render_inputs["production_spec"]), visual_root=fixture_root(), route_reading=fixture_reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
+            build_package(visual_continuity=fixture_visual(mismatched_render_inputs["production_spec"]), visual_root=fixture_root(), route_reading=readings.reading(route='state-series', model=STATE_REFERENCE_MODEL, execution='dispatcher'),
                 **mismatched_render_inputs,
                 prepared_reference_set=prepared_zero,
                 prepared_reference_root=prepared_zero_root,

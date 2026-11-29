@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import execution_contract as c
+import execution_routes as routes
 import knowledge_documents as documents
 from knowledge_documents import DocumentReader, decode_document, markdown_path, record_id, record_path
 import rebuild_metadata
@@ -203,6 +204,10 @@ class RecordAdmissionTests(unittest.TestCase):
 
 
 class KnowledgePathTests(unittest.TestCase):
+    def setUp(self):
+        documents._cached_document_id.cache_clear()
+        self.addCleanup(documents._cached_document_id.cache_clear)
+
     def test_document_paths_have_one_canonical_round_trip(self):
         for identifier in ('references/runtime/production-workflow', 'protocols/semantics',
                            'templates/narrative/personas/persona-template', 'source_2'):
@@ -227,6 +232,64 @@ class KnowledgePathTests(unittest.TestCase):
                      'knowledge//source.json', 'knowledge/../source.json', 'knowledge/credentials.json', None):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 record_id(path)
+
+    def test_identity_retention_is_bounded_without_limiting_valid_logical_paths(self):
+        for index in range(600):
+            identifier = f'references/source-{index}'
+            self.assertEqual(record_path(identifier), 'knowledge/' + identifier + '.json')
+        self.assertEqual(documents._cached_document_id.cache_info().currsize, 512)
+        before = documents._cached_document_id.cache_info()
+        identifier = 'references/' + 'a' * (documents._IDENTITY_CACHE_MAX_CHARACTERS + 1)
+        self.assertEqual(record_path(identifier), 'knowledge/' + identifier + '.json')
+        self.assertEqual(documents._cached_document_id.cache_info(), before)
+        for invalid in ([], {}, 'references/con', 'references/credentials'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                record_path(invalid)
+
+
+class RouteManifestAcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='route-manifest-acquisition-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.manifest = self.root / routes.MANIFEST
+        self.manifest.parent.mkdir()
+        self.value = {
+            'routes': {'example': {'default_operation': 'prepare', 'features': [],
+                                   'reads': [DOCUMENT], 'stages': [{'name': 'first'}]}},
+            'features': {},
+            'operation_contexts': {'prepare': {'reads': [], 'executions': {'authored': []}}},
+        }
+        self.manifest.write_bytes(c.encoded(self.value))
+        record = self.root / record_path(DOCUMENT)
+        record.parent.mkdir(parents=True)
+        record.write_bytes(c.encoded(RECORD))
+
+    def resolve(self):
+        return routes.resolve('example', execution='authored', root=self.root)
+
+    def test_each_resolution_exports_stages_and_observes_current_manifest_bytes(self):
+        first = self.resolve()
+        first['stages'][0]['name'] = 'caller-owned edit'
+        second = self.resolve()
+        self.assertEqual(second['stages'], [{'name': 'first'}])
+        before = self.manifest.stat()
+        revised = self.manifest.read_bytes().replace(b'"first"', b'"later"')
+        self.manifest.write_bytes(revised)
+        os.utime(self.manifest, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual((self.manifest.stat().st_size, self.manifest.stat().st_mtime_ns),
+                         (before.st_size, before.st_mtime_ns))
+        current = self.resolve()
+        self.assertEqual(current['stages'], [{'name': 'later'}])
+        self.assertNotEqual(current['manifest_sha256'], second['manifest_sha256'])
+        self.assertEqual(current['manifest_sha256'], c.digest(revised))
+        self.assertEqual(current['reads'], second['reads'])
+
+    def test_a_valid_previous_manifest_does_not_hide_current_duplicate_keys(self):
+        self.resolve()
+        self.manifest.write_bytes(b'{"routes":{},"routes":{}}')
+        with self.assertRaisesRegex(ValueError, 'duplicate JSON key: routes'):
+            self.resolve()
 
 
 class GeneratedDocumentTests(unittest.TestCase):

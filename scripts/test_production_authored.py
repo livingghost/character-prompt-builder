@@ -21,31 +21,10 @@ import production_inputs as inputs
 import production_operations as workflow
 import production_workspace as workspace
 import work_ledger
+from authored_case_fixtures import AuthoredRevisionFixture
 
 
-class AuthoredRevisionTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.root = base / 'studio'
-        self.root.mkdir()
-        self.enterContext(fixtures.scratch_home(base / 'home'))
-        task_id = work_ledger.begin(self.root, 'Write a synthetic artifact.', ['Compose the requested text.'])['task_id']
-        self.task = {'task_id': task_id, 'route': 'development', 'features': [], 'sources': [],
-            'delivery': {'path': 'delivery.txt', 'translation_notes': 'Keep the authored text.'},
-            'criteria': [{'id': 'meaning', 'strength': 'hard', 'text': 'The text describes an empty market.'}],
-            'world_views': []}
-        fixtures.task(self.root, self.task, focus='supporting-setting')
-        self.write('task.json', self.task)
-        self.write('delivery.txt', 'An empty market after the rain.\n')
-        self.counter = 0
-
-    def write(self, path, value):
-        destination = self.root / path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(value.encode('utf-8') if isinstance(value, str) else c.encoded(value))
-
+class AuthoredRevisionTests(AuthoredRevisionFixture, unittest.TestCase):
     def choices(self, *, requirements=None, completion_state=None):
         if requirements is not None:
             self.task['authored'] = {'requirements': requirements}

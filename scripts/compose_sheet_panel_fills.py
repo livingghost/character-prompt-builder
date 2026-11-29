@@ -214,23 +214,26 @@ def compose_panel_fills(
     result_records: list[dict[str, Any]] = []
     for request, result_path, (x, y, width, height) in resolved_results:
         with Image.open(result_path) as result_source:
-            result = result_source.convert("RGB")
-        fitted = result if result.size == (width, height) else ImageOps.contain(
-            result, (width, height), method=Image.Resampling.LANCZOS)
-        offset_x = (width - fitted.width) // 2
-        offset_y = (height - fitted.height) // 2
-        if fitted.size == (width, height):
-            composed.paste(fitted, (x, y))
-        else:
-            panel = Image.new("RGB", (width, height), (255, 255, 255))
-            panel.paste(fitted, (offset_x, offset_y))
-            composed.paste(panel, (x, y))
+            result = result_source if result_source.mode == "RGB" else result_source.convert("RGB")
+            source_size = result.size
+            fitted = result if result.size == (width, height) else ImageOps.contain(
+                result, (width, height), method=Image.Resampling.LANCZOS)
+            fitted_size = fitted.size
+            offset_x = (width - fitted.width) // 2
+            offset_y = (height - fitted.height) // 2
+            if fitted.size != (width, height):
+                composed.paste((255, 255, 255), (x, y, x + width, y + height))
+            composed.paste(fitted, (x + offset_x, y + offset_y))
+            if fitted is not result:
+                fitted.close()
+            if result is not result_source:
+                result.close()
         result_records.append({
             "request_id": str(request["request_id"]),
             "file": str(request["result_file"]),
             "sha256": sha256_file(result_path),
-            "source_size": {"w": result.width, "h": result.height},
-            "fitted_size": {"w": fitted.width, "h": fitted.height},
+            "source_size": {"w": source_size[0], "h": source_size[1]},
+            "fitted_size": {"w": fitted_size[0], "h": fitted_size[1]},
             "offset": {"x": offset_x, "y": offset_y},
             "target": {"x": x, "y": y, "w": width, "h": height},
         })

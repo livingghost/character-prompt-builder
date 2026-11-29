@@ -415,14 +415,55 @@ def validate_layout(request: dict, layout: dict, media: list[dict], expected_tar
         raise ValueError('duplicate semantic field ID')
 
 
-def _profile(sealed: dict, layout: dict) -> dict:
+def _branch_copy(value: Any, path: list) -> Any:
+    """Own the containers changed by one projection, retaining untouched values.
+
+    The result lives only while deriving a comparison. It is never returned as
+    an editable export, and no input container is mutated by projection edits.
+    """
+    result = dict(value) if isinstance(value, dict) else list(value)
+    parent, original = result, value
+    for part in path[:-1]:
+        original = original[part]
+        child = dict(original) if isinstance(original, dict) else list(original)
+        parent[part] = child
+        parent = child
+    return result
+
+
+def _shared_containers(value: Any) -> bool:
+    """Whether editing one request location can also change an aliased branch.
+
+    Decoded JSON is a tree. Python callers may instead supply a graph; its
+    aliases must retain deepcopy's mutation semantics during derivation.
+    """
+    pending, seen = [value], set()
+    while pending:
+        item = pending.pop()
+        if not isinstance(item, (dict, list, tuple)):
+            continue
+        identity = id(item)
+        if identity in seen:
+            return True
+        seen.add(identity)
+        pending.extend(item.values() if isinstance(item, dict) else item)
+    return False
+
+
+def _profile(sealed: dict, layout: dict, *, export: bool) -> dict:
     """The sealed request with authored content and media replaced by their slots."""
-    profile = copy.deepcopy(sealed)
+    profile = copy.deepcopy(sealed) if export else dict(sealed)
     profile['context'] = {key: value for key, value in profile['context'].items() if key == 'output_kind'}
     for item in layout['content']:
+        if not export:
+            profile['request'] = _branch_copy(profile['request'], item['field'])
         put(profile['request'], item['field'], {'content_slot': item['id']})
     for item in layout['media']:
+        if not export:
+            profile['request'] = _branch_copy(profile['request'], item['field'])
         put(profile['request'], item['field'], {'media_index': item['index']})
+    if not export:
+        profile['media'] = [dict(item) for item in profile['media']]
     for item in profile['media']:
         item.pop('sha256')
         item.pop('size')
@@ -435,38 +476,38 @@ def _profile(sealed: dict, layout: dict) -> dict:
     return profile
 
 
-def _record_remaining(node: Any, path: list, excluded: list[list], fields: dict) -> None:
+def _record_remaining(node: Any, path: list, excluded: list[list], fields: dict, clone) -> None:
     """Record every leaf outside the declared and management fields as a fixed field."""
     if any(path[:len(prefix)] == prefix for prefix in excluded):
         return
     if isinstance(node, dict) and node:
         for key, value in node.items():
-            _record_remaining(value, path + [key], excluded, fields)
+            _record_remaining(value, path + [key], excluded, fields, clone)
     elif isinstance(node, list) and node:
         for index, value in enumerate(node):
-            _record_remaining(value, path + [index], excluded, fields)
+            _record_remaining(value, path + [index], excluded, fields, clone)
     elif path:
         identifier = 'fixed:' + c.encoded(path).decode('utf-8').strip()
-        fields[identifier] = {'kind': 'fixed', 'value': copy.deepcopy(node), 'field': list(path)}
+        fields[identifier] = {'kind': 'fixed', 'value': clone(node), 'field': list(path)}
 
 
-def _semantic_fields(request: dict, normal: dict, layout: dict, sealed: dict) -> dict:
+def _semantic_fields(request: dict, normal: dict, layout: dict, sealed: dict, clone) -> dict:
     fields = {
         entry['id']: {
             'kind': entry['kind'],
-            'value': copy.deepcopy(get(normal, entry['field'])),
+            'value': clone(get(normal, entry['field'])),
             'field': entry['field'],
         }
         for entry in layout['fields']
     }
     declared_paths = [item['field'] for item in layout['fields']]
-    _record_remaining(normal, [], [*declared_paths, *layout['management']], fields)
+    _record_remaining(normal, [], [*declared_paths, *layout['management']], fields, clone)
     if layout['output_count'] is None:
         fields['count'] = {'kind': 'fixed', 'value': output_count(request, layout), 'field': None}
     for key, value in sealed['context'].items():
         if key not in {'subjects', 'purpose', 'output_kind', 'render_contract', 'image_input', 'semantic_edit'}:
             raise ValueError('unknown semantic context field')
-        fields[key] = {'kind': 'fixed', 'value': copy.deepcopy(value), 'field': None}
+        fields[key] = {'kind': 'fixed', 'value': clone(value), 'field': None}
     fields['reference_bindings'] = {'kind': 'fixed', 'value': sealed['bindings'], 'field': None}
     return fields
 
@@ -474,39 +515,51 @@ def _semantic_fields(request: dict, normal: dict, layout: dict, sealed: dict) ->
 def seal(request: dict, layout: dict, media: list[dict], expected_target: dict, execution: dict,
          trace: list[dict], bindings: list[dict] | None = None, context: dict | None = None) -> dict:
     """Seal the request and build a profile without generalizing parameter values."""
+    return _derive_seal(request, layout, media, expected_target, execution, trace,
+                        bindings, context, export=True)
+
+
+def _derive_seal(request: dict, layout: dict, media: list[dict], expected_target: dict, execution: dict,
+                 trace: list[dict], bindings: list[dict] | None, context: dict | None, *, export: bool) -> dict:
+    """Derive every binding from current values; only editing exports need full copies."""
+    clone = copy.deepcopy if export else lambda value: value
     target(expected_target)
     for item in media:
         validate_upload_source(item['upload_source'])
     validate_layout(request, layout, media, expected_target)
-    wire = copy.deepcopy(request)
-    normal = copy.deepcopy(request)
+    wire = clone(request)
+    normal = clone(request)
     for path in layout['management']:
+        if not export:
+            normal = _branch_copy(normal, path)
         remove(normal, path)
     for item in layout['media']:
         index = item['index']
+        if not export:
+            normal = _branch_copy(normal, item['field'])
         put(normal, item['field'], {'media_index': index, 'sha256': media[index]['sha256']})
-    public_media = [{key: copy.deepcopy(value) for key, value in item.items() if key != 'path'}
+    public_media = [{key: clone(value) for key, value in item.items() if key != 'path'}
                     for item in media]
     sealed = {
-        'target': copy.deepcopy(expected_target),
-        'execution': copy.deepcopy(execution),
+        'target': clone(expected_target),
+        'execution': clone(execution),
         'request': normal,
         'output_count': output_count(request, layout),
         'media': public_media,
-        'bindings': copy.deepcopy(bindings or []),
-        'context': copy.deepcopy(context or {}),
+        'bindings': clone(bindings or []),
+        'context': clone(context or {}),
     }
-    profile = _profile(sealed, layout)
-    fields = _semantic_fields(request, normal, layout, sealed)
+    profile = _profile(sealed, layout, export=export)
+    fields = _semantic_fields(request, normal, layout, sealed, clone)
     return {
         'request': wire,
-        'layout': copy.deepcopy(layout),
-        'media': copy.deepcopy(media),
+        'layout': clone(layout),
+        'media': clone(media),
         'sealed': sealed,
         'request_sha256': c.content_id(sealed),
         'profile': profile,
         'profile_sha256': c.content_id(profile),
-        'request_trace': copy.deepcopy(trace),
+        'request_trace': clone(trace),
         'fields': fields,
         'output_count': output_count(request, layout),
     }
@@ -515,8 +568,9 @@ def seal(request: dict, layout: dict, media: list[dict], expected_target: dict, 
 def validate_seal(rendered: Any) -> None:
     c.exact(rendered, RENDERED_FIELDS, 'rendered request')
     sealed = rendered['sealed']
-    rebuilt = seal(rendered['request'], rendered['layout'], rendered['media'], sealed['target'],
-                   sealed['execution'], rendered['request_trace'], sealed['bindings'], sealed['context'])
+    rebuilt = _derive_seal(rendered['request'], rendered['layout'], rendered['media'], sealed['target'],
+                          sealed['execution'], rendered['request_trace'], sealed['bindings'], sealed['context'],
+                          export=_shared_containers(rendered['request']))
     if rebuilt != rendered:
         raise ValueError('rendered request no longer matches its sealed projection')
 

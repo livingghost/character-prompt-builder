@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from visual_fixtures import fixture_visual, fixture_root
-from reading_fixtures import fixture_reading
+from reading_fixtures import PreparedReadings, fixture_reading
 import contextlib
 import copy
 import io
@@ -556,6 +556,7 @@ def _production_spec(model: str) -> dict[str, Any]:
 def _package(
     prepared_reference_set: Any,
     *,
+    readings: PreparedReadings | None = None,
     model: str = MODEL_ID,
     prompt: str = PROMPT,
     negative_prompt: str = NEGATIVE,
@@ -592,7 +593,8 @@ def _package(
     if retrieval_record is _UNSET:
         retrieval_record = fixture_retrieval(fixture_resolved_prompt(selected_text, prepared_reference_set), APPROVED_PLOT)
 
-    return build_payload(execution='dispatcher', request_validation=validation, input_root=fixture_root(), visual_continuity=fixture_visual(production_spec), visual_root=fixture_root(), route_reading=fixture_reading(route='generation', model=model, execution='dispatcher'),
+    reading = fixture_reading if readings is None else readings.reading
+    return build_payload(execution='dispatcher', request_validation=validation, input_root=fixture_root(), visual_continuity=fixture_visual(production_spec), visual_root=fixture_root(), route_reading=reading(route='generation', model=model, execution='dispatcher'),
         retrieval_record=retrieval_record,
         plot=copy.deepcopy(APPROVED_PLOT),
         model=model,
@@ -663,7 +665,8 @@ def run() -> dict[str, Any]:
     configure_pack_runtime(None)
     catalog_cli.clear_runtime_caches()
     try:
-        with tempfile.TemporaryDirectory(prefix="cpb-generation-reference-") as temporary:
+        with (tempfile.TemporaryDirectory(prefix="cpb-generation-reference-") as temporary,
+              PreparedReadings() as readings):
             # Resolve once: staging paths recorded by the checks below are
             # resolved, so a non-canonical temporary directory (an 8.3 short
             # name or a junction, as on some Windows runners) would otherwise
@@ -1412,7 +1415,7 @@ def run() -> dict[str, Any]:
                 "runtime plan carriers were not materialized into a package companion",
             )
             runtime_package = _package(
-                runtime_packaged_set,
+                runtime_packaged_set, readings=readings,
                 prepared_reference_root=runtime_package_root,
             )
             runtime_verified = verify(runtime_package, package_root=runtime_package_root)
@@ -1427,7 +1430,7 @@ def run() -> dict[str, Any]:
             # through is committed in the package for the verifier to check again.
             try:
                 _package(
-                    empty_stateless_reference_set(),
+                    empty_stateless_reference_set(), readings=readings,
                     model=OFFERED_MODEL_ID,
                     parameters={"width": 1000, "height": 1000},
                 )
@@ -1436,7 +1439,7 @@ def run() -> dict[str, Any]:
             else:
                 checked(False, "a geometry the observed schema does not accept was packaged")
             offered_package = _package(
-                empty_stateless_reference_set(),
+                empty_stateless_reference_set(), readings=readings,
                 model=OFFERED_MODEL_ID,
                 parameters={"width": 1024, "height": 1024},
             )
@@ -1455,7 +1458,7 @@ def run() -> dict[str, Any]:
                 "the record's single-valued recommendation was not filled in on the offering's request key",
             )
             chosen = _package(
-                empty_stateless_reference_set(),
+                empty_stateless_reference_set(), readings=readings,
                 model=OFFERED_MODEL_ID,
                 parameters={"width": 1024, "height": 1024, "steps": 25},
             )
@@ -1498,7 +1501,7 @@ def run() -> dict[str, Any]:
                 companion_name="seed-image-generation-package.references",
             )
             seed_package = _package(
-                seed_packaged_set,
+                seed_packaged_set, readings=readings,
                 model=SEED_MODEL_ID,
                 parameters={"width": 1024, "height": 1024},
                 prepared_reference_root=seed_package_root,
@@ -1531,7 +1534,7 @@ def run() -> dict[str, Any]:
             )
             try:
                 _package(
-                    seed_pair_packaged_set,
+                    seed_pair_packaged_set, readings=readings,
                     model=SEED_MODEL_ID,
                     parameters={"width": 1024, "height": 1024},
                     prepared_reference_root=seed_pair_package_root,
@@ -1677,7 +1680,7 @@ def run() -> dict[str, Any]:
                 "single-board carriers were not staged under one companion",
             )
             single_board_package = _package(
-                single_board_packaged_set,
+                single_board_packaged_set, readings=readings,
                 prepared_reference_root=single_board_package_root,
             )
             single_board_verified = verify(
@@ -1776,7 +1779,7 @@ def run() -> dict[str, Any]:
                 package_root=relative_root,
             )
             relative_package = _package(
-                relative_set,
+                relative_set, readings=readings,
                 prepared_reference_root=relative_root,
             )
             try:
@@ -1895,7 +1898,7 @@ def run() -> dict[str, Any]:
                 "relationships": [{"from": "figure", "to": "detail", "relation": "An enlargement at the same instant."}],
             }
             composed_package = _package(
-                empty_stateless_reference_set(), production_spec_override=composed_spec,
+                empty_stateless_reference_set(), readings=readings, production_spec_override=composed_spec,
                 prompt=composed_prompt, integrated_prompt="", negative_transport="separate-field",
             )
             checked(composed_package["production_spec"] == composed_spec
@@ -1948,7 +1951,7 @@ def run() -> dict[str, Any]:
 
             try:
                 _package(
-                    empty_stateless_reference_set(),
+                    empty_stateless_reference_set(), readings=readings,
                     production_spec_override=invalid_laterality_spec,
                     negative_transport="separate-field",
                 )
@@ -1980,20 +1983,20 @@ def run() -> dict[str, Any]:
                 (
                     "empty production specification",
                     lambda: _package(
-                        empty_stateless_reference_set(), production_spec_override={}
+                        empty_stateless_reference_set(), readings=readings, production_spec_override={}
                     ),
                 ),
                 (
                     "package/production model mismatch",
                     lambda: _package(
-                        empty_stateless_reference_set(),
+                        empty_stateless_reference_set(), readings=readings,
                         production_target_model=JPEG_ONLY_MODEL_ID,
                     ),
                 ),
                 (
                     "non-finite generation parameter",
                     lambda: _package(
-                        empty_stateless_reference_set(),
+                        empty_stateless_reference_set(), readings=readings,
                         parameters={"guidance": float("nan")},
                     ),
                 ),
@@ -2004,7 +2007,7 @@ def run() -> dict[str, Any]:
                 (
                     "non-string production subject ID",
                     lambda: _package(
-                        empty_stateless_reference_set(),
+                        empty_stateless_reference_set(), readings=readings,
                         production_spec_override=invalid_id_spec,
                     ),
                 )
@@ -2019,7 +2022,7 @@ def run() -> dict[str, Any]:
                 checked(True, f"builder rejection was not reached: {name}")
 
             try:
-                _package([])
+                _package([], readings=readings)
             except (ValueError, TypeError):
                 pass
             else:
@@ -2030,7 +2033,7 @@ def run() -> dict[str, Any]:
                 "artifact_type": "prepared-reference-set",
             }
             try:
-                _package(incomplete_reference_set)
+                _package(incomplete_reference_set, readings=readings)
             except (ValueError, TypeError):
                 pass
             else:
@@ -2442,7 +2445,7 @@ def run() -> dict[str, Any]:
             configure_pack_runtime(settings)
             try:
                 _package(
-                    empty_stateless_reference_set(),
+                    empty_stateless_reference_set(), readings=readings,
                     model="unknown-auto-model",
                     negative_transport="auto",
                 )
@@ -2594,7 +2597,7 @@ def run() -> dict[str, Any]:
             configure_pack_runtime(settings)
             catalog_cli.clear_runtime_caches()
             integrated_package = _package(
-                empty_stateless_reference_set(),
+                empty_stateless_reference_set(), readings=readings,
                 model=INTEGRATED_MODEL_ID,
                 production_target_model=INTEGRATED_MODEL_ID,
             )
@@ -2775,7 +2778,7 @@ def run() -> dict[str, Any]:
             )
 
             retained_package = _package(
-                empty_stateless_reference_set(),
+                empty_stateless_reference_set(), readings=readings,
                 model=RETAINED_MODEL_ID,
                 production_target_model=RETAINED_MODEL_ID,
                 negative_transport="retained-only",
@@ -2838,7 +2841,7 @@ def run() -> dict[str, Any]:
 
             declared_only = {"activated_sources": ["generation-hygiene"], "diagnostic_sources_retained": [],
                              "semantic_exclusions_user_supplied": []}
-            medium_package = _package(empty_stateless_reference_set(), negative_provenance=declared_only)
+            medium_package = _package(empty_stateless_reference_set(), readings=readings, negative_provenance=declared_only)
             checked(
                 medium_package["generation_payload"]["negative_provenance"]["activated_sources"]
                 == ["generation-hygiene"],
@@ -2846,14 +2849,14 @@ def run() -> dict[str, Any]:
             )
             unselected_spec = _production_spec(MODEL_ID)
             unselected_spec["visual_language"].update({"render_profile": "unspecified", "style_family": None})
-            unselected_package = _package(empty_stateless_reference_set(), negative_provenance=declared_only,
+            unselected_package = _package(empty_stateless_reference_set(), readings=readings, negative_provenance=declared_only,
                                           production_spec_override=unselected_spec)
             checked(
                 unselected_package["generation_payload"]["negative_provenance"]["activated_sources"]
                 == ["generation-hygiene"],
                 "an unspecified render profile or an absent style family activated a negative source",
             )
-            primary_only = _package(empty_stateless_reference_set(), model=INTEGRATED_MODEL_ID,
+            primary_only = _package(empty_stateless_reference_set(), readings=readings, model=INTEGRATED_MODEL_ID,
                                     negative_prompt="", integrated_prompt="", negative_provenance=declared_only)
             primary_verified = verify(primary_only)
             checked(
@@ -2862,7 +2865,7 @@ def run() -> dict[str, Any]:
                 and primary_verified["negative_provenance"] == declared_only,
                 "single-field delivery changed the authored prompt or required source-specific restatements",
             )
-            separate_only = _package(empty_stateless_reference_set(), integrated_prompt="")
+            separate_only = _package(empty_stateless_reference_set(), readings=readings, integrated_prompt="")
             separate_verified = verify(separate_only)
             checked(
                 separate_verified["verified"] is True
@@ -2870,7 +2873,7 @@ def run() -> dict[str, Any]:
                 and separate_verified["selected_transport"]["rendition"]["negative"] == NEGATIVE,
                 "separate-field delivery requires an unused integrated rendition",
             )
-            native_only = _package(empty_stateless_reference_set(), model=NATIVE_MODEL_ID,
+            native_only = _package(empty_stateless_reference_set(), readings=readings, model=NATIVE_MODEL_ID,
                                    integrated_prompt="", native_negative=NATIVE_NEGATIVE)
             native_verified_only = verify(native_only)
             checked(
@@ -2879,7 +2882,7 @@ def run() -> dict[str, Any]:
                 and native_verified_only["selected_transport"]["rendition"]["negative"] == NATIVE_NEGATIVE,
                 "native delivery requires an unused integrated rendition",
             )
-            standalone_native = _package(empty_stateless_reference_set(), model=NATIVE_MODEL_ID,
+            standalone_native = _package(empty_stateless_reference_set(), readings=readings, model=NATIVE_MODEL_ID,
                                          negative_prompt="", integrated_prompt="", native_negative=NATIVE_NEGATIVE)
             checked(
                 verify(standalone_native)["selected_transport"]["rendition"]["negative"] == NATIVE_NEGATIVE,
@@ -2895,7 +2898,7 @@ def run() -> dict[str, Any]:
                                       return_value=(INTEGRATED_MODEL_ID, integrated_record)), \
                     mock.patch("route_reading._selected_model",
                                return_value=(INTEGRATED_MODEL_ID, integrated_record)):
-                limited_package = _package(empty_stateless_reference_set(), model=INTEGRATED_MODEL_ID,
+                limited_package = _package(empty_stateless_reference_set(), readings=readings, model=INTEGRATED_MODEL_ID,
                                            integrated_prompt=selected_text)
                 limited_verified = verify(limited_package)
                 checked(
@@ -2904,7 +2907,7 @@ def run() -> dict[str, Any]:
                     "single-field limits were applied to retained text instead of the selected rendition",
                 )
                 try:
-                    _package(empty_stateless_reference_set(), model=INTEGRATED_MODEL_ID,
+                    _package(empty_stateless_reference_set(), readings=readings, model=INTEGRATED_MODEL_ID,
                              integrated_prompt=INTEGRATED_PROMPT)
                 except ValueError as exc:
                     limit_error = str(exc)
@@ -2919,14 +2922,14 @@ def run() -> dict[str, Any]:
                                       return_value=(NATIVE_MODEL_ID, native_record)), \
                     mock.patch("route_reading._selected_model",
                                return_value=(NATIVE_MODEL_ID, native_record)):
-                limited_native = _package(empty_stateless_reference_set(), model=NATIVE_MODEL_ID,
+                limited_native = _package(empty_stateless_reference_set(), readings=readings, model=NATIVE_MODEL_ID,
                                           integrated_prompt="", native_negative="text")
                 checked(
                     verify(limited_native)["selected_transport"]["rendition"]["negative"] == "text",
                     "native negative limits were applied to the retained portable negative",
                 )
                 try:
-                    _package(empty_stateless_reference_set(), model=NATIVE_MODEL_ID,
+                    _package(empty_stateless_reference_set(), readings=readings, model=NATIVE_MODEL_ID,
                              integrated_prompt="", native_negative=NATIVE_NEGATIVE)
                 except ValueError as exc:
                     limit_error = str(exc)

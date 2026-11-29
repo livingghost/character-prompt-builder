@@ -11,6 +11,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ import scene_persona as scene
 import production_binding as binding
 import production_operations as workflow
 import production_fixtures as fixture
+import production_case_fixtures as cases
 from production_case_fixtures import cold_case
 import work_ledger
 import studio_workspace as studio
@@ -30,22 +32,37 @@ import dispatch_runtime as dispatch
 from create_authoring_example import create
 
 class SceneIntegration(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        create(self.root)
-        started = work_ledger.begin(self.root, 'Synthetic authoring integration', ['prepare', 'deliver'])
-        (self.root/'delivery.txt').write_text('The traveller rests one hand on the doorframe and waits.', encoding='utf-8')
-        self.spec = {'task_id':started['task_id'], 'route':'performance','features':['scene-persona'], 'execution':'external',
+    @staticmethod
+    def build(base):
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        root = base / 'studio'
+        os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+        create(root)
+        started = work_ledger.begin(root, 'Synthetic authoring integration', ['prepare', 'deliver'])
+        (root/'delivery.txt').write_text('The traveller rests one hand on the doorframe and waits.', encoding='utf-8')
+        spec = {'task_id':started['task_id'], 'route':'performance','features':['scene-persona'], 'execution':'external',
             'sources':[{'id':'subject-model', 'path':'originals/subject.md', 'role':'definition',
                 'disposition':'applied', 'locator':'whole', 'reason':'Actual functional definition from the prepared scene.',
                 'applications':[{'id':'subject-model', 'pointer':'', 'subjects':['subject'], 'requirement':False}]}],
             'delivery':{'path':'delivery.txt','translation_notes':'No private source copying.'},
             'criteria':[{'id':'scope','strength':'hard','text':'Use only the prepared scope.'}], 'world_views':[],
             'scene_materials':[{'plan':'scene-plan.json','bundle':'scene-material'}]}
-        fixture.task(self.root, self.spec, execution='external')
-        self.write_task()
+        fixture.task(root, spec, execution='external')
+        (root/'task.json').write_bytes(c.encoded(spec))
+        return {'root': root, 'settings': runtime.selected_pack_settings()}, {'spec': spec}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, SceneIntegration.build)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        case, metadata = cases.CaseTemplate.for_test(self, Path(self.temp.name), SceneIntegration.build,
+            getattr(type(self), '_case_template', None))
+        self.root = case['root']
+        self.spec = metadata['spec']
 
     def write_task(self):
         (self.root/'task.json').write_bytes(c.encoded(self.spec))

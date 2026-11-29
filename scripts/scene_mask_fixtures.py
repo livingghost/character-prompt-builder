@@ -44,7 +44,19 @@ def reviewed(root:Path, plan:dict|None=None,*,out='masks/a',guidance:bool=True) 
                       guidance_path='guidance.png' if guidance else None,out='mask-binding.json')
 
 
-def production(root:Path,runtime_root:Path)->dict:
+def production_base(root:Path,runtime_root:Path)->dict:
+    """Build the synthetic model and portable Studio before local media binding."""
+    import production_case_fixtures as f
+
+    def configure_pack(pack):
+        models=c.load(pack/'records/models.json')
+        models['records'][0]['offerings'][0]['request_keys']['mask image']=['mask_image']
+        f.write(pack/'records/models.json',models)
+    return f.create(root,runtime_root,configure_pack=configure_pack)
+
+
+def production(case:dict)->dict:
+    """Author mask inputs and absolute reference bindings in this private Studio."""
     import production_case_fixtures as f
     import production_fixtures
     from catalog_retrieval import runtime
@@ -53,11 +65,7 @@ def production(root:Path,runtime_root:Path)->dict:
     from request_validation_fixtures import fixture_validation
     from prompt_retrieval import settle_retrieval_record
     from smoke_fixtures import fixture_reference_prompt, fixture_resolved_prompt
-    def configure_pack(pack):
-        models=c.load(pack/'records/models.json')
-        models['records'][0]['offerings'][0]['request_keys']['mask image']=['mask_image']
-        f.write(pack/'records/models.json',models)
-    case=f.create(root,runtime_root,configure_pack=configure_pack)
+    root=case['root']
     binding=reviewed(root)
     task=c.load(root/'task.json')
     task['features'].append(masks.FEATURE)

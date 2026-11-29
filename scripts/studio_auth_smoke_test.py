@@ -37,7 +37,9 @@ class StudioAuthenticationTests(unittest.TestCase):
         self.base = Path(temporary.name)
         self.user = self.base / "working-directory"
         self.user.mkdir()
-        self.enterContext(mock.patch.dict(os.environ, {}, clear=True))
+        self.temporary_environment = {name: os.environ[name] for name in ("TMPDIR", "TMP", "TEMP")
+                                      if name in os.environ}
+        self.enterContext(mock.patch.dict(os.environ, self.temporary_environment, clear=True))
         self.home = self.base / "user-home"
         self.home.mkdir()
         self.enterContext(mock.patch.object(Path, "home", return_value=self.home))
@@ -620,7 +622,7 @@ class StudioAuthenticationTests(unittest.TestCase):
                    "--studio", str(root), "--stdin"]
         value = "  " + self.value + "\r\n"
         result = subprocess.run(command, input=value.encode("utf-8"), capture_output=True,
-                                cwd=self.user, env={"PYTHONDONTWRITEBYTECODE": "1",
+                                cwd=self.user, env={**self.temporary_environment, "PYTHONDONTWRITEBYTECODE": "1",
                                                     "CPB_HOME": str(self.base / "cli-configuration")}, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(self.value.encode("utf-8"), result.stdout + result.stderr)

@@ -2,7 +2,9 @@
 """Build real local input contracts with an explicitly synthetic model interface."""
 import production_fixtures as authoring_fixtures
 import copy
+import os
 from pathlib import Path
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -10,32 +12,49 @@ import execution_contract as c
 from input_evidence import InputEvidence
 import production_inputs as inputs
 import production_input_adapters as adapters
-import production_workflow_smoke_test as fixtures
+import production_case_fixtures as fixtures
+import production_execution as execution
+import tempfile
 import request_validation
 
 
+def model_input_case(base):
+    case, metadata = fixtures.prepared_package_case(base)
+    root = case['root']; spec = metadata['spec']
+    package = execution.compiled(root, metadata['run'])[4]
+    reading = c.load(root / spec['route_reading'])
+    fixtures.write(root / 'production-spec.json', package['production_spec'])
+    fixtures.write(root / 'prepared-references.json', package['prepared_reference_set'])
+    validation = package['request_validation']
+    visual = copy.deepcopy(package['visual_continuity'])
+    visual['basis'].pop('sha256')
+    visual.update(production_spec='production-spec.json', prepared_reference_set='prepared-references.json')
+    drafted = authoring_fixtures.authoring_inputs(root, 'task.json', 'editor')
+    choices = drafted['choices']
+    choices.update(reading={'reading_key': reading['reading_key']}, visual=visual,
+        validation={'mode': validation['mode'], 'contract': validation['contract']['path'],
+            'evidence': validation['evidence']['path'], 'execution_policy': validation['execution_policy']['path']})
+    fixtures.write(root / drafted['choices_file'], choices)
+    return case, {**metadata, 'choice_path': drafted['choices_file'], 'choices': choices,
+                  'target': validation['target']}
+
+
 class ModelInputTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._model_template = fixtures.CaseTemplate.for_class(cls, model_input_case)
+
     def setUp(self):
-        fixtures.PackageIntegrationTests.setUp(self)
-        # Reuse the task/reading actually committed by the package fixture.
-        # A new reading locator would be a new task, not the prepared basis.
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.case, metadata = fixtures.CaseTemplate.for_test(self, self.base, model_input_case, self._model_template)
+        self.root = self.case['root']; self.spec = metadata['spec']; self.run = metadata['run']
+        self.data = execution.compiled(self.root, self.run)
+        self.package = self.data[4]; self.package_path = self.data[0] / 'package.json'
+        self.composition = self.package['composition_prompt']; self.decision_file = None
         self.assertEqual(self.spec['route'], 'generation')
         self.assertEqual(self.spec['artifact'], 'image')
-        reading = c.load(self.root / self.spec['route_reading'])
-        self.write('production-spec.json', self.package['production_spec'])
-        self.write('prepared-references.json', self.package['prepared_reference_set'])
-        validation = self.package['request_validation']
-        self.target = validation['target']
-        visual = copy.deepcopy(self.package['visual_continuity'])
-        visual['basis'].pop('sha256')
-        visual.update(production_spec='production-spec.json', prepared_reference_set='prepared-references.json')
-        drafted = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'editor')
-        self.choice_path = drafted['choices_file']
-        self.choices = drafted['choices']
-        self.choices.update(reading={'reading_key': reading['reading_key']}, visual=visual,
-            validation={'mode': validation['mode'], 'contract': validation['contract']['path'],
-                'evidence': validation['evidence']['path'], 'execution_policy': validation['execution_policy']['path']})
-        self.write(self.choice_path, self.choices)
+        self.choice_path = metadata['choice_path']; self.choices = metadata['choices']; self.target = metadata['target']
 
     def write(self, path, value):
         (self.root / path).write_bytes(c.encoded(value))
@@ -44,6 +63,7 @@ class ModelInputTests(unittest.TestCase):
         self.write(self.choice_path, self.choices)
         return inputs.build_inputs(self.root, None, self.choice_path, 'built')
 
+    @fixtures.cold_case
     def test_visual_and_validation_are_built_from_selected_evidence(self):
         result = self.build()
         self.assertTrue(result['ok'])
@@ -184,6 +204,69 @@ class ModelInputTests(unittest.TestCase):
         with (patch.object(production_workflow, 'prepare', side_effect=AssertionError('prepare')),
               patch.object(production_workflow, 'authorize', side_effect=AssertionError('authorize'))):
             self.assertTrue(self.build()['ok'])
+
+    def test_target_projection_and_compilation_acquire_one_current_runtime(self):
+        from catalog_retrieval import runtime
+        import pack_cache
+        import production_compiler as compiler
+        import read_context
+
+        for warm in (False, True):
+            with self.subTest(warm=warm), runtime.using_pack_runtime(self.case['settings']):
+                if warm:
+                    runtime.load_pack_catalog()
+                with (read_context.public_call(),
+                      patch.object(pack_cache, 'capture_builder_inputs', wraps=pack_cache.capture_builder_inputs) as builder,
+                      patch.object(pack_cache, 'acquire_runtime_inputs', wraps=pack_cache.acquire_runtime_inputs) as acquire,
+                      patch.object(inputs.production_target, 'project', wraps=inputs.production_target.project) as project,
+                      patch.object(compiler, 'compile_task', wraps=compiler.compile_task) as compile_task):
+                    compiled = inputs.compile_choices(self.root, self.choice_path)
+                if compiled.directory is not None:
+                    self.addCleanup(shutil.rmtree, compiled.directory, ignore_errors=True)
+                self.assertTrue(compiled.report['ok'], compiled.report)
+                self.assertEqual(builder.call_count, 1)
+                self.assertEqual(acquire.call_count, 1)
+                owned = compile_task.call_args.kwargs['runtime_inputs'].runtime
+                self.assertIs(project.call_args.kwargs['source'], owned)
+                self.assertEqual(compiled.rendered['request']['model'], 'synthetic:robot')
+
+    @fixtures.cold_case
+    def test_pack_change_between_target_and_compile_is_rejected_at_publication(self):
+        from catalog_retrieval import runtime
+        import production_compiler as compiler
+        import production_store as store
+        import read_context
+        import runtime_snapshot
+        from production_diagnostics import ProductionError
+
+        path = self.case['pack'] / 'records/models.json'
+        original = path.read_bytes()
+        changed = original.replace(b'Local synthetic image fixture', b'Other synthetic image fixture')
+        self.assertNotEqual(original, changed)
+        self.assertEqual(len(original), len(changed))
+        info = path.stat()
+        before = store.runs(self.root)
+        compile_task = compiler.compile_task
+
+        def change_before_compile(*args, **kwargs):
+            path.write_bytes(changed)
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            self.assertEqual(path.stat().st_mtime_ns, info.st_mtime_ns)
+            self.assertEqual(path.stat().st_size, info.st_size)
+            return compile_task(*args, **kwargs)
+
+        with runtime.using_pack_runtime(self.case['settings']), read_context.public_call():
+            with patch.object(compiler, 'compile_task', side_effect=change_before_compile):
+                compiled = inputs.compile_choices(self.root, self.choice_path, persist=True)
+            self.assertTrue(compiled.report['ok'], compiled.report)
+            self.assertEqual(compiled.runtime_read.file_bytes[(fixtures.PACK_ID, 'records/models.json')], original)
+            with (patch.object(runtime_snapshot, 'require_current', wraps=runtime_snapshot.require_current) as current,
+                  self.assertRaises(ProductionError) as caught):
+                compiler.publish_compilation(self.root, compiled)
+            current.assert_called_once()
+            self.assertEqual(caught.exception.diagnostic.code, 'PACK_CONTENT_MISMATCH')
+            self.assertEqual(store.runs(self.root), before)
+            self.assertFalse((self.root / 'production/runs' / compiled.identity).exists())
 
 
 class ObservedPackInputTests(unittest.TestCase):

@@ -15,11 +15,13 @@ import unittest
 from unittest.mock import patch
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 import production_choice_edits as edits
 import production_inputs as inputs
 import production_inputs_smoke_test as fixtures
 from production_diagnostics import ProductionError
-from test_production_source_acquisition import candidate
+from test_production_source_acquisition import candidate, SourceAcquisitionFixture
+from test_production_identity import IdentityAuthoringFixture
 
 
 def reference_choices(rows=None):
@@ -192,12 +194,10 @@ class ChoiceOwnerTests(unittest.TestCase):
         self.assertEqual(self.choices, before)
 
 
-class PublishedChoiceEditTests(unittest.TestCase):
+class PublishedChoiceEditTests(input_cases.RegisteredInputFixture, unittest.TestCase):
     save_choices = fixtures.InputToolsTests.save_choices
     files = fixtures.InputToolsTests.files
 
-    def setUp(self):
-        fixtures.InputToolsTests.setUp(self)
 
     def value(self, value, name='edit-value.json'):
         (self.root / name).write_bytes(c.encoded(value))
@@ -280,13 +280,12 @@ class CanonicalExternalChoiceTests(unittest.TestCase):
         self.assertEqual(selected['external']['image_input'], choices['external']['image_input'])
 
 
-class RefusedReferenceEditTests(unittest.TestCase):
+class RefusedReferenceEditTests(IdentityAuthoringFixture, unittest.TestCase):
     files = fixtures.InputToolsTests.files
 
     def setUp(self):
-        from test_production_identity import IdentityAuthoringTests
-        IdentityAuthoringTests.setUp(self)
-        result, choices = IdentityAuthoringTests.draft_identity(self)
+        super().setUp()
+        result, choices = self.draft_identity()
         self.choices_path = result['choices_file']
         self.choices = choices
         (self.root / self.choices_path).write_bytes(c.encoded(choices))
@@ -346,13 +345,10 @@ class RefusedReferenceEditTests(unittest.TestCase):
         self.assertEqual(c.load(self.root / folder / 'work-basis.json')['operation'], 'compose')
 
 
-class PublicationWitnessTests(unittest.TestCase):
+class PublicationWitnessTests(SourceAcquisitionFixture, unittest.TestCase):
     save_choices = fixtures.InputToolsTests.save_choices
     files = fixtures.InputToolsTests.files
 
-    def setUp(self):
-        from test_production_source_acquisition import SourceAcquisitionTests
-        SourceAcquisitionTests.setUp(self)
 
     def test_absolute_reference_change_after_boundary_check_keeps_original_draft(self):
         import production_identity_boundary as boundary

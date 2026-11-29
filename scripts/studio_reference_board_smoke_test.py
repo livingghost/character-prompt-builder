@@ -23,13 +23,13 @@ from reference_delivery import delivered_reference_count
 class StudioBoardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls._adoption_template = fixture.AdoptionTemplate.for_class(cls)
+        cls._adoption_template = fixture.AdoptionTemplate.for_class(cls, companions=(('companion', 'C02'),))
 
     def setUp(self):
         self.case=fixture.adopted_case(self, template=self._adoption_template)
         self.root=self.case.root
         self.first=sr.current_source(self.root,'robot',self.case.row['slot'])
-        self.second=fixture.adopt_second(self.case,'companion',work_id='C02')
+        self.second=sr.current_source(self.root,'companion','base.front')
         self.out=self.root/'paired-refs';self.out.mkdir()
         self.spec=c.load(self.root/'spec.json')
         self.spec['subjects']=[{'id':'first','kind':'robot','description':'Synthetic first subject.'},
@@ -62,7 +62,7 @@ class StudioBoardTests(unittest.TestCase):
     def test_adopted_fixture_copies_own_files_events_and_metadata(self):
         import production_store as store
         other = fixture.adopted_case(self, work_id='C03', template=self._adoption_template)
-        template = self._adoption_template.case_type
+        template = self._adoption_template.case
         relative = self.case.row['result']['path']
         original = c.read(other.root / relative)
         own_events = store.event_rows(self.root, self.case.run)

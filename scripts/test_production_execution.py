@@ -16,6 +16,8 @@ import production_execution as execution
 import production_operations as workflow
 import production_store as store
 import execution_lifecycle as accounting
+import reading_fixtures
+import route_reading
 import transport_synthetic
 from production_diagnostics import ProductionError
 
@@ -34,6 +36,219 @@ def decisions(root: Path, run: str) -> str:
     path = f'decisions-{run}.json'
     fixtures.write(root / path, value)
     return path
+
+
+class PreparedReadingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='prepared-reading-test-')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.enterContext(patch.dict(os.environ))
+        manifest = {'operation_contexts': {name: {'reads': ['notes/always'],
+            'executions': {mode: [] for mode in route_reading.execution_routes.EXECUTIONS}}
+            for name in route_reading.execution_routes.OPERATIONS},
+            'routes': {'generation': {'default_operation': 'prepare', 'features': [],
+                'reads': ['notes/current'], 'stages': []}},
+            'features': {'extra': {'reads': ['notes/extra'], 'source_roles': []}},
+            'reading_scopes': {name: {'documents': {}} for name in ('adopt', 'withdraw')}}
+        (self.root / 'config').mkdir()
+        (self.root / 'config/execution-routes.json').write_bytes(c.encoded(manifest))
+        (self.root / 'SKILL.md').write_text('Synthetic reading fixture.\n', encoding='utf-8')
+        self.write_document('notes/always', 'Always complete material.\n')
+        self.source = self.write_document('notes/current', 'First current material.\n')
+        self.write_document('notes/extra', 'Additional complete material.\n')
+        self.owner = self.enterContext(reading_fixtures.PreparedReadings(root=self.root))
+        self.ledger = self.root / 'first/reads.jsonl'
+
+    def write_document(self, name, body):
+        path = self.root / route_reading.record_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(c.encoded({'sections': [{'id': 'body', 'body': body}]}))
+        return path
+
+    def reading(self, *, ledger=None, **options):
+        return self.owner.reading(execution='dispatcher', ledger=ledger or self.ledger, **options)
+
+    def body_path(self, ledger, record):
+        document = next(row for row in record['documents'] if row['document_id'] == 'notes/current')
+        return ledger.parent / 'reading-content/objects' / document['sections'][0]['sha256']
+
+    def test_reuse_keeps_captured_exported_and_retained_values_independent(self):
+        original_capture = route_reading.capture
+        original_build = route_reading.build_record
+        captured, built = [], []
+
+        def capture(*args, **options):
+            result = original_capture(*args, **options)
+            captured.append(result[0])
+            return result
+
+        def build(*args, **options):
+            result = original_build(*args, **options)
+            built.append(result)
+            return result
+
+        with patch.object(route_reading, 'issue', wraps=route_reading.issue) as issue, \
+                patch.object(route_reading, 'capture', side_effect=capture), \
+                patch.object(route_reading, 'build_record', side_effect=build):
+            first = self.reading()
+            expected = copy.deepcopy(first)
+            seed_ledger = issue.call_args.kwargs['ledger']
+            captured[0]['documents'].clear()
+            built[0]['documents'][0]['sections'][0]['sha256'] = '0' * 64
+            first['features'].append('changed-by-recipient')
+            second_ledger = self.root / 'second/reads.jsonl'
+            second = self.reading(ledger=second_ledger)
+            self.assertEqual(second, expected)
+            self.assertEqual(issue.call_count, 1)
+            self.assertEqual(len(built), 1)
+        seed_body = self.body_path(seed_ledger, expected)
+        first_body = self.body_path(self.ledger, expected)
+        second_body = self.body_path(second_ledger, expected)
+        original = seed_body.read_bytes()
+        self.assertEqual(first_body.read_bytes(), original)
+        self.assertEqual(second_body.read_bytes(), original)
+        self.assertFalse(seed_body.samefile(first_body))
+        self.assertFalse(first_body.samefile(second_body))
+        first_body.write_bytes(b'X' * len(original))
+        self.assertEqual(seed_body.read_bytes(), original)
+        self.assertEqual(second_body.read_bytes(), original)
+        self.assertEqual(os.environ['CPB_READS_LEDGER'], str(second_ledger))
+        self.owner.close()
+        self.assertFalse(seed_ledger.exists())
+        self.assertEqual(second_body.read_bytes(), original)
+        with self.assertRaisesRegex(RuntimeError, 'owner is closed'):
+            self.reading()
+
+    def test_reuse_recaptures_current_bytes_and_changed_requested_features(self):
+        first = self.reading()
+        before = self.source.stat()
+        self.write_document('notes/current', 'Other current material.\n')
+        os.utime(self.source, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(self.source.stat().st_size, before.st_size)
+        self.assertEqual(self.source.stat().st_mtime_ns, before.st_mtime_ns)
+        with patch.object(route_reading, 'issue', wraps=route_reading.issue) as issue:
+            changed = self.reading()
+            self.assertNotEqual(changed['reading_key'], first['reading_key'])
+            with patch.object(route_reading, 'capture', wraps=route_reading.capture) as capture, \
+                    patch.object(c, 'read', wraps=c.read) as read:
+                repeated = self.reading()
+            self.assertEqual(repeated, changed)
+            self.assertEqual(capture.call_count, 1)
+            self.assertTrue(any(call.args[0] == self.source for call in read.call_args_list))
+            self.assertEqual(issue.call_count, 1)
+            expanded = self.reading(features=['extra'])
+            self.assertEqual(issue.call_count, 2)
+        self.assertNotEqual(expanded['reading_key'], changed['reading_key'])
+        self.assertIn('notes/extra', [row['document_id'] for row in expanded['documents']])
+        route_reading.require_route_reading(expanded, root=self.root, ledgers=[self.ledger],
+                                           execution='dispatcher', features=['extra'])
+
+    def test_cold_scope_issues_each_private_precondition_without_reusing_the_seed(self):
+        expected = self.reading()
+        first = self.root / 'cold-first/reads.jsonl'
+        second = self.root / 'cold-second/reads.jsonl'
+        with patch.object(route_reading, 'issue', wraps=route_reading.issue) as issue:
+            with reading_fixtures.cold_reading_content():
+                self.assertEqual(self.reading(ledger=first), expected)
+                self.assertEqual(self.reading(ledger=second), expected)
+            self.assertEqual(issue.call_count, 2)
+            self.assertEqual([call.kwargs['ledger'] for call in issue.call_args_list], [first, second])
+            self.assertEqual(self.reading(ledger=self.root / 'warm-again/reads.jsonl'), expected)
+            self.assertEqual(issue.call_count, 2)
+        self.assertFalse(self.body_path(first, expected).samefile(self.body_path(second, expected)))
+
+    def test_reuse_refuses_conflicting_or_corrupt_destination_evidence(self):
+        original = self.reading()
+        original_bytes = self.ledger.read_bytes()
+        before = self.ledger.stat()
+        other_ledger = self.root / 'other/reads.jsonl'
+        self.reading(ledger=other_ledger, features=['extra'])
+        conflicting = route_reading.ledger_rows(other_ledger)[0]
+        key_hash = c.digest(original['reading_key'].encode('ascii'))
+        conflicting['key_sha256'] = key_hash
+        for delivered in conflicting['delivery']['bodies']:
+            delivered['origin']['key_sha256'] = key_hash
+        conflict_bytes = c.encoded(conflicting)
+        self.ledger.write_bytes(conflict_bytes)
+        with self.assertRaisesRegex(ValueError, 'destination ledger has a conflicting issuance'):
+            self.reading()
+        self.assertEqual(self.ledger.read_bytes(), conflict_bytes)
+
+        corrupt = c.decode(original_bytes)
+        corrupt['key_sha256'] = 'z' + corrupt['key_sha256'][1:]
+        corrupt_bytes = c.encoded(corrupt)
+        self.assertEqual(len(corrupt_bytes), len(original_bytes))
+        self.ledger.write_bytes(corrupt_bytes)
+        os.utime(self.ledger, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, 'invalid SHA-256'):
+            self.reading()
+        self.assertEqual(self.ledger.read_bytes(), corrupt_bytes)
+
+        self.ledger.write_bytes(original_bytes)
+        body = self.body_path(self.ledger, original)
+        corrupt_body = b'X' * len(body.read_bytes())
+        body.write_bytes(corrupt_body)
+        with self.assertRaisesRegex(ValueError, 'content-addressed object is corrupt'):
+            self.reading()
+        self.assertEqual(body.read_bytes(), corrupt_body)
+        clean_ledger = self.root / 'clean/reads.jsonl'
+        self.assertEqual(self.reading(ledger=clean_ledger), original)
+        self.assertEqual(self.body_path(clean_ledger, original).read_bytes(), b'First current material.\n')
+
+    def test_capture_issue_race_does_not_register_the_wrong_seed(self):
+        original_issue = route_reading.issue
+        issued_ledgers = []
+
+        def issue_changed(*args, **options):
+            issued_ledgers.append(options['ledger'])
+            self.write_document('notes/current', 'Other current material.\n')
+            return original_issue(*args, **options)
+
+        with patch.object(route_reading, 'issue', side_effect=issue_changed):
+            with self.assertRaises(route_reading.ReadingSourcesChanged):
+                self.reading()
+        self.assertFalse(self.ledger.exists())
+        self.write_document('notes/current', 'First current material.\n')
+        with patch.object(route_reading, 'issue', wraps=original_issue) as issue:
+            correct = self.reading()
+            self.assertEqual(self.reading(), correct)
+            self.assertEqual(issue.call_count, 1)
+            self.assertNotEqual(issue.call_args.kwargs['ledger'], issued_ledgers[0])
+        self.assertEqual(self.body_path(self.ledger, correct).read_bytes(), b'First current material.\n')
+        route_reading.require_route_reading(correct, root=self.root, ledgers=[self.ledger],
+                                           execution='dispatcher')
+
+    def test_destination_body_failure_does_not_publish_a_receipt(self):
+        record = self.reading()
+        corrupt_ledger = self.root / 'corrupt-body/reads.jsonl'
+        corrupt_body = self.body_path(corrupt_ledger, record)
+        corrupt_body.parent.mkdir(parents=True)
+        corrupt_body.write_bytes(b'Corrupt retained section.\n')
+        with self.assertRaisesRegex(ValueError, 'content-addressed object is corrupt'):
+            self.reading(ledger=corrupt_ledger)
+        self.assertFalse(corrupt_ledger.exists())
+        self.assertEqual(corrupt_body.read_bytes(), b'Corrupt retained section.\n')
+
+        failed_ledger = self.root / 'failed-body/reads.jsonl'
+        original_store = c.object_store
+        stored = []
+
+        def fail_after_first_body(folder, raw):
+            if folder == failed_ledger.parent / 'reading-content':
+                if stored:
+                    raise OSError('synthetic body write failure')
+                stored.append(raw)
+            return original_store(folder, raw)
+
+        with patch.object(c, 'object_store', side_effect=fail_after_first_body):
+            with self.assertRaisesRegex(OSError, 'synthetic body write failure'):
+                self.reading(ledger=failed_ledger)
+        self.assertEqual(len(stored), 1)
+        self.assertFalse(failed_ledger.exists())
+        self.assertEqual(self.reading(ledger=failed_ledger), record)
+        route_reading.require_route_reading(record, root=self.root, ledgers=[failed_ledger],
+                                           execution='dispatcher')
 
 
 class FixtureConstructionTests(unittest.TestCase):

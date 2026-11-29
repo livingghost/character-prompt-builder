@@ -17,7 +17,8 @@ import scene_mask_planner as masks
 
 def run(out:Path)->dict:
     if out.exists():raise FileExistsError('Use a new example directory.')
-    case=f.production(out/'studio',out/'runtime');root=case['root']
+    case=f.production_base(out/'studio',out/'runtime')
+    case=f.production(case);root=case['root']
     from production_compiler import check_task
     checked=check_task(root,'task.json')
     if not checked['ok']:raise RuntimeError(checked)

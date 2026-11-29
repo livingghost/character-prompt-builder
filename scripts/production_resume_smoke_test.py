@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 import production_case_fixtures as fixtures
 import production_fixtures
 import production_execution as execution
@@ -439,36 +440,58 @@ class OutcomeStatementCliTests(unittest.TestCase):
 class AuthoringContinuationTests(unittest.TestCase):
     """Current authored choices remain reachable beside an existing prepared run."""
 
-    def setUp(self):
+    @staticmethod
+    def build(base):
         import production_inputs
         import work_ledger
-        self.inputs = production_inputs
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        self.enterContext(production_fixtures.scratch_home(base / 'home'))
-        self.root = base / 'studio'
-        self.root.mkdir()
-        work = work_ledger.begin(self.root, 'Continue the synthetic written depiction.', ['Compose', 'Inspect'])
-        fixtures.write(self.root / 'brief.txt', 'Synthetic brief: describe one quiet courtyard.')
-        fixtures.write(self.root / 'delivery.txt', 'One quiet courtyard under a clear sky.')
-        self.task = {'task_id': work['task_id'], 'route': 'development', 'features': [],
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        settings = runtime.selected_pack_settings()
+        root = base / 'studio'
+        root.mkdir()
+        os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+        work = work_ledger.begin(root, 'Continue the synthetic written depiction.', ['Compose', 'Inspect'])
+        fixtures.write(root / 'brief.txt', 'Synthetic brief: describe one quiet courtyard.')
+        fixtures.write(root / 'delivery.txt', 'One quiet courtyard under a clear sky.')
+        task = {'task_id': work['task_id'], 'route': 'development', 'features': [],
             'sources': [{'id': 'brief', 'path': 'brief.txt', 'role': 'design', 'disposition': 'applied',
                          'locator': 'whole', 'reason': 'The synthetic brief owns the requested subject.'}],
             'delivery': {'path': 'delivery.txt', 'translation_notes': 'One authored depiction.'},
             'criteria': [{'id': 'subject', 'strength': 'hard', 'text': 'Describe one quiet courtyard.'}],
             'world_views': []}
-        production_fixtures.task(self.root, self.task, focus='supporting-setting')
-        fixtures.write(self.root / 'task.json', self.task)
-        drafted = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'draft')
-        self.choices_path = drafted['choices_file']
-        self.choices = c.load(self.root / self.choices_path)
-        reading = c.load(self.root / self.task['route_reading'])
-        self.choices['reading']['reading_key'] = reading['reading_key']
-        fixtures.write(self.root / self.choices_path, self.choices)
-        built = self.inputs.build_inputs(self.root, 'task.json', self.choices_path, 'built')
+        production_fixtures.task(root, task, focus='supporting-setting')
+        fixtures.write(root / 'task.json', task)
+        drafted = authoring_fixtures.authoring_inputs(root, 'task.json', 'draft')
+        choices_path = drafted['choices_file']
+        choices = c.load(root / choices_path)
+        reading = c.load(root / task['route_reading'])
+        choices['reading']['reading_key'] = reading['reading_key']
+        fixtures.write(root / choices_path, choices)
+        built = production_inputs.build_inputs(root, 'task.json', choices_path, 'built')
+        if not built['ok']:
+            raise AssertionError(built)
+        run = workflow.prepare(root, built['inputs']['production-task']['path'])['run']
+        return {'root': root, 'settings': settings}, {
+            'task': task, 'choices_path': choices_path, 'choices': choices, 'built': built, 'run': run}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = fixtures.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        import production_inputs
+        self.inputs = production_inputs
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        case, metadata = fixtures.CaseTemplate.for_test(
+            self, Path(temporary.name), self.build, self._case_template)
+        self.root = case['root']
+        self.task = metadata['task']
+        self.choices_path = metadata['choices_path']
+        self.choices = metadata['choices']
+        built = metadata['built']
         self.assertTrue(built['ok'], built)
-        self.run = workflow.prepare(self.root, built['inputs']['production-task']['path'])['run']
+        self.run = metadata['run']
 
     def test_prepared_input_context_keeps_the_commission_choices_and_source_locations(self):
         report = status(self.root)
@@ -557,13 +580,16 @@ class AuthoringContinuationTests(unittest.TestCase):
             'status', '--root', str(self.root), '--run', self.run)), lines)
 
 
-class InitialAuthoringContinuationTests(unittest.TestCase):
+class InitialAuthoringContinuationTests(input_cases.SourceInputFixture, unittest.TestCase):
     """Initial drafts retain their source and executable continuation after interruption."""
 
     def setUp(self):
         import production_inputs
-        from production_inputs_smoke_test import AuthoringRecoveryTests
-        AuthoringRecoveryTests.setUp(self)
+        import work_ledger
+        input_cases.SourceInputFixture.setUp(self)
+        self.work = work_ledger.begin(self.root, 'Continue the synthetic authored inputs.', ['Inspect inputs'])
+        self.task['task_id'] = self.work['task_id']
+        (self.root / 'task.json').write_bytes(c.encoded(self.task))
         self.inputs = production_inputs
 
     def save_choices(self):

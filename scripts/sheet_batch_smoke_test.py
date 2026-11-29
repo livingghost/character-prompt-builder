@@ -12,27 +12,10 @@ import production_case_fixtures as fixtures
 import sheet_batch as batch
 import sheet_artifacts as fills
 import transport_synthetic
+from sheet_batch_fixtures import SinglePanelFixture
 
 
-class BatchTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.case = fixtures.create(base / 'studio', base / 'runtime')
-        self.root = self.case['root']
-        task = c.load(self.root / 'task.json')
-        task['recording'].update(slot='canon.primary', sheet_panel=True, subject_map={'robot': 'robot'})
-        fixtures.write(self.root / 'task.json', task)
-        self.sheet = self.root / 'characters/robot/sheet/sheet-data.json'
-        self.manifest = {'requests': [{'request_id': 'canon.primary', 'resolved_slot_id': 'canon.primary',
-                         'result_file': 'anchor.png', 'target': {'generation_w':32, 'generation_h':32}, 'generation_stage': 1, 'required_accepted_reference_results': []}]}
-        fixtures.write(self.root / 'panel-fill-requests.json', self.manifest)
-        self.plan = {'artifact_type': 'sheet-fill-plan', 'manifest': 'panel-fill-requests.json',
-                     'sheet': self.sheet.relative_to(self.root).as_posix(), 'results': 'model-fill/results',
-                     'panels': [{'request_id': 'canon.primary', 'task': 'task.json', 'references': []}]}
-        fixtures.write(self.root / 'batch-plan.json', self.plan)
-        batch.initialize(self.root, 'batch-plan.json', 'batch.json')
-
+class BatchTests(SinglePanelFixture, unittest.TestCase):
     def prepare(self):
         result = batch.advance(self.root, 'batch.json', grant='fixture-grant')
         entry = result['panels']['canon.primary']

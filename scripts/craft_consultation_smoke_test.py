@@ -15,7 +15,7 @@ from unittest.mock import patch
 import execution_contract as c
 import craft_consultation as tool
 import production_operations as workflow
-import production_workflow_smoke_test as fixtures
+import production_case_fixtures as fixtures
 import production_inputs
 import production_spec
 from pack_manager import default_settings, save_state
@@ -26,36 +26,48 @@ from catalog_retrieval.runtime import Entry
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def consultation_case(base):
+    case, text = fixtures.external_text_inputs(base)
+    root = case['root']
+    writer = fixtures.ExternalTextCase(root, text['spec'])
+    settings = replace(default_settings(state_file=base / 'runtime/pack-state.json',
+        cache_dir=base / 'runtime/cache', managed_root=base / 'runtime/managed'),
+        roots=((ROOT / 'packs/commons').resolve(),))
+    save_state(settings.state_file, c.load(ROOT / 'config/default-pack-state.json'))
+    runtime.configure_pack_runtime(settings)
+    case['settings'] = settings
+    spec = c.load(ROOT / 'templates/production-spec-template.json')
+    from render_contract_lib import make_intent
+    spec['render_intent'] = make_intent('painterly', mode='text-to-image', chosen_by='agent',
+        reason='Synthetic painted portrait study.', presentation='single portrait', prompt_expression='')
+    spec['source_brief'] = 'Synthetic local scene.'
+    spec['lighting']['key_light'] = 'One window source with a readable shadow side.'
+    writer.write('spec.json', spec)
+    report = tool.consult([{'request_id': 'light', 'canonical_query': 'window light interior', 'focus': 'detail'}],
+                          ['lighting-cool-window'], settings=settings)
+    writer.write('consult.json', report)
+    choices = {'source_id': 'window-study', 'reason': 'Use the scoped lighting relationship.',
+        'uses': [{'record_id': 'lighting-cool-window', 'borrowed': 'A single side light and retained shadow detail.',
+                  'preserved': 'Keep the single source and shadow-side readability.', 'changed': 'Apply to the declared local subject.',
+                  'targets': ['/lighting/key_light'], 'review_criteria': ['lamp'],
+                  'review_question': 'Does the actual output keep readable detail on the shadow side?'}], 'not_used': []}
+    writer.write('decisions.json', choices)
+    return case, {'task': text['spec'], 'spec': spec, 'report': report, 'choices': choices}
+
+
 class ConsultationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._consultation_template = fixtures.CaseTemplate.for_class(cls, consultation_case)
+
     def setUp(self):
-        self.fixture = fixtures.ProductionTests()
-        self.fixture.setUp()
-        self.addCleanup(self.fixture.doCleanups)
-        self.root = self.fixture.root
-        self.task = self.fixture.spec
-        # The runtime sees commons alone, whatever personal packs sit beside it.
-        self.settings = replace(default_settings(state_file=self.root / 'pack-state.json',
-            cache_dir=self.root / 'cache', managed_root=self.root / 'managed'),
-            roots=((ROOT / 'packs' / 'commons').resolve(),))
-        save_state(self.settings.state_file, c.load(ROOT / 'config/default-pack-state.json'))
-        self.context = runtime.using_pack_runtime(self.settings)
-        self.context.__enter__(); self.addCleanup(self.context.__exit__, None, None, None)
-        self.spec = c.load(ROOT / 'templates/production-spec-template.json')
-        from render_contract_lib import make_intent
-        self.spec['render_intent'] = make_intent('painterly', mode='text-to-image', chosen_by='agent',
-            reason='Synthetic painted portrait study.', presentation='single portrait', prompt_expression='')
-        self.spec['source_brief'] = 'Synthetic local scene.'
-        self.spec['lighting']['key_light'] = 'One window source with a readable shadow side.'
-        self.write('spec.json', self.spec)
-        self.report = tool.consult([{'request_id': 'light', 'canonical_query': 'window light interior', 'focus': 'detail'}],
-                                   ['lighting-cool-window'], settings=self.settings)
-        self.write('consult.json', self.report)
-        self.choices = {'source_id': 'window-study', 'reason': 'Use the scoped lighting relationship.',
-            'uses': [{'record_id': 'lighting-cool-window', 'borrowed': 'A single side light and retained shadow detail.',
-                      'preserved': 'Keep the single source and shadow-side readability.', 'changed': 'Apply to the declared local subject.',
-                      'targets': ['/lighting/key_light'], 'review_criteria': ['lamp'],
-                      'review_question': 'Does the actual output keep readable detail on the shadow side?'}], 'not_used': []}
-        self.write('decisions.json', self.choices)
+        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
+        case, metadata = fixtures.CaseTemplate.for_test(self, Path(temporary.name),
+            consultation_case, self._consultation_template)
+        self.root = case['root']; self.settings = case['settings']
+        self.task = metadata['task']; self.spec = metadata['spec']
+        self.report = metadata['report']; self.choices = metadata['choices']
+        self.fixture = fixtures.ExternalTextCase(self.root, self.task)
 
     def write(self, path, value):
         return self.fixture.write(path, value)
@@ -63,6 +75,7 @@ class ConsultationTests(unittest.TestCase):
     def apply(self):
         return tool.apply(self.root, 'task.json', 'consult.json', 'decisions.json', 'spec.json', 'applied', settings=self.settings)
 
+    @fixtures.cold_case
     def test_scope_reports_only_current_records(self):
         released_count = c.load(ROOT / 'MANIFEST.json')['pack_catalog']['record_counts']['total_records']
         self.assertEqual(self.report['scope']['searchable']['total_records'], released_count)
@@ -70,6 +83,7 @@ class ConsultationTests(unittest.TestCase):
         self.assertFalse(self.report['external_effect'])
         self.assertIn('coverage', self.report['scope'])
 
+    @fixtures.cold_case
     def test_disabled_pack_is_visible_without_activation(self):
         state = c.load(self.settings.state_file); state['enabled_packs'] = []
         save_state(self.settings.state_file, state)

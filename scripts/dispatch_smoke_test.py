@@ -171,7 +171,9 @@ class LoopbackService:
                 pass  # A client that stopped waiting leaves a broken pipe; the test reads what it received.
 
         self.server = Server(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # Teardown should finish promptly after the real exchange. The server
+        # still accepts actual sockets and observes the transport's deadlines.
+        threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def __enter__(self) -> "LoopbackService":

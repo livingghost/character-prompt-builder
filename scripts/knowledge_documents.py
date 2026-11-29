@@ -21,12 +21,26 @@ RECORD_DIRECTORY = 'knowledge'
 SECTION_ID_PATTERN = r'[a-z0-9][a-z0-9_-]*'
 _IDENTIFIER = re.compile(SECTION_ID_PATTERN)
 _DERIVATION_CACHE_MAX_BYTES = 1024 * 1024
+_IDENTITY_CACHE_MAX_CHARACTERS = 1024
 
 
 def _document_id(value: str) -> str:
     """Require one portable logical path, independent of a file extension."""
     if not isinstance(value, str) or not value:
         raise ValueError('knowledge document ID must be a canonical relative logical path')
+    # This is only a lexical identity check. Acquiring its record still reads
+    # the caller's current source bytes, including when an identity is reused.
+    if type(value) is str and len(value) <= _IDENTITY_CACHE_MAX_CHARACTERS:
+        return _cached_document_id(value)
+    return _validate_document_id(value)
+
+
+@lru_cache(maxsize=512)
+def _cached_document_id(value: str) -> str:
+    return _validate_document_id(value)
+
+
+def _validate_document_id(value: str) -> str:
     parsed = PurePosixPath(value)
     if (parsed.is_absolute() or parsed.as_posix() != value
             or not parsed.parts or any(not _IDENTIFIER.fullmatch(part)

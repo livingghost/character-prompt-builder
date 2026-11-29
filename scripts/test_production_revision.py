@@ -16,6 +16,7 @@ import production_fixtures as fixtures
 import production_store as store
 import production_operations as workflow
 import test_production_authored as authored_cases
+from authored_case_fixtures import AuthoredRevisionFixture
 import work_ledger
 from test_production_report_view import resolved_action
 
@@ -23,14 +24,18 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class PublicCLI:
+    """Exercise command semantics locally and published argv in real processes."""
+
     def invoke(self, *arguments, script='production_workflow.py', json_output=True, expected=0):
-        result = subprocess.run([sys.executable, str(SCRIPTS / script), *fixtures.authoring_arguments(list(map(str, arguments)))],
-            cwd=self.root, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
-            capture_output=True, text=True, encoding='utf-8', timeout=90)
+        result = fixtures.run_entrypoint(
+            [sys.executable, str(SCRIPTS / script), *fixtures.authoring_arguments(list(map(str, arguments)))],
+            cwd=self.root, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return json.loads(result.stdout) if json_output else result.stdout
 
     def run_action(self, action, *, reason=None):
+        # The published continuation must launch with its actual executable,
+        # argument boundaries and caller directory in a fresh interpreter.
         argv = list(action['argv'])
         if reason is not None:
             argv[argv.index('--reason') + 1] = reason
@@ -40,8 +45,7 @@ class PublicCLI:
         return json.loads(result.stdout)
 
 
-class CompletedSourceCLITests(PublicCLI, unittest.TestCase):
-    setUp = authored_cases.AuthoredRevisionTests.setUp
+class CompletedSourceCLITests(PublicCLI, AuthoredRevisionFixture, unittest.TestCase):
     write = authored_cases.AuthoredRevisionTests.write
     choices = authored_cases.AuthoredRevisionTests.choices
 

@@ -414,7 +414,16 @@ class PresetMaintenanceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cpb-preset-external-none-") as temporary:
             root = Path(temporary) / "pack"
             _write_minimal_pack(root)
-            plan = build_removal_plan(root, "fixture-light-target", evidence_mode="keep")
+            is_file = Path.is_file
+
+            def without_product_manifest(path):
+                # A check run may nest this fixture inside the actual product.
+                if path.name == "package-manifest.toml":
+                    return False
+                return is_file(path)
+
+            with patch.object(Path, "is_file", without_product_manifest):
+                plan = build_removal_plan(root, "fixture-light-target", evidence_mode="keep")
             self.assertEqual(
                 {"executed": False, "reason": "product root is unavailable"},
                 plan["external_scan"],

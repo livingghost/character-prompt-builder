@@ -24,8 +24,14 @@ def is_private_path(path: str | Path) -> bool:
     Names use Windows' case, trailing-dot and stream aliases on every host.
     This identifies owned filesystem locations, not the contents of an input.
     """
-    names = (part.partition(":")[0].rstrip(" .").lower()
-             for part in str(path).replace("\\", "/").split("/"))
+    value = str(path).lower()
+    # Most artifact paths contain neither reserved spelling. Rejecting that
+    # impossible match first avoids splitting every ancestor at each I/O use.
+    # Candidate names still pass through the same Windows alias rules below.
+    if PRIVATE_CREDENTIALS_FILE not in value and PRIVATE_TEMPORARY_PREFIX not in value:
+        return False
+    names = (part.partition(":")[0].rstrip(" .")
+             for part in value.replace("\\", "/").split("/"))
     return any(name == PRIVATE_CREDENTIALS_FILE or name.startswith(PRIVATE_TEMPORARY_PREFIX)
                for name in names)
 

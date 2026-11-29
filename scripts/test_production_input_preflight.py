@@ -87,7 +87,7 @@ class InputPreflightTests(unittest.TestCase):
                                 '--task', 'selected-task.json', '--view', view]
                         if command == 'draft-inputs':
                             argv.extend(['--operation', 'compose', '--out-dir', 'work/new-input'])
-                        completed = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8')
+                        completed = fixtures.run_entrypoint(argv, cwd=Path.cwd())
                         self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
                         report = json.loads(completed.stdout)
                         problem = report['diagnostics'][0]

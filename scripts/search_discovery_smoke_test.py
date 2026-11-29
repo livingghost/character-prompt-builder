@@ -36,6 +36,21 @@ def _row(
 
 
 class SearchDiscoveryTest(unittest.TestCase):
+    def test_normalization_preserves_ascii_controls_punctuation_case_and_spacing(self) -> None:
+        for code in range(128):
+            raw = chr(code)
+            expected = raw.lower() if raw.isalnum() or raw == '-' else '-' if raw == '_' else ''
+            with self.subTest(code=code):
+                self.assertEqual(normalize_query(raw), expected)
+        self.assertEqual(normalize_query(''.join(chr(code) for code in range(128))),
+                         '- 0123456789 abcdefghijklmnopqrstuvwxyz - abcdefghijklmnopqrstuvwxyz')
+        self.assertEqual(normalize_query(' \tGREY\x00PELT\v\fCLOSE_UP\r\nlowangle;WIDEANGLE! '),
+                         'gray fur close portrait low angle wide angle')
+
+    def test_normalization_preserves_unicode_decomposition_and_separators(self) -> None:
+        self.assertEqual(normalize_query('\uff27\uff52\uff45\u0301\uff59_\ufb02uff\u2014muscled\u2013wolf\u00a0close_up'),
+                         'gray-fluff-muscular-wolf close portrait')
+
     def test_normalization_preserves_unicode_and_synonym_word_boundaries(self) -> None:
         for raw, expected in (
             ("Gr\u00e9y pelt; musclebound kemono CLOSE_UP lowangle wideangle.",

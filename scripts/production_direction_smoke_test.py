@@ -21,15 +21,7 @@ import production_permissions as permissions
 import production_plan as plan
 import production_operations as w
 import work_ledger as ledger
-
-
-def decision(ident='expression', basis=None):
-    return {'id': ident, 'basis': basis or [],
-            'expression': 'Hold attention through stillness.',
-            'realization': {'method': 'authored image', 'instructions': 'Keep the sparse field and quiet interval.',
-                            'capability_source': None, 'limitations': ['Appearance must be observed in the result.']},
-            'note': 'The declared purpose favors persistence.',
-            'criteria': ['read'], 'depends_on': [], 'deviations': []}
+from direction_case_fixtures import ExternalLifecycleFixture, decision
 
 
 def shift_expression(value):
@@ -263,25 +255,7 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError): media.seconds(value)
 
 
-class LifecycleTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(); self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        entry = ledger.begin(self.root, 'Synthetic complete production loop', ['prepare', 'deliver'])
-        (self.root/'brief.md').write_bytes(b'A deliberately held abstract field. PRIVATE DOSSIER.\n')
-        (self.root/'delivery.txt').write_bytes(b'Keep the sparse field.\n')
-        self.task = {'task_id':entry['task_id'],'route':'development','features':[], 'execution':'external',
-            'sources':[{'id':'brief','path':'brief.md','role':'design','disposition':'applied','locator':'whole','reason':'Declared fixture purpose.'}],
-            'delivery':{'path':'delivery.txt','translation_notes':'Use the selected expression.'},
-            'criteria':[{'id':'read','strength':'hard','text':'The intended field is observable.'}],'world_views':[]}
-        fixture.task(self.root, self.task, artifact='image', execution='external', focus='supporting-setting')
-        fixture.external_image_input(self.root, self.task)
-        self.task['criteria'][0]['evidence'] = 'image'
-        self.task['direction']['decisions'] = [decision(basis=['brief'])]
-        self.write('task.json', self.task)
-    def write(self, name, data):
-        raw = data if isinstance(data, bytes) else c.encoded(data)
-        (self.root/name).write_bytes(raw)
+class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
     def prepare(self):
         return w.prepare(self.root, 'task.json')['run']
     def candidate(self):

@@ -1496,6 +1496,157 @@ class CleanupTests(ProductionCase):
 
 class ImplementationPinTests(unittest.TestCase):
     """A run pins the modules that compile and execute import, never tests or release metadata."""
+    def test_import_scan_keeps_nested_relative_dynamic_imports_and_string_literals(self):
+        import ast
+        import production_operations as workflow
+        source = b'''import alpha.core as selected
+from . import sibling
+from ..shared import source
+from .names import *
+def nested(argument: "annotation"):
+    from nested.package import Item
+    return [token for token in ("record.json",) if 1 + 2]
+expanded = {**mapping, "key": "value"}
+dynamic = importlib.import_module("dynamic.plugin")
+direct = import_module("direct.plugin")
+unknown = import_module(variable)
+binary = b"binary"
+formatted = f"prefix {value!r} suffix"
+match selection:
+    case {"kind": "record", "value": captured}:
+        pass
+'''
+        expected = ({'alpha.core', 'outer.inner', 'outer.inner.sibling',
+                     'outer.shared', 'outer.shared.source', 'outer.inner.names',
+                     'outer.inner.names.*', 'nested.package', 'nested.package.Item',
+                     'dynamic.plugin', 'direct.plugin'},
+                    {'annotation', 'record.json', 'key', 'value', 'dynamic.plugin',
+                     'direct.plugin', 'prefix ', ' suffix', 'kind', 'record'})
+        with patch.object(c, 'read', return_value=source) as read:
+            self.assertEqual(workflow._imports(Path('source.py'), 'outer.inner'), expected)
+        read.assert_called_once_with(Path('source.py'))
+        with patch.object(c, 'read', side_effect=AssertionError('the supplied tree owns its source')):
+            self.assertEqual(workflow._imports(Path('source.py'), 'outer.inner', ast.parse(source)), expected)
+
+    def test_import_scan_reads_same_size_same_mtime_source_changes(self):
+        import production_operations as workflow
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'entry.py'
+            path.write_bytes(b'import alpha\nVALUE = "first.json"\n')
+            first = workflow._imports(path, '')
+            metadata = path.stat()
+            path.write_bytes(b'import bravo\nVALUE = "other.json"\n')
+            os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            self.assertEqual(path.stat().st_size, metadata.st_size)
+            self.assertEqual(workflow._imports(path, ''), ({'bravo'}, {'other.json'}))
+            self.assertEqual(first, ({'alpha'}, {'first.json'}))
+
+    def test_index_projection_reuses_exact_bytes_but_rechecks_each_receiving_root(self):
+        import production_operations as workflow
+        workflow._cached_implementation_index.cache_clear()
+        self.addCleanup(workflow._cached_implementation_index.cache_clear)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'first'
+            for name in ('scripts', 'schemas', 'protocols', 'config'):
+                (root / name).mkdir(parents=True)
+            for name, content in (('alpha', b'VALUE = 1\n'), ('bravo', b'VALUE = 2\n')):
+                (root / f'scripts/{name}.py').write_bytes(content)
+            index_path = root / workflow.IMPLEMENTATION_INDEX
+            first_index = {'files': ['scripts/alpha.py'],
+                           'sources': {'scripts/alpha.py': c.digest(b'VALUE = 1\n')}}
+            index_path.write_bytes(c.encoded(first_index))
+            with patch.object(workflow, 'ROOT', root), patch.object(c, 'decode', wraps=c.decode) as decode, \
+                    patch.object(c, 'file_digest', wraps=c.file_digest) as digest:
+                first_files, first_acquired = workflow._read_implementation_index()
+                first_files.append('caller-only.json')
+                first_acquired['scripts/alpha.py'] = ('caller-only', 0)
+                files, acquired = workflow._read_implementation_index()
+                self.assertEqual(files, [workflow.IMPLEMENTATION_INDEX, 'scripts/alpha.py'])
+                self.assertEqual(acquired['scripts/alpha.py'], (c.digest(b'VALUE = 1\n'), 10))
+                self.assertEqual((decode.call_count, digest.call_count), (1, 2))
+                metadata = index_path.stat()
+                second_index = {'files': ['scripts/bravo.py'],
+                                'sources': {'scripts/bravo.py': c.digest(b'VALUE = 2\n')}}
+                index_path.write_bytes(c.encoded(second_index))
+                os.utime(index_path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                self.assertEqual(index_path.stat().st_size, metadata.st_size)
+                files, acquired = workflow._read_implementation_index()
+                self.assertEqual(files, [workflow.IMPLEMENTATION_INDEX, 'scripts/bravo.py'])
+                self.assertEqual(acquired[workflow.IMPLEMENTATION_INDEX],
+                                 (c.digest(index_path.read_bytes()), metadata.st_size))
+                self.assertEqual((decode.call_count, digest.call_count), (2, 3))
+            other = Path(temporary) / 'other'
+            (other / 'config').mkdir(parents=True)
+            (other / 'scripts').mkdir()
+            (other / workflow.IMPLEMENTATION_INDEX).write_bytes(index_path.read_bytes())
+            (other / 'scripts/bravo.py').write_bytes(b'VALUE = 3\n')
+            with patch.object(workflow, 'ROOT', other), self.assertRaises(ProductionError) as caught:
+                workflow.implementation_files()
+            self.assertEqual((caught.exception.diagnostic.code, caught.exception.diagnostic.file),
+                             ('IMPLEMENTATION_CHANGED', 'scripts/bravo.py'))
+
+    def test_retained_index_projection_is_bounded_and_large_indexes_still_validate(self):
+        import production_operations as workflow
+        workflow._cached_implementation_index.cache_clear()
+        self.addCleanup(workflow._cached_implementation_index.cache_clear)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'config').mkdir()
+            index_path = root / workflow.IMPLEMENTATION_INDEX
+            with patch.object(workflow, 'ROOT', root):
+                for edition in range(10):
+                    index_path.write_bytes(c.encoded({'files': [], 'sources': {}, 'edition': edition}))
+                    self.assertEqual(workflow.implementation_files(), [workflow.IMPLEMENTATION_INDEX])
+                before = workflow._cached_implementation_index.cache_info()
+                self.assertEqual((before.maxsize, before.currsize), (8, 8))
+                index_path.write_bytes(c.encoded({'files': [], 'sources': {},
+                                                 'padding': 'x' * workflow._IMPLEMENTATION_INDEX_CACHE_BYTES}))
+                self.assertEqual(workflow.implementation_files(), [workflow.IMPLEMENTATION_INDEX])
+                self.assertEqual(workflow._cached_implementation_index.cache_info(), before)
+
+    def test_retained_index_projection_keeps_current_schema_and_protocol_inventory_checks(self):
+        import production_operations as workflow
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ('config', 'schemas', 'protocols'):
+                (root / name).mkdir()
+            files = ['protocols/record.json', 'schemas/alpha.json', 'schemas/bravo.json']
+            for relative in files:
+                (root / relative).write_bytes(b'{}\n')
+            index_path = root / workflow.IMPLEMENTATION_INDEX
+            index_path.write_bytes(c.encoded({'files': files, 'sources': {}}))
+            with patch.object(workflow, 'ROOT', root):
+                self.assertEqual(workflow.implementation_files(), sorted([workflow.IMPLEMENTATION_INDEX, *files]))
+                extra = root / 'schemas/extra.json'
+                extra.write_bytes(b'{}\n')
+                with self.assertRaises(ProductionError) as caught:
+                    workflow.implementation_files()
+                self.assertEqual(caught.exception.diagnostic.file, 'schemas')
+                extra.unlink()
+                (root / 'protocols/record.json').unlink()
+                with self.assertRaises(ProductionError) as caught:
+                    workflow.implementation_files()
+                self.assertEqual(caught.exception.diagnostic.file, 'protocols')
+                (root / 'protocols/record.json').write_bytes(b'{}\n')
+                index_path.write_bytes(c.encoded({'files': list(reversed(files)), 'sources': {}}))
+                with self.assertRaises(ProductionError) as caught:
+                    workflow.implementation_files()
+                self.assertEqual(caught.exception.diagnostic.file, 'schemas')
+
+    def test_index_acquisition_refuses_a_linked_parent_before_reading_its_bytes(self):
+        import production_operations as workflow
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary);root=base/'installation';root.mkdir()
+            outside=base/'outside';outside.mkdir()
+            (outside/'implementation-files.json').write_bytes(c.encoded({'files':[],'sources':{}}))
+            try:(root/'config').symlink_to(outside,target_is_directory=True)
+            except (OSError,NotImplementedError) as exc:self.skipTest(str(exc))
+            with patch.object(workflow,'ROOT',root),patch.object(c,'read',wraps=c.read) as read:
+                with self.assertRaisesRegex(ValueError,'missing or invalid') as caught:
+                    workflow.implementation_files()
+            self.assertIn('symbolic link',str(caught.exception.__cause__))
+            self.assertFalse(read.called)
+
     def test_an_index_written_for_other_sources_is_refused(self):
         import execution_contract as c
         import production_operations as workflow
@@ -1509,7 +1660,9 @@ class ImplementationPinTests(unittest.TestCase):
             (root/workflow.IMPLEMENTATION_INDEX).write_bytes(c.encoded(index))
             with patch.object(workflow,'ROOT',root):
                 self.assertEqual(workflow.implementation_files(),index['files'])
+                metadata = module.stat()
                 module.write_bytes(b'VALUE = 2\n')
+                os.utime(module, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
                 with self.assertRaises(ProductionError) as caught:workflow.implementation_files()
                 self.assertEqual((caught.exception.diagnostic.code,caught.exception.diagnostic.file),('IMPLEMENTATION_CHANGED','scripts/alpha.py'))
                 self.assertIn('rebuild_metadata.py',caught.exception.diagnostic.required_action)
@@ -1704,17 +1857,50 @@ class StudioPathTests(unittest.TestCase):
             swapped.write_bytes(b'{"a":3}')
             self.assertEqual(c.file_digest(root,self.RELATIVE),(c.digest(b'{"a":3}'),7))
 
-    def test_each_entry_is_read_once_and_nothing_is_resolved(self):
+    def test_each_entry_is_checked_without_resolving_and_file_bytes_stay_current(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=self.new_studio(Path(temporary));expected=c.file_digest(root,self.RELATIVE)
             entries=[str(root),*(str(root.joinpath(*self.RELATIVE.split('/')[:n])) for n in range(1,5))]
-            for call,answer in ((lambda:c.local(root,self.RELATIVE),root/self.RELATIVE),(lambda:c.file_digest(root,self.RELATIVE),expected)):
-                with patch('os.lstat',wraps=os.lstat) as lstat,patch.object(Path,'resolve',side_effect=AssertionError('resolved')),\
-                        patch.object(c,'read',side_effect=AssertionError('read')):
-                    self.assertEqual(call(),answer)
-                self.assertEqual([os.fspath(x.args[0]) for x in lstat.call_args_list],entries)
+            with patch('os.lstat',wraps=os.lstat) as lstat,patch.object(Path,'resolve',side_effect=AssertionError('resolved')),\
+                    patch.object(c,'read',side_effect=AssertionError('read')):
+                self.assertEqual(c.local(root,self.RELATIVE),root/self.RELATIVE)
+            self.assertEqual([os.fspath(x.args[0]) for x in lstat.call_args_list],entries)
+            self.assertEqual(c.file_digest(root,self.RELATIVE),expected)
+            source=root/self.RELATIVE;before=source.stat()
+            source.write_bytes(b'{"a":2}')
+            os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
+            self.assertEqual((source.stat().st_size,source.stat().st_mtime_ns),(before.st_size,before.st_mtime_ns))
+            self.assertEqual(c.file_digest(root,self.RELATIVE,fresh=True),(c.digest(b'{"a":2}'),7))
             self.assertEqual(c.local(root,'a/absent/new.json',exists=False),root/'a/absent/new.json')
             with self.assertRaisesRegex(ValueError,'missing file: a/b/absent.json'):c.local(root,'a/b/absent.json')
+
+    def test_reused_path_spelling_still_uses_the_current_working_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary)
+            first=self.new_studio(base/'first')
+            second=self.new_studio(base/'second')
+            (second/self.RELATIVE).write_bytes(b'{"a":2}')
+            for root,value in ((first,1),(second,2),(first,1)):
+                with self.subTest(root=root),contextlib.chdir(root.parent):
+                    selected=c.local(Path('studio'),self.RELATIVE)
+                    self.assertEqual(selected,root/self.RELATIVE)
+                    self.assertEqual(c.load(selected),{'a':value})
+
+    def test_reused_path_spelling_still_observes_the_current_staged_owner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base=Path(temporary);root=self.new_studio(base)
+            published=c.local(root,self.RELATIVE)
+            observed=[]
+            for value in (2,3):
+                staged=base/f'staged-{value}';staged.mkdir()
+                (staged/'data.json').write_text(json.dumps({'a':value}),encoding='utf-8')
+                with c.staged_inputs(root,'a/b/c',staged,on_resolve=observed.append):
+                    selected=c.local(root,self.RELATIVE)
+                    self.assertEqual(selected,staged/'data.json')
+                    self.assertEqual(c.load(selected),{'a':value})
+                self.assertEqual(c.local(root,self.RELATIVE),published)
+                self.assertEqual(c.load(published),{'a':1})
+            self.assertEqual(observed,[self.RELATIVE,self.RELATIVE])
 
     @unittest.skipUnless(os.name=='nt','directory junctions are a Windows feature')
     def test_a_junction_staying_inside_is_accepted_and_one_leaving_is_refused(self):

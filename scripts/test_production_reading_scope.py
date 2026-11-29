@@ -445,6 +445,10 @@ class PackReferenceAmendmentCompilationTests(unittest.TestCase):
 
 
 class StageCliTests(unittest.TestCase):
+    # Most cases own scope/JSON semantics. Cases that continue from a fresh
+    # context or recover selected runtime paths opt into actual child processes.
+    process_boundary = False
+
     def setUp(self):
         from catalog_retrieval import runtime
         self.temporary = tempfile.TemporaryDirectory(prefix='cpb-stage-inputs-')
@@ -462,15 +466,19 @@ class StageCliTests(unittest.TestCase):
         return self.follow(argv)
 
     def follow(self, argv):
-        completed = subprocess.run(argv, cwd=self.root, env=dict(os.environ), capture_output=True,
-                                   text=True, encoding='utf-8', timeout=60, check=False)
+        completed = self.invoke(argv)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         return json.loads(completed.stdout)
 
+    def invoke(self, argv):
+        if self.process_boundary:
+            return subprocess.run(argv, cwd=self.root, env=dict(os.environ), capture_output=True,
+                                  text=True, encoding='utf-8', timeout=60, check=False)
+        return fixtures.run_entrypoint(argv, cwd=self.root, env=dict(os.environ))
+
     def check_choices(self, path):
-        result = subprocess.run([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
-            'check', '--root', str(self.root), '--choices', path], cwd=self.root,
-            env=dict(os.environ), capture_output=True, text=True, encoding='utf-8', timeout=60)
+        result = self.invoke([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+            'check', '--root', str(self.root), '--choices', path])
         return result.returncode, json.loads(result.stdout)
 
     def draft(self, directory='work/draft', *, execution='authored'):
@@ -571,6 +579,7 @@ class StageCliTests(unittest.TestCase):
                 self.assertEqual((self.root / path).read_bytes(), before)
 
     def test_fresh_inspection_reacquires_the_current_stage_without_prior_knowledge(self):
+        self.process_boundary = True
         path = self.draft()['choices_file']
         first = self.read(path)
         self.store_key(path, first['reading']['key'])
@@ -591,6 +600,7 @@ class StageCliTests(unittest.TestCase):
         self.assertEqual(self.sources(path), before[1])
 
     def test_saved_scope_without_choices_restarts_with_bounded_complete_delivery(self):
+        self.process_boundary = True
         path = self.draft()['choices_file']
         scope, task = reading_scope.from_choices(self.root, path)
         self.root = studio.init(self.base / 'scope-only-studio', 'saved-scope', 'Synthetic saved scope')
@@ -713,6 +723,7 @@ class StageCliTests(unittest.TestCase):
             self.assertEqual(len(displayed['diagnostic_ids']), len(current))
 
     def test_registered_runtime_survives_stage_and_fresh_read_then_prepares_current_choices(self):
+        self.process_boundary = True
         from catalog_retrieval import runtime
         case = cases.create(self.base / 'model-studio', self.base / 'selected-runtime')
         self.root = case['root']
@@ -776,9 +787,8 @@ class StageCliTests(unittest.TestCase):
         (self.root / task['route_reading']).write_bytes(c.encoded(route_reading.draft_record(issued)))
 
     def direct_prepare(self):
-        result = subprocess.run([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
-            'prepare', '--root', str(self.root), '--task', 'task.json', '--view', 'full'],
-            cwd=self.root, env=dict(os.environ), capture_output=True, text=True, encoding='utf-8', timeout=60)
+        result = self.invoke([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+            'prepare', '--root', str(self.root), '--task', 'task.json', '--view', 'full'])
         return result.returncode, json.loads(result.stdout)
 
     def test_public_direct_task_requires_final_scope_and_accepts_its_complete_scoped_reading(self):

@@ -592,10 +592,29 @@ def _waiting(entry: dict, phase: str, record: dict, *, reason: str) -> None:
                  'reason': reason, **copy.deepcopy(record['context'])})
 
 
+def _input_stage(inspection: dict, *, task_id: str) -> dict:
+    """Use one selected input observation for the plan's stage and its report."""
+    if inspection.get('task_id') != task_id:
+        raise ValueError('The plan input belongs to another work task. '
+            'Continue this plan\'s current choices under their exact owning task.')
+    stage = inspection.get('authoring_stage')
+    if stage is not None:
+        return stage
+    selected = next((row for row in inspection['inputs'] if row['current']), {})
+    current = selected.get('working_copy', selected)
+    diagnostics = current.get('diagnostics') or inspection['diagnostics']
+    if diagnostics:
+        # Inspection keeps unreadable editors visible. A plan cannot continue
+        # that owner until its original diagnostic has been repaired.
+        raise ProductionError(**{key: value for key, value in diagnostics[0].items()
+                                 if key not in {'severity', 'blocked_checks'}})
+    raise ValueError('The selected plan input has no current authoring stage. '
+        'Restore its registered editable choices before continuing this plan.')
+
+
 def _input(root: Path, directory: Path, entry: dict, spec: dict, *, advance: bool,
            task_id: str) -> bool:
     import production_inputs
-    import production_operations as operations
     from production_input_adapters import using_runtime
     from production_authoring_state import registered_runtime_arguments
     source = entry['source']
@@ -603,31 +622,32 @@ def _input(root: Path, directory: Path, entry: dict, spec: dict, *, advance: boo
         return True
     runtime = registered_runtime_arguments(root, source['choices'])
     with using_runtime(runtime):
-        view = production_inputs.authoring_view(root, source['choices'], runtime_arguments=runtime)
-        if view['task']['task_id'] != task_id:
-            raise ValueError('The plan input belongs to another work task. '
-                'Continue this plan\'s current choices under their exact owning task.')
-        stage = view['authoring_stage']
+        inspection = production_inputs.inspect_inputs(root, choices_path=source['choices'],
+                                                      runtime_arguments=runtime)
+        stage = _input_stage(inspection, task_id=task_id)
         if stage['stage'] != 'prepare':
             if advance and entry.get('phase') == 'authoring' and stage['structural_ready']:
                 following = stage['next_stage']
-                production_inputs.stage_inputs(root, source['choices'], following, runtime_arguments=runtime)
-                view = production_inputs.authoring_view(root, source['choices'], runtime_arguments=runtime)
-                stage = view['authoring_stage']
+                # Stage selection validates the editor again before writing,
+                # then returns its new observation. Never reuse the prior
+                # stage's projection across that mutation.
+                inspection = production_inputs.stage_inputs(root, source['choices'], following,
+                                                            runtime_arguments=runtime)
+                stage = _input_stage(inspection, task_id=task_id)
             entry.update(phase='authoring', status='needs-input', current={
                 'choices': source['choices'], 'stage': stage['stage'], 'purpose': stage['purpose'],
-                'change_scope': view['authoring_scope'].get('change_scope'),
+                'change_scope': inspection['authoring_scope'].get('change_scope'),
                 'remaining_stages': stage['remaining_stages'],
                 'unresolved': stage['unresolved'],
-                'inspection': production_inputs.inspect_inputs(root, choices_path=source['choices']),
+                'inspection': inspection,
                 'reason': 'Read the current stage and complete its authored files, then advance to the next stage.'})
             return False
         if not advance or not stage['structural_ready']:
             entry.update(phase='authoring', status='needs-input', current={
                 'choices': source['choices'], 'stage': stage['stage'], 'unresolved': stage['unresolved'],
-                'change_scope': view['authoring_scope'].get('change_scope'),
+                'change_scope': inspection['authoring_scope'].get('change_scope'),
                 'remaining_stages': stage['remaining_stages'],
-                'inspection': production_inputs.inspect_inputs(root, choices_path=source['choices']),
+                'inspection': inspection,
                 'reason': ('Advance this plan to publish the current complete input.' if stage['structural_ready'] else
                     'Complete the current preparation reading and inputs, then advance to publish this revision.')})
             return False
@@ -902,9 +922,7 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
 
     candidates = [row for row in rows if row['event'] == 'candidate']
     started = bool(events.intersection({'dispatch-claim', 'external-claim'}))
-    report = execution.status(root, run)
-    status = next(item for item in report['runs'] if item['run'] == run)
-    if not candidates or status.get('settlement_open'):
+    if not candidates or execution.external_settlement_open(loaded):
         if started:
             if prepared['task']['execution'] == 'external':
                 draft = {'choices': {'response': None, 'artifacts': [], 'reason': '', 'final': True},
@@ -950,8 +968,8 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
             entry['evidence']['execution'] = {'run': run}
         loaded = operations.read_run(root, run)
         candidates = [row for row in loaded.rows if row['event'] == 'candidate']
-        refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
-        if not candidates or refreshed_status.get('settlement_open'):
+        if not candidates or execution.external_settlement_open(loaded):
+            refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
             external_record = entry['answers'].get('external-result')
             entry.update(phase='recovery', status='pending', current={
                 'reason': 'The existing execution is awaiting its actual result.',

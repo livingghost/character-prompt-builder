@@ -827,35 +827,37 @@ class ExternalCurationTests(unittest.TestCase):
     draft = CurationTests.draft
     decide = CurationTests.decide
 
-    def setUp(self):
+    @staticmethod
+    def build(base):
+        import os
         import work_ledger
+        from catalog_retrieval import runtime
         from production_direction_smoke_test import png
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        self.enterContext(fixture.scratch_home(base / 'home'))
-        self.root = studio.init(base / 'studio', 'external-curation', 'Synthetic external selection fixture')
-        studio.add_character(self.root, 'field', 'general')
-        started = work_ledger.begin(self.root, 'Select the externally supplied synthetic field.', ['Receive and select.'])
-        f.write(self.root / 'prompt.txt', 'An explicitly synthetic constant field.')
-        self.task = {'task_id': started['task_id'], 'route': 'generation', 'features': [], 'sources': [],
+        runtime.configure_pack_runtime(None)
+        settings = runtime.selected_pack_settings()
+        root = studio.init(base / 'studio', 'external-curation', 'Synthetic external selection fixture')
+        os.environ['CPB_READS_LEDGER'] = str(root / 'work/reads.jsonl')
+        studio.add_character(root, 'field', 'general')
+        started = work_ledger.begin(root, 'Select the externally supplied synthetic field.', ['Receive and select.'])
+        f.write(root / 'prompt.txt', 'An explicitly synthetic constant field.')
+        task = {'task_id': started['task_id'], 'route': 'generation', 'features': [], 'sources': [],
             'delivery': {'path': 'prompt.txt', 'translation_notes': 'Synthetic literal image instruction.'},
             'criteria': [{'id': 'field', 'strength': 'hard', 'text': 'The supplied synthetic image is a constant field.'}],
             'world_views': [], 'recording': {'character': 'field', 'slot': 'candidate', 'subject_map': {},
                                            'sheet_panel': False, 'role': 'synthetic-example'}}
-        fixture.external_image_input(self.root, self.task)
-        fixture.task(self.root, self.task, artifact='image', execution='external', focus='supporting-setting')
-        f.write(self.root / 'task.json', self.task)
-        self.run = workflow.prepare(self.root, 'task.json')['run']
-        fixture.handoff(self.root, self.run, 'Synthetic host', 'manual')
-        token = fixture.grant(self.root, self.run, workflow.external_intent(self.root, self.run, 1))
-        workflow.claim_external(self.root, self.run, 1, token)
-        (self.root / 'image.png').write_bytes(png())
-        f.write(self.root / 'host-receipt.json', {'synthetic': True, 'status': 'received'})
-        workflow.receive_external(self.root, self.run, response_file='host-receipt.json',
+        fixture.external_image_input(root, task)
+        fixture.task(root, task, artifact='image', execution='external', focus='supporting-setting')
+        f.write(root / 'task.json', task)
+        run = workflow.prepare(root, 'task.json')['run']
+        fixture.handoff(root, run, 'Synthetic host', 'manual')
+        token = fixture.grant(root, run, workflow.external_intent(root, run, 1))
+        workflow.claim_external(root, run, 1, token)
+        (root / 'image.png').write_bytes(png())
+        f.write(root / 'host-receipt.json', {'synthetic': True, 'status': 'received'})
+        workflow.receive_external(root, run, response_file='host-receipt.json',
             artifacts=['image.png'], final=True, reason='Synthetic received file; no provider or artwork-quality claim.')
-        self.candidate = workflow.find(store.event_rows(self.root, self.run), 'candidate')['sha256']
-        review = workflow.draft_review(self.root, self.run, self.candidate)
+        candidate = workflow.find(store.event_rows(root, run), 'candidate')['sha256']
+        review = workflow.draft_review(root, run, candidate)
         review.update(reviewer=ACTOR, observations=[{'evidence': 'candidate', 'locator': {'kind': 'whole'},
             'observation': 'The synthetic image is a constant field.',
             'interpretation': 'The local fixture meets the declared synthetic criterion.',
@@ -863,9 +865,24 @@ class ExternalCurationTests(unittest.TestCase):
             conclusion='Explicit synthetic assessment.')
         for check in review['checks']:
             check.update(verdict='pass', observation_indices=[0], reason='Actual synthetic fixture observation.')
-        f.write(self.root / 'review.json', review)
-        workflow.review(self.root, self.run, 'review.json')
-        f.write(self.root / 'adoption-basis.txt', 'Synthetic permission to select this image for delivery only.')
+        f.write(root / 'review.json', review)
+        workflow.review(root, run, 'review.json')
+        f.write(root / 'adoption-basis.txt', 'Synthetic permission to select this image for delivery only.')
+        return {'root': root, 'settings': settings}, {'task': task, 'run': run, 'candidate': candidate}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = f.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        case, metadata = f.CaseTemplate.for_test(
+            self, Path(temporary.name), self.build, self._case_template)
+        self.root = case['root']
+        self.task = metadata['task']
+        self.run = metadata['run']
+        self.candidate = metadata['candidate']
 
     def apply(self, drafted):
         return curation.apply(self.root, self.root / 'work/delivery', self.decide(drafted),

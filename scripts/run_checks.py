@@ -17,13 +17,17 @@ The commands are:
 
 Each command runs from a temporary copy of the declared core release files,
 with the source-control checks retained when present. Only the release packs
-are copied, so discovery cannot read an owner's other packs. ``CPB_HOME`` is
-``<out>/home``, one scratch configuration directory whose pack state is
-``config/default-pack-state.json``. Each command writes its output to
+are copied, so discovery cannot read an owner's other packs. Each command owns
+a separate runtime under ``<out>/runtimes``. Its ``CPB_HOME`` and explicit pack
+arguments select that same directory. The pack state starts from
+``config/default-pack-state.json``. When the selection includes pack preparation,
+later commands copy its state and completed catalog database into their own
+runtime. Managed packs, reading records, browser views and operation logs remain
+private to each command and its children. Each command writes its output to
 ``<out>/<index>.log``. The automatic worker count is the smaller of eight and
 the available CPU count. This limits contention; ``--jobs`` selects an explicit
-count. Nested CLI-help batches share the available CPU capacity across those
-workers, with up to four helpers per suite. The runner prints
+count. Nested CLI-help batches and native numerical libraries share the available
+CPU capacity across those workers, with up to four workers per suite. The runner prints
 the chosen workers, Python, platform, CPU context and copied source identity
 before starting commands, then one line per finished command, the slowest ten
 and the log tail of every failure. Illustrative output with ``--jobs 4``:
@@ -40,6 +44,8 @@ and the log tail of every failure. Illustrative output with ``--jobs 4``:
 It writes ``<out>/summary.json`` and exits 1 when any command failed. The report
 includes the same execution context and source identity, elapsed time from setup through source
 cleanup, and separate setup, source-copy, bytecode, command and cleanup durations.
+The default output is a new ``.validation-checks-*`` directory in the repository.
+The runner, commands and their children keep temporary files in ``<out>/temporary``.
 The copied Python sources receive checked-hash bytecode once. Child commands
 reuse it without writing caches, and still detect source content changes.
 Each command's duration is elapsed subprocess time under that concurrent workload.
@@ -73,14 +79,14 @@ DEFAULT_PACK_STATE = ROOT / "config" / "default-pack-state.json"
 COMMONS_PACK = ROOT / "packs" / "commons" / "pack.json"
 SOURCE_CHECK_INPUTS = (".github", ".gitattributes", ".gitignore")
 
-# An argument holding this token names the commons-only pack runtime of the run.
-# The first command naming it prepares that runtime before the other commands
-# start, and a command naming it runs only after that preparation succeeds.
+# An argument holding this token names the command's private pack runtime.
+# The first command naming it prepares the seed before other commands start.
+# A later command naming it runs only after that preparation succeeds.
 PACK_RUNTIME = "{pack-runtime}"
 RUNTIME_ARGUMENTS = (
     "--state-file", PACK_RUNTIME + "/pack-state.json",
     "--cache-dir", PACK_RUNTIME + "/cache",
-    "--managed-root", PACK_RUNTIME + "/managed",
+    "--managed-root", PACK_RUNTIME + "/packs",
 )
 
 # Every other suite runs without arguments.
@@ -150,7 +156,7 @@ def execution_context(jobs: int | None) -> dict[str, Any]:
             "jobs": selected_jobs,
             "jobs_source": "automatic" if jobs is None else "explicit",
             "child_command_workers": min(CLI_HELP_JOB_LIMIT, max(1, context["available_cpus"] // selected_jobs)),
-            "temporary_directory": tempfile.gettempdir(),
+            "temporary_directory": tempfile.gettempdir(), "runtime_scope": "command",
             "python": platform.python_version(), "python_implementation": platform.python_implementation(),
             "python_executable": sys.executable, "platform": platform.platform()}
 
@@ -160,7 +166,9 @@ def print_context(context: dict[str, Any]) -> None:
     print(f"workers: {context['jobs']} ({context['jobs_source']}); available CPUs: {context['available_cpus']} "
           f"({context['cpu_source']}); logical CPUs: {context['logical_cpus'] or 'unknown'}", flush=True)
     print(f"CLI-help workers per suite: {context['child_command_workers']}", flush=True)
+    print(f"native library workers per suite: {context['child_command_workers']}", flush=True)
     print(f"temporary files: {context['temporary_directory']}", flush=True)
+    print("pack runtimes: one private directory per command and its children", flush=True)
     print(f"runtime: {context['python_implementation']} {context['python']}; {context['platform']}", flush=True)
     print(f"python: {context['python_executable']}", flush=True)
 
@@ -248,11 +256,28 @@ def select(listed: Sequence[tuple[str, list[str]]], only: str | None) -> list[tu
     return chosen
 
 
-def scratch_home(out: Path) -> Path:
-    """Create the configuration directory every command reads, whose pack state enables the shipped packs alone."""
-    home = out / "home"
-    home.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(DEFAULT_PACK_STATE, home / "pack-state.json")
+def command_runtime(out: Path, index: int, *, seed: Path | None = None) -> Path:
+    """Give one command private state and copies of a completed catalog seed.
+
+    The source tree and its pack paths are common to the run, so a published
+    catalog remains applicable in a different configuration directory. Only
+    closed catalog databases are copied. Browser views bind their runtime paths;
+    logs, reading records and managed packs belong to the command that made them.
+    A new directory also keeps a reused output folder from supplying old state.
+    """
+    parent = out / "runtimes"
+    parent.mkdir(parents=True, exist_ok=True)
+    home = Path(tempfile.mkdtemp(prefix=f"{index:03d}-", dir=parent)).resolve()
+    state = DEFAULT_PACK_STATE if seed is None else seed / "pack-state.json"
+    shutil.copyfile(state, home / "pack-state.json")
+    if seed is not None:
+        catalogs = sorted((seed / "cache").glob("catalog-*.sqlite3"))
+        if catalogs:
+            (home / "cache").mkdir()
+        for catalog in catalogs:
+            if catalog.is_symlink() or not catalog.is_file():
+                raise ValueError(f"catalog seed must be a regular file: {catalog}")
+            shutil.copyfile(catalog, home / "cache" / catalog.name)
     return home
 
 
@@ -300,26 +325,52 @@ def prepare_bytecode(root: Path) -> int:
     return compiled
 
 
-def run_one(index: int, label: str, argv: Sequence[str], out: Path, root: Path, *, child_workers: int) -> dict[str, Any]:
-    """Run one command with CPB_HOME at the scratch home and record its exit status, time and log."""
-    runtime = str(out / "pack-runtime")
-    resolved = [argument.replace(PACK_RUNTIME, runtime) for argument in argv]
-    environment = {**os.environ, "CPB_HOME": str(out / "home"), "PYTHONDONTWRITEBYTECODE": "1",
-                   "CPB_CHECK_CHILD_WORKERS": str(child_workers)}
-    # Use the source copy's caches and the interpreter's existing stdlib caches.
-    environment.pop("PYTHONPYCACHEPREFIX", None)
+def temporary_environment(out: Path) -> dict[str, str]:
+    """Keep Python and native child-process temporary files with this check run."""
+    temporary = (out / "temporary").resolve()
+    temporary.mkdir(parents=True, exist_ok=True)
+    return {name: str(temporary) for name in ("TMPDIR", "TMP", "TEMP")}
+
+
+def worker_environment(workers: int) -> dict[str, str]:
+    """Give nested processes and native loops the same per-suite CPU budget."""
+    return {name: str(workers) for name in ("CPB_CHECK_CHILD_WORKERS", "OMP_NUM_THREADS",
+                                          "OPENBLAS_NUM_THREADS", "OPENCV_FOR_THREADS_NUM")}
+
+
+def run_one(index: int, label: str, argv: Sequence[str], out: Path, root: Path, *,
+            child_workers: int, seed: Path | None = None) -> dict[str, Any]:
+    """Run one command with its own runtime and record its result and ownership."""
+    home = None
     log = out / f"{index:03d}.log"
-    started = time.monotonic()
+    seconds = 0.0
     with log.open("wb") as handle:
         try:
-            code = subprocess.run(resolved, cwd=working_directory(argv, root), env=environment, stdin=subprocess.DEVNULL,
-                                  stdout=handle, stderr=subprocess.STDOUT, check=False).returncode
-        except OSError as exc:
-            handle.write(f"the command did not start: {exc}\n".encode("utf-8"))
+            home = command_runtime(out, index, seed=seed)
+            environment = {**os.environ, **temporary_environment(out), **worker_environment(child_workers),
+                           "CPB_HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
+        except (OSError, ValueError) as exc:
+            handle.write(f"the command runtime could not be prepared: {exc}\n".encode("utf-8"))
             code = 127
-    seconds = time.monotonic() - started
+        else:
+            resolved = [argument.replace(PACK_RUNTIME, str(home)) for argument in argv]
+            # A command starts its own operation and reading destination. Its
+            # descendants inherit the context established inside that command.
+            environment.pop("CPB_READS_LEDGER", None)
+            environment.pop("CPB_PARENT_OPERATION", None)
+            # Use the source copy's and interpreter's existing import caches.
+            environment.pop("PYTHONPYCACHEPREFIX", None)
+            started = time.monotonic()
+            try:
+                code = subprocess.run(resolved, cwd=working_directory(argv, root), env=environment, stdin=subprocess.DEVNULL,
+                                      stdout=handle, stderr=subprocess.STDOUT, check=False).returncode
+            except OSError as exc:
+                handle.write(f"the command did not start: {exc}\n".encode("utf-8"))
+                code = 127
+            seconds = time.monotonic() - started
     return {"index": index, "label": label, "command": display(argv), "exit": code,
-            "seconds": round(seconds, 2), "log": str(log)}
+            "seconds": round(seconds, 2), "log": str(log), "runtime_home": str(home) if home is not None else None,
+            "runtime_seed": str(seed) if seed is not None else None}
 
 
 def refused(index: int, label: str, argv: Sequence[str], out: Path, reason: str) -> dict[str, Any]:
@@ -336,10 +387,27 @@ def tail(path: str, count: int = TAIL_LINES) -> list[str]:
 def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Path) -> int:
     """Run against one isolated source tree and report elapsed setup through cleanup."""
     started = time.monotonic()
+    environment = temporary_environment(out)
+    previous_environment = {name: os.environ.get(name) for name in environment}
+    previous_temporary = tempfile.tempdir
+    os.environ.update(environment)
+    tempfile.tempdir = environment["TMPDIR"]
+    try:
+        return _run_in_directory(selected, jobs=jobs, out=out, started=started)
+    finally:
+        tempfile.tempdir = previous_temporary
+        for name, value in previous_environment.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def _run_in_directory(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None,
+                      out: Path, started: float) -> int:
     context = execution_context(jobs)
     print_context(context)
     out.mkdir(parents=True, exist_ok=True)
-    scratch_home(out)
     with tempfile.TemporaryDirectory(prefix="source-", dir=out) as temporary:
         setup_finished = time.monotonic()
         root = copy_check_tree(ROOT, Path(temporary) / ROOT.name)
@@ -381,6 +449,7 @@ def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers:
     numbered = list(enumerate(selected, start=1))
     preparation = next(((index, item) for index, item in numbered if needs_runtime(item[1])), None)
     pending = numbered
+    seed = None
     if preparation is not None:
         index, (label, argv) = preparation
         first = run_one(index, label, argv, out, root, child_workers=child_workers)
@@ -391,8 +460,11 @@ def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers:
             for index, (label, argv) in [entry for entry in pending if needs_runtime(entry[1][1])]:
                 report(refused(index, label, argv, out, reason))
             pending = [entry for entry in pending if not needs_runtime(entry[1][1])]
+        else:
+            seed = Path(first["runtime_home"])
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(run_one, index, label, argv, out, root, child_workers=child_workers)
+        futures = [pool.submit(run_one, index, label, argv, out, root,
+                               child_workers=child_workers, seed=seed)
                    for index, (label, argv) in pending]
         try:
             for future in concurrent.futures.as_completed(futures):
@@ -429,7 +501,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every test suite and check command once, in parallel.")
     parser.add_argument("--jobs", type=int,
                         help=f"commands run at once (default: available CPU count, capped at {AUTOMATIC_JOB_LIMIT}; an explicit value overrides the cap)")
-    parser.add_argument("--out", type=Path, help="folder for the logs and summary.json (default: a new temporary folder)")
+    parser.add_argument("--out", type=Path,
+                        help="folder for logs, summary.json and temporary files (default: a new .validation-checks-* folder in the repository)")
     parser.add_argument("--only", metavar="SUBSTRING",
                         help="run the commands whose label or command contains SUBSTRING")
     parser.add_argument("--list", action="store_true", help="print the commands without running them")
@@ -443,7 +516,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for _, command in selected:
             print(display(command))
         return 0
-    out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="cpb-checks-"))
+    out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix=".validation-checks-", dir=ROOT))
     return run(selected, jobs=args.jobs, out=out)
 
 

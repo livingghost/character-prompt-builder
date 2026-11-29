@@ -32,26 +32,10 @@ class AdoptionTests(unittest.TestCase):
         cls.enterClassContext(fixture.scratch_home(b/'home'))
         from catalog_retrieval import runtime
         cls.addClassCleanup(runtime.configure_pack_runtime,None)
-        case=f.create(b/'studio',b/'runtime');cls.root=case['root'];cls.task=case['task'];cls.settings=case['settings']
-        cls.task['recording'].update(slot='base.front',sheet_panel=True,subject_map={'robot':'robot'})
-        cls.task['generation']['continuity']['robot']='undecided'
-        f.write(cls.root/'task.json',cls.task)
-        cls.prepared_run=workflow.prepare(cls.root,'task.json')['run']
-        output=execution.execute(cls.root,cls.prepared_run,decisions_file=decisions(cls.root,cls.prepared_run))
-        cls.candidate=output['runs'][0]['candidates'][0]
-        cls.row=studio.read_iterations(studio.character_home(cls.root,'robot'))[0]
-        review=workflow.draft_review(cls.root,cls.prepared_run,cls.candidate)
-        review.update(reviewer='Synthetic test reviewer',observations=[{'evidence':'candidate','locator':{'kind':'whole'},
-            'observation':'A real local synthetic PNG was captured.','interpretation':'Protocol fixture only.',
-            'limitations':['No generative quality or user approval is asserted.']}],conclusion='Synthetic test decision.')
-        for check in review['checks']:check.update(verdict='pass',observation_indices=[0],reason='Explicit synthetic fixture assessment.')
-        f.write(cls.root/'review.json',review);workflow.review(cls.root,cls.prepared_run,'review.json')
-        f.write(cls.root/'adoption-basis.txt','Explicit synthetic author decision to adopt this fixture identity. Not user consent.')
-        cls.approval={'scope':'sheet','influence':'identity','character':'robot','iteration_id':cls.row['iteration_id'],
-            'slot':cls.row['slot'],'image_sha256':cls.row['result']['sha256'],'by':fixture.ACTOR,'at':'2000-01-01T00:00:00Z',
-            'continuity_decision':{'character_id':'robot','continuity':'recurring',
-                'basis':file_ref(cls.root,'adoption-basis.txt',locator='whole'),'by':fixture.ACTOR,'at':'2000-01-01T00:00:00Z'}}
-        f.write(cls.root/'approval.json',cls.approval)
+        case=f.reviewed_adoption_case(b/'studio',b/'runtime')
+        cls.root=case['root'];cls.task=case['task'];cls.settings=case['settings']
+        cls.prepared_run=case['run'];cls.candidate=case['candidate']
+        cls.row=case['row'];cls.approval=case['approval']
 
         cls.runtime_state = cls.settings.state_file.read_bytes()
 

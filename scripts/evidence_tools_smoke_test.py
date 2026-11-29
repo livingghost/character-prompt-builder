@@ -15,7 +15,7 @@ import execution_contract as c
 import production_evidence as media
 import production_fixtures
 import production_operations as w
-import production_workflow_smoke_test as fixtures
+import production_case_fixtures as fixtures
 
 
 class ImagePresentationTests(unittest.TestCase):
@@ -59,10 +59,15 @@ class ImagePresentationTests(unittest.TestCase):
 
 
 class EvidenceToolsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._text_template = fixtures.CaseTemplate.for_class(cls, fixtures.external_text_inputs)
+
     def setUp(self):
-        self.fixture = fixtures.ProductionTests()
-        self.fixture.setUp()
-        self.addCleanup(self.fixture.doCleanups)
+        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
+        case, metadata = fixtures.CaseTemplate.for_test(self, Path(temporary.name),
+            fixtures.external_text_inputs, self._text_template)
+        self.fixture = fixtures.ExternalTextCase(case['root'], metadata['spec'])
         self.root = self.fixture.root
 
     def captured(self):

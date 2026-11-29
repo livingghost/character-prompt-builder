@@ -640,19 +640,28 @@ def stable_bytes(root: Path, path: str) -> bytes:
     return stable_read(selected, path)
 
 
-def stable_read(selected: Path, path: str) -> bytes:
-    """Read an already resolved regular file as one stable content; `path` names it in diagnostics."""
+def stable_read(selected: Path, path: str, *, entry: os.stat_result | None = None) -> bytes:
+    """Read a resolved regular file and compare its path with the open handle.
+
+    A caller that just inspected this path may hand over its actual lstat
+    result. The open handle, the complete read and the final path inspection
+    must still agree with that entry. Each acquisition owns a new entry.
+    `path` names the source in diagnostics.
+    """
+    if entry is not None and not isinstance(entry, os.stat_result):
+        raise TypeError('source entry must be an acquired os.stat_result')
     try:
         assert_public_path(selected)
         assert_public_path(path)
-        try:
-            entry = selected.lstat()
-        except OSError as exc:
-            if exc.errno in c._ABSENT_ERRNOS or getattr(exc, 'winerror', None) in c._ABSENT_WINERRORS:
+        if entry is None:
+            try:
+                entry = selected.lstat()
+            except OSError as exc:
+                if exc.errno in c._ABSENT_ERRNOS or getattr(exc, 'winerror', None) in c._ABSENT_WINERRORS:
+                    raise _NotEvidence('missing file: ' + path, CAPTURE_MISSING) from exc
+                raise
+            except ValueError as exc:
                 raise _NotEvidence('missing file: ' + path, CAPTURE_MISSING) from exc
-            raise
-        except ValueError as exc:
-            raise _NotEvidence('missing file: ' + path, CAPTURE_MISSING) from exc
         if stat.S_ISLNK(entry.st_mode):
             raise _NotEvidence('symbolic link: ' + path, CAPTURE_LINK)
         if stat.S_ISDIR(entry.st_mode):

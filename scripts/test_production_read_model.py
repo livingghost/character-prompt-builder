@@ -3,7 +3,7 @@ from __future__ import annotations
 import read_context
 
 from pathlib import Path
-from collections import Counter
+from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import contextlib
@@ -1408,6 +1408,23 @@ class PublicationEvidenceTests(unittest.TestCase):
 
 
 class JournalOwnershipTests(unittest.TestCase):
+    def test_journal_publication_flushes_through_its_atomic_writer_once(self):
+        from dispatch_runtime import RunJournal
+        with tempfile.TemporaryDirectory() as temporary, read_context.public_call():
+            root = Path(temporary)
+            (root / 'runs').mkdir()
+            journal = RunJournal.create(root, operation='synthetic')
+            answer = {'result': 'durable synthetic observation'}
+            with patch.object(c, 'fsync_dir', wraps=c.fsync_dir) as flush:
+                target = journal.write('answer.json', answer)
+            self.assertEqual(c.load(target), answer)
+            flush.assert_called_once_with(journal.path)
+            with patch.object(c, 'fsync_dir', side_effect=OSError('synthetic publication failure')):
+                with self.assertRaisesRegex(OSError, 'synthetic publication failure'):
+                    journal.write('unfinished.json', answer)
+            self.assertNotIn('unfinished.json', journal._bytes)
+            self.assertNotIn('unfinished.json', journal._documents)
+
     def test_written_journal_values_are_owned_without_a_file_roundtrip(self):
         from dispatch_runtime import RunJournal
         with tempfile.TemporaryDirectory() as temporary, read_context.public_call():
@@ -1486,6 +1503,193 @@ class EvidenceOwnershipTests(unittest.TestCase):
         bounded = EvidenceReader(read, limit=0)
         self.assertIsNot(bounded.document(key), bounded.document(key))
         self.assertEqual(bounded._size, 0)
+
+
+class OwnedJsonCacheTests(unittest.TestCase):
+    def setUp(self):
+        owners = contextlib.ExitStack()
+        self.addCleanup(owners.close)
+        self.cache = owners.enter_context(patch.object(c, '_OWNED_JSON_CACHE', OrderedDict()))
+        owners.enter_context(patch.object(c, '_OWNED_JSON_CACHE_BYTES', 0))
+
+    def test_shared_children_keep_fresh_roots_and_independent_editable_exports(self):
+        raw = b'{"nested":[{"value":"original"}]}'
+        with patch.object(c.json, 'loads', wraps=c.json.loads) as parsed:
+            first = c.decode(raw, owned=True)
+            again = c.decode(bytes(bytearray(raw)), owned=True)
+            self.assertEqual(parsed.call_count, 1)
+        self.assertIsNot(first, again)
+        self.assertIs(first['nested'], again['nested'])
+        with self.assertRaises(TypeError):
+            again['nested'][0]['value'] = 'Caller edit'
+        plain = c.decode(raw)
+        for exported in (c.decode(raw), mutable(first), copy.deepcopy(first)):
+            exported['nested'][0]['value'] = 'Caller edit'
+        self.assertEqual(plain['nested'][0]['value'], 'original')
+        self.assertEqual(first['nested'][0]['value'], 'original')
+
+    def test_array_and_scalar_roots_preserve_types_on_warm_reads(self):
+        for raw, expected in ((b'[{"value":[1]}]', [{'value': [1]}]),
+                              (b'null', None), (b'false', False), (b'0', 0), (b'"text"', 'text')):
+            with self.subTest(raw=raw), patch.object(c.json, 'loads', wraps=c.json.loads) as parsed:
+                first = c.decode(raw, owned=True)
+                again = c.decode(raw, owned=True)
+                self.assertEqual(first, expected)
+                self.assertEqual(again, expected)
+                self.assertIs(type(first), type(again))
+                self.assertEqual(parsed.call_count, 1)
+                if isinstance(first, list):
+                    self.assertIsNot(first, again)
+                    self.assertIs(first[0], again[0])
+                    with self.assertRaises(TypeError):
+                        again[0]['value'].append(2)
+
+    def test_new_evidence_owners_recheck_each_root_and_same_metadata_corruption(self):
+        raw = b'{"nested":[{"value":"first"}]}'
+        changed = b'{"nested":[{"value":"other"}]}'
+        key = c.digest(raw)
+        with tempfile.TemporaryDirectory() as temporary:
+            roots = [Path(temporary) / name for name in ('first', 'second')]
+            for root in roots:
+                (root / 'objects').mkdir(parents=True)
+                (root / 'objects' / key).write_bytes(raw)
+            with patch.object(c, 'read', wraps=c.read) as acquired:
+                first = EvidenceReader(lambda selected: c.object_read(roots[0], selected)).document(key)
+                second = EvidenceReader(lambda selected: c.object_read(roots[1], selected)).document(key)
+                self.assertEqual(acquired.call_count, 2)
+            self.assertIsNot(first, second)
+            self.assertIs(first['nested'], second['nested'])
+            path = roots[1] / 'objects' / key
+            before = path.stat()
+            path.write_bytes(changed)
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(path.stat().st_size, before.st_size)
+            self.assertEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+            with self.assertRaisesRegex(ValueError, 'content-addressed object hash mismatch'):
+                EvidenceReader(lambda selected: c.object_read(roots[1], selected)).document(key)
+            bounded = EvidenceReader(lambda selected: c.object_read(roots[0], selected), limit=0)
+            with patch.object(c, 'read', wraps=c.read) as acquired:
+                self.assertIsNot(bounded.document(key), bounded.document(key))
+                self.assertEqual(acquired.call_count, 2)
+            self.assertEqual(bounded._objects, {})
+            self.assertEqual(bounded._documents, {})
+            self.assertEqual(bounded._size, 0)
+            self.assertEqual(first['nested'][0]['value'], 'first')
+
+    def test_cache_bounds_serialized_bytes_and_entry_count(self):
+        rows = [b'{"value":[1]}', b'{"value":[2]}', b'{"value":[3]}']
+        for limit, entries in ((2 * len(rows[0]), 10), (100 * len(rows[0]), 2)):
+            with self.subTest(limit=limit, entries=entries), \
+                 patch.object(c, '_OWNED_JSON_CACHE_LIMIT', limit), \
+                 patch.object(c, '_OWNED_JSON_CACHE_ENTRIES', entries):
+                self.cache.clear()
+                c._OWNED_JSON_CACHE_BYTES = 0
+                first = c.decode(rows[0], owned=True)
+                c.decode(rows[1], owned=True)
+                c.decode(rows[0], owned=True)
+                c.decode(rows[2], owned=True)
+                self.assertEqual(set(self.cache), {rows[0], rows[2]})
+                self.assertEqual(c._OWNED_JSON_CACHE_BYTES, 2 * len(rows[0]))
+                self.assertLessEqual(c._OWNED_JSON_CACHE_BYTES, limit)
+                self.assertLessEqual(len(self.cache), entries)
+                with patch.object(c.json, 'loads', wraps=c.json.loads) as parsed:
+                    c.decode(rows[1], owned=True)
+                    self.assertEqual(parsed.call_count, 1)
+                self.assertEqual(first, {'value': [1]})
+
+    def test_zero_budget_and_large_inputs_are_parsed_without_retention(self):
+        raw = b'{"nested":[{"value":"unretained"}]}'
+        for limit in (0, len(raw) - 1):
+            with self.subTest(limit=limit), patch.object(c, '_OWNED_JSON_CACHE_LIMIT', limit), \
+                 patch.object(c.json, 'loads', wraps=c.json.loads) as parsed:
+                first = c.decode(raw, owned=True)
+                again = c.decode(raw, owned=True)
+                self.assertIsNot(first, again)
+                self.assertEqual(first, again)
+                self.assertEqual(parsed.call_count, 2)
+                self.assertEqual(self.cache, {})
+                self.assertEqual(c._OWNED_JSON_CACHE_BYTES, 0)
+
+    def test_non_bytes_inputs_keep_their_uncached_decode_behavior(self):
+        class SourceBytes(bytes):
+            pass
+
+        for raw in (bytearray(b'{"value":[1]}'), SourceBytes(b'{"value":[1]}')):
+            with self.subTest(kind=type(raw)), patch.object(c.json, 'loads', wraps=c.json.loads) as parsed:
+                first = c.decode(raw, owned=True)
+                again = c.decode(raw, owned=True)
+                self.assertEqual(first, {'value': [1]})
+                self.assertIsNot(first, again)
+                self.assertEqual(parsed.call_count, 2)
+                self.assertEqual(self.cache, {})
+
+    def test_invalid_json_keeps_diagnostics_and_is_not_retained(self):
+        for raw, message in ((b'{"a":1,"a":2}', 'duplicate JSON key: a'),
+                             (b'[{"value":NaN}]', 'non-finite JSON number: NaN'),
+                             (b'[[Infinity]]', 'non-finite JSON number: Infinity'),
+                             (b'[-Infinity]', 'non-finite JSON number: -Infinity')):
+            for _ in range(2):
+                with self.subTest(raw=raw), self.assertRaises(ValueError) as caught:
+                    c.decode(raw, owned=True)
+                self.assertEqual(str(caught.exception), message)
+        with self.assertRaises(UnicodeDecodeError):
+            c.decode(b'{"value":"\xff"}', owned=True)
+        self.assertEqual(self.cache, {})
+        self.assertEqual(c._OWNED_JSON_CACHE_BYTES, 0)
+
+    def test_concurrent_misses_publish_one_bounded_tree_with_separate_roots(self):
+        raw = b'{"nested":[{"value":"concurrent"}]}'
+        parse = c.json.loads
+        barrier = threading.Barrier(4)
+
+        def overlapping_parse(*args, **kwargs):
+            barrier.wait(timeout=5)
+            return parse(*args, **kwargs)
+
+        with patch.object(c.json, 'loads', side_effect=overlapping_parse), \
+             ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(c.decode, raw, owned=True) for _ in range(4)]
+            values = [future.result(timeout=10) for future in futures]
+            warm = c.decode(raw, owned=True)
+        self.assertEqual(len({id(value) for value in values + [warm]}), 5)
+        self.assertTrue(all(value == {'nested': [{'value': 'concurrent'}]} for value in values))
+        self.assertTrue(all(value['nested'] is warm['nested'] for value in values))
+        self.assertEqual(list(self.cache), [raw])
+        self.assertEqual(c._OWNED_JSON_CACHE_BYTES, len(raw))
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'POSIX fork ownership')
+    def test_forked_decoder_starts_with_an_unlocked_empty_cache(self):
+        import multiprocessing
+        raw = b'{"nested":[{"value":"forked"}]}'
+        c.decode(raw, owned=True)
+        c.decode(b'{"value":"parent-only"}', owned=True)
+        context = multiprocessing.get_context('fork')
+        parent, child = context.Pipe(duplex=False)
+
+        def decode_in_child():
+            try:
+                value = c.decode(raw, owned=True)
+                child.send((value == {'nested': [{'value': 'forked'}]},
+                            len(c._OWNED_JSON_CACHE), c._OWNED_JSON_CACHE_BYTES))
+            finally:
+                child.close()
+
+        process = context.Process(target=decode_in_child)
+        try:
+            with c._OWNED_JSON_CACHE_LOCK:
+                process.start()
+            child.close()
+            self.assertTrue(parent.poll(5), 'forked decoder retained an unavailable parent lock')
+            self.assertEqual(parent.recv(), (True, 1, len(raw)))
+            process.join(5)
+            self.assertEqual(process.exitcode, 0)
+            self.assertEqual(len(self.cache), 2)
+        finally:
+            if process.is_alive():
+                process.terminate()
+                process.join(5)
+            parent.close()
+            child.close()
 
 
 class OwnedJsonTests(unittest.TestCase):

@@ -27,7 +27,7 @@ def _parts(relative: str) -> tuple[str, ...]:
     return path.parts
 
 
-def _plain(path: Path, *, directory: bool):
+def _plain(path: Path, *, directory: bool) -> os.stat_result | None:
     info=path.lstat()
     if stat.S_ISLNK(info.st_mode):
         raise ValueError('symbolic link in source path')
@@ -35,7 +35,11 @@ def _plain(path: Path, *, directory: bool):
         return None
     if not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)):
         raise ValueError('source entry is not an ordinary '+('directory' if directory else 'file'))
-    return info.st_dev,info.st_ino,stat.S_IFMT(info.st_mode)
+    return info
+
+
+def _directory_identity(info: os.stat_result | None):
+    return None if info is None else (info.st_dev,info.st_ino,stat.S_IFMT(info.st_mode))
 
 
 def _acquire_root(root: Path, paths: set[str]) -> dict[str, SourceBytes | Exception]:
@@ -53,7 +57,7 @@ def _acquire_root(root: Path, paths: set[str]) -> dict[str, SourceBytes | Except
         except (ValueError,OSError) as exc:acquired[relative]=exc
     try:
         base=c._root(root)
-        root_identity=_plain(base,directory=True)
+        root_identity=_directory_identity(_plain(base,directory=True))
     except (ValueError,OSError) as exc:
         return {relative:exc for relative in paths}
     prefixes={piece[:index] for piece in parts.values() for index in range(1,len(piece))}
@@ -65,14 +69,14 @@ def _acquire_root(root: Path, paths: set[str]) -> dict[str, SourceBytes | Except
             parent=directories[prefix[:-1]]
             if isinstance(parent,Exception):raise parent
             selected=parent/prefix[-1]
-            identity=_plain(selected,directory=True)
+            identity=_directory_identity(_plain(selected,directory=True))
             if identity is None or prefix[:-1] in redirected or (os.name=='nt' and prefix[-1][-1] in ' .'):
                 # Preserve c.local's full containment checks for junctions,
                 # trimmed Windows names and descendants of redirected paths.
                 selected=c.local(base,'/'.join(prefix))
                 info=selected.stat()
                 if not stat.S_ISDIR(info.st_mode):raise ValueError('source entry is not a directory')
-                identity=(info.st_dev,info.st_ino,stat.S_IFMT(info.st_mode))
+                identity=_directory_identity(info)
                 redirected.add(prefix)
             identities[prefix]=identity
             directories[prefix]=selected
@@ -82,10 +86,11 @@ def _acquire_root(root: Path, paths: set[str]) -> dict[str, SourceBytes | Except
             parent=directories[piece[:-1]]
             if isinstance(parent,Exception):raise parent
             selected=parent/piece[-1]
-            identity=_plain(selected,directory=False)
-            if identity is None or piece[:-1] in redirected or (os.name=='nt' and piece[-1][-1] in ' .'):
+            entry=_plain(selected,directory=False)
+            if entry is None or piece[:-1] in redirected or (os.name=='nt' and piece[-1][-1] in ' .'):
                 selected=c.local(base,relative)
-            raw=stable_read(selected,relative)
+                entry=None
+            raw=stable_read(selected,relative,entry=entry)
             acquired[relative]=SourceBytes(raw,c.digest(raw))
         except (ValueError,OSError) as exc:acquired[relative]=exc
     for prefix,identity in identities.items():
@@ -93,9 +98,9 @@ def _acquire_root(root: Path, paths: set[str]) -> dict[str, SourceBytes | Except
             if prefix in redirected:
                 selected=c.local(base,'/'.join(prefix))
                 info=selected.stat()
-                actual=(info.st_dev,info.st_ino,stat.S_IFMT(info.st_mode))
+                actual=_directory_identity(info)
             else:
-                actual=_plain(directories[prefix],directory=True)
+                actual=_directory_identity(_plain(directories[prefix],directory=True))
             if actual!=identity or (not prefix and Path(root).resolve()!=base):
                 raise ValueError('source directory changed during acquisition')
         except (ValueError,OSError) as exc:

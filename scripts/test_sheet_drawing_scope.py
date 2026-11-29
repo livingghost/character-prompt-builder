@@ -18,7 +18,7 @@ from unittest import mock
 import character_sheet_render.board as board
 from character_sheet_render.board import build_sheet_plan, publish_sheet
 import compose_sheet_panel_fills as compose
-from harvest_sheet_render import protected_region_mask
+from harvest_sheet_render import protected_difference_histogram, protected_region_mask
 from character_sheet_render.profiles import (
     BORDER, DEFAULT_FOOTER_HEIGHT, HEADER_HEIGHT, PROFILE_SCHEMA_PATH,
     SIDE_MARGIN, desired_panel_width, fill_rows_to_width, row_natural_width,
@@ -335,6 +335,103 @@ class SheetDrawingScopeTests(unittest.TestCase):
                 self.assertEqual(actual.size, (width, height))
                 self.assertEqual(actual.tobytes(), expected)
                 self.assertEqual(mask.tobytes(), pixels)
+
+    def test_protected_region_guard_preserves_rows_across_packed_byte_boundaries(self):
+        from PIL import Image
+        for width in (1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33):
+            height = 11
+            pixels = bytes(128 if (x * 19 + y * 31) % 37 == 0 else 127
+                           for y in range(height) for x in range(width))
+            with self.subTest(width=width):
+                mask = Image.frombytes("L", (width, height), pixels)
+                expected = bytes(
+                    0 if any(pixels[neighbor_y * width + neighbor_x] >= 128
+                             for neighbor_y in range(max(0, y - 2), min(height, y + 3))
+                             for neighbor_x in range(max(0, x - 2), min(width, x + 3))) else 255
+                    for y in range(height) for x in range(width)
+                )
+                self.assertEqual(protected_region_mask(mask).tobytes(), expected)
+                self.assertEqual(mask.tobytes(), pixels)
+
+    def test_protected_difference_histogram_matches_every_full_image_bin(self):
+        from PIL import Image, ImageChops
+        import random
+        generator = random.Random(8127)
+        for width, height in ((1, 1), (17, 9), (257, 259), (519, 269)):
+            source_bytes = generator.randbytes(width * height * 3)
+            image_bytes = generator.randbytes(width * height * 3)
+            scaffold = Image.frombytes("RGB", (width, height), source_bytes)
+            image = Image.frombytes("RGB", (width, height), image_bytes)
+            for kind in ("empty", "full", "sparse", "edges"):
+                values = bytes(
+                    (0 if kind == "empty" else 255 if kind == "full" else
+                     (1, 0, 127, 128, 255)[(x * 11 + y * 19) % 5] if kind == "sparse" else
+                     255 if x in (0, 255, 256, width - 1) or y in (0, 255, 256, height - 1) else 0)
+                    for y in range(height) for x in range(width)
+                )
+                mask = Image.frombytes("L", (width, height), values)
+                with self.subTest(size=(width, height), kind=kind):
+                    red, green, blue = ImageChops.difference(scaffold, image).split()
+                    expected = ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram(mask=mask)
+                    self.assertEqual(protected_difference_histogram(scaffold, image, mask), expected)
+                    self.assertEqual(protected_difference_histogram(scaffold, scaffold, mask),
+                                     [sum(value != 0 for value in values)] + [0] * 255)
+                    self.assertEqual(scaffold.tobytes(), source_bytes)
+                    self.assertEqual(image.tobytes(), image_bytes)
+                    self.assertEqual(mask.tobytes(), values)
+
+    def test_panel_composition_preserves_rgb_alpha_padding_and_current_files(self):
+        from PIL import Image, ImageOps
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            results = root / "results"
+            results.mkdir()
+            scaffold = Image.new("RGBA", (41, 37), (17, 43, 61, 111))
+            scaffold.save(root / "scaffold.png")
+            boxes = [{"slot_id": name, "harvest": True, "content_x": x, "content_y": y,
+                      "content_w": width, "content_h": height}
+                     for name, x, y, width, height in
+                     (("rgb", 2, 3, 11, 9), ("rgba", 20, 2, 10, 12), ("gray", 5, 22, 7, 7))]
+            (root / "layout.json").write_text(json.dumps({"canvas": {"w": 41, "h": 37}, "boxes": boxes}),
+                                             encoding="utf-8")
+            (root / "prompt.txt").write_text("Return artwork only; omit the profile block.", encoding="utf-8")
+            def committed(name):
+                return {"path": name, "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
+            requests = [{"request_id": box["slot_id"], "slot_id": box["slot_id"],
+                         "result_file": box["slot_id"] + ".png", "prompt": committed("prompt.txt"),
+                         "target": {key: box[key] for key in ("content_x", "content_y", "content_w", "content_h")}}
+                        for box in boxes]
+            manifest = {"producer": {"id": "render_character_sheet"},
+                        "transport": {"id": "panel-images", "full_sheet_model_input": False,
+                                      "pixel_edit_mask_required": False},
+                        "scaffold": committed("scaffold.png"), "layout": committed("layout.json"),
+                        "requests": requests}
+            request_path = root / "requests.json"
+            request_path.write_text(json.dumps(manifest), encoding="utf-8")
+            images = [Image.frombytes("RGB", (20, 12), bytes(index % 251 for index in range(20 * 12 * 3))),
+                      Image.frombytes("RGBA", (6, 15), bytes(index % 253 for index in range(6 * 15 * 4))),
+                      Image.frombytes("L", (7, 7), bytes(index * 5 for index in range(49)))]
+            for request, source in zip(requests, images, strict=True):
+                source.save(results / request["result_file"])
+            for attempt in range(2):
+                if attempt:
+                    images[0] = Image.new("RGB", (11, 9), (93, 47, 131))
+                    images[0].save(results / "rgb.png")
+                expected = scaffold.convert("RGB")
+                for box, source in zip(boxes, images, strict=True):
+                    size = (box["content_w"], box["content_h"])
+                    fitted = ImageOps.contain(source.convert("RGB"), size, method=Image.Resampling.LANCZOS)
+                    panel_image = Image.new("RGB", size, "white")
+                    panel_image.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
+                    expected.paste(panel_image, (box["content_x"], box["content_y"]))
+                result = compose.compose_panel_fills(request_path, results, out_path=root / "composed.png")
+                with Image.open(result["output"]) as actual:
+                    self.assertEqual(actual.mode, "RGB")
+                    self.assertEqual(actual.size, expected.size)
+                    self.assertEqual(actual.tobytes(), expected.tobytes())
+                self.assertEqual([record["sha256"] for record in result["results"]],
+                                 [hashlib.sha256((results / request["result_file"]).read_bytes()).hexdigest()
+                                  for request in requests])
 
 
 if __name__ == "__main__":

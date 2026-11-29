@@ -69,13 +69,13 @@ def fixture_external_delivery(folder: Path, prompt: str, features: list[str], *,
                          'translation_notes': 'Exact synthetic test input.'},
             'criteria': [{'id': 'output', 'strength': 'hard', 'text': 'Inspect actual fixture bytes.'}],
             'world_views': []}
-    production_fixtures.task(root, spec, artifact='text', execution='external', focus='supporting-setting')
-    if model is not None:
-        from reading_fixtures import fixture_reading
-        reading = fixture_reading(route=spec['route'], features=features, operation='prepare',
-                                  model=model, studio=root, execution=spec['execution'])
-        (root / 'reading.json').write_bytes(c.encoded(reading))
-        spec['route_reading'] = 'reading.json'
+    production_fixtures.task_definition(root, spec, artifact='text', execution='external')
+    from reading_fixtures import fixture_reading
+    reading = fixture_reading(route=spec['route'], features=features, operation='prepare',
+                              model=model, studio=root, execution=spec['execution'])
+    (root / 'reading.json').write_bytes(c.encoded(reading))
+    spec['route_reading'] = 'reading.json'
+    production_fixtures.bind_work_basis(root, spec, focus='supporting-setting')
     (root / 'fixture-task.json').write_bytes(c.encoded(spec))
     return root, production_workflow.prepare(root, 'fixture-task.json')['run']
 

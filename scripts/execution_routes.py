@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 from knowledge_documents import DocumentReader
 from execution_contract import load, local, read, digest, content_id, decode
+from owned_json import mutable
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'config/execution-routes.json'
 OPERATIONS = ('author', 'save', 'prepare', 'execute', 'review', 'adopt', 'withdraw')
@@ -80,7 +81,7 @@ def _require_name(manifest: dict[str, Any], kind: str, name: str) -> None:
 
 def require_selection_names(route: str | None = None, features: list[str] | None = None) -> None:
     """Check explicit names before a work owner is created, without reading its bodies."""
-    manifest = decode(read(local(ROOT, MANIFEST)))
+    manifest = decode(read(local(ROOT, MANIFEST)), owned=True)
     if route is not None:
         _require_name(manifest, 'route', route)
     for feature in features or []:
@@ -97,7 +98,7 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
     read_source=read_source or (lambda path:read(local(root,path)))
     document_reader = document_reader or DocumentReader(read_source)
     manifest_raw=read_source(MANIFEST)
-    manifest=decode(manifest_raw)
+    manifest=decode(manifest_raw, owned=True)
     _require_name(manifest, 'route', route)
     entry = manifest['routes'][route]
     if authoring_scope is not None:
@@ -204,7 +205,7 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
             **({'authoring_scope': authoring_scope} if authoring_scope is not None else {}),
             'features':selected,'source_roles':sorted(roles), 'reads':documents,
             'document_records': document_records, 'read_owners': owners, 'section_owners': section_owners,
-            'stages':entry['stages'],'manifest_sha256':digest(manifest_raw)}
+            'stages':mutable(entry['stages']),'manifest_sha256':digest(manifest_raw)}
 
 
 def _matches_authoring(rule: dict, selection: dict) -> bool:

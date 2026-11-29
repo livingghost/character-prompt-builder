@@ -1,6 +1,7 @@
 """Whole installed implementation acquisition without retained analysis state."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,19 +47,26 @@ class BuilderInputTests(unittest.TestCase):
             "scripts/entry.py", "scripts/__init__.py", "scripts/plugins/__init__.py",
             "scripts/plugins/extension.py", "scripts/unimported.py"}))
 
-    def test_absolute_path_is_resolved_before_root_membership(self):
+    def test_absolute_path_selects_the_acquired_root_without_resolving_a_later_alias(self):
         entry = self.write("scripts/entry.py", "VALUE = 1\n")
         source = self.capture()
         alias = self.root.parent / 'alias-root'
-        original = Path.resolve
+        with mock.patch.object(Path, 'resolve', side_effect=AssertionError('acquired input must not resolve live paths')):
+            self.assertEqual(source.read_bytes(entry), b"VALUE = 1\n")
+            for path in (alias / 'scripts/entry.py', self.root / 'scripts/../scripts/entry.py'):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'outside its root'):
+                    source.read_bytes(path)
 
-        def resolve(path, *, strict=False):
-            if path == alias / 'scripts/entry.py':
-                return entry
-            return original(path, strict=strict)
-
-        with mock.patch.object(Path, 'resolve', new=resolve):
-            self.assertEqual(source.read_bytes(alias / 'scripts/entry.py'), b"VALUE = 1\n")
+    def test_a_link_created_after_capture_cannot_redirect_the_owned_bytes(self):
+        entry = self.write('scripts/entry.py', 'VALUE = 1\n')
+        source = self.capture()
+        target = self.write('not-owned/replacement.py', 'VALUE = 2\n')
+        entry.unlink()
+        self.link('scripts/entry.py', target)
+        self.assertEqual(source.read_bytes(entry), b'VALUE = 1\n')
+        self.assertEqual(source.read_bytes('scripts/entry.py'), b'VALUE = 1\n')
+        with self.assertRaisesRegex(ValueError, 'link or reparse point'):
+            self.capture()
 
     def test_same_size_and_mtime_module_edit_changes_identity_at_next_capture(self):
         self.write("scripts/entry.py", "VALUE = 1\n")
@@ -107,24 +115,45 @@ class BuilderInputTests(unittest.TestCase):
                 self.assertEqual(self.capture().fingerprint, before.fingerprint)
 
     def test_capture_reads_each_input_once_and_excludes_unowned_files(self):
-        included = {"scripts/entry.py", "scripts/shared.json", "schemas/value.json"}
+        included = {"scripts/entry.py", "scripts/shared.json", "scripts/.pyc", "schemas/value.json"}
         excluded = {"scripts/test_entry.py", "scripts/entry_test.py", "scripts/stale.pyc",
+                    "scripts/..pyc", "scripts/.hidden.pyc",
                     "scripts/__pycache__/entry.pyc", "config/implementation-files.json",
                     "packs/user-library/private.py", "package-manifest.toml",
                     "pyproject.toml", "MANIFEST.json", "README.md"}
         for relative in included | excluded:
             self.write(relative, "Synthetic bytes for " + relative)
-        read = Path.read_bytes
+        read = open
         visited = []
 
-        def observe(path):
-            visited.append(path.relative_to(self.root).as_posix())
-            return read(path)
+        def observe(path, mode):
+            self.assertEqual(mode, "rb")
+            visited.append(Path(path).relative_to(self.root).as_posix())
+            return read(path, mode)
 
-        with mock.patch.object(Path, "read_bytes", observe):
+        with mock.patch.object(inputs, "open", observe, create=True):
             source = self.capture()
         self.assertEqual(source.paths, frozenset(included))
         self.assertCountEqual(visited, included)
+
+    def test_inventory_order_does_not_depend_on_directory_enumeration(self):
+        for relative in ("scripts/z.py", "scripts/a.py", "scripts/nested/item.json",
+                         "references/é.md", "schemas/nested/value.json"):
+            self.write(relative, "Synthetic bytes for " + relative)
+        expected = self.capture()
+        scandir = os.scandir
+
+        @contextmanager
+        def reverse_entries(path):
+            with scandir(path) as entries:
+                yield iter(sorted(entries, key=lambda entry: entry.name, reverse=True))
+
+        with mock.patch.object(inputs.os, "scandir", reverse_entries):
+            actual = self.capture()
+        self.assertEqual(actual.files, expected.files)
+        self.assertEqual(actual.rows, expected.rows)
+        self.assertEqual(actual.fingerprint, expected.fingerprint)
+        self.assertEqual([item.path for item in actual.files], sorted(actual.paths))
 
     def test_captured_bytes_and_inventory_survive_live_edits_and_mutable_exports(self):
         entry = self.write("scripts/entry.py", "VALUE = 1\n")
@@ -143,6 +172,28 @@ class BuilderInputTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             source.read_bytes("scripts/never-acquired.py")
 
+    def test_links_replacing_enumerated_files_are_rejected(self):
+        entry = self.write("scripts/entry.py", "VALUE = 1\n")
+        replacement = self.write("not-owned/replacement.py", "VALUE = 2\n")
+        scandir = os.scandir
+
+        @contextmanager
+        def replaced_after_enumeration(path):
+            with scandir(path) as entries:
+                retained = list(entries)
+            if Path(path) == entry.parent:
+                # Cache the original type, as Windows enumeration does, then
+                # replace that file before acquisition reaches the entry.
+                for item in retained:
+                    item.stat(follow_symlinks=False)
+                entry.unlink()
+                self.link("scripts/entry.py", replacement)
+            yield iter(retained)
+
+        with mock.patch.object(inputs.os, "scandir", replaced_after_enumeration):
+            with self.assertRaisesRegex(ValueError, "link or reparse point"):
+                self.capture()
+
     def test_release_only_metadata_does_not_change_builder_identity(self):
         self.write("scripts/entry.py", "VALUE = 1\n")
         manifest = self.write("package-manifest.toml", '[package]\nversion="2026.11.07.4"\n')
@@ -155,7 +206,8 @@ class BuilderInputTests(unittest.TestCase):
     def test_directory_links_are_rejected_for_source_packages_and_data_families(self):
         self.write("scripts/entry.py", "VALUE = 1\n")
         target = self.write("not-owned/plugin.py", "VALUE = 2\n").parent
-        for relative in ("scripts/linked_package", "schemas/linked", "protocols", "templates/linked"):
+        for relative in ("scripts/linked_package", "scripts/__pycache__", "schemas/linked",
+                         "protocols", "templates/linked"):
             with self.subTest(relative=relative):
                 link = self.link(relative, target, directory=True)
                 try:
@@ -168,6 +220,7 @@ class BuilderInputTests(unittest.TestCase):
         self.write("scripts/entry.py", "VALUE = 1\n")
         target = self.write("not-owned/schema.json", "{}")
         for relative, destination in (("schemas/alias.json", target),
+                                      ("scripts/test_alias.py", target),
                                       ("scripts/missing.py", target.parent / "missing.py")):
             with self.subTest(relative=relative):
                 link = self.link(relative, destination)
@@ -180,16 +233,24 @@ class BuilderInputTests(unittest.TestCase):
     def test_windows_directory_reparse_point_is_rejected_before_descent(self):
         self.write("scripts/entry.py", "VALUE = 1\n")
         directory = self.write("schemas/junction/value.json", "{}").parent
-        lstat = Path.lstat
+        scandir = os.scandir
+        lstat = os.lstat
 
+        def observe_metadata(path, *args, **kwargs):
+            metadata = lstat(path, *args, **kwargs)
+            if Path(path) == directory:
+                return SimpleNamespace(st_mode=metadata.st_mode, st_file_attributes=1024)
+            return metadata
+
+        @contextmanager
         def observe(path):
-            value = lstat(path)
-            if path == directory:
-                return SimpleNamespace(st_mode=value.st_mode, st_file_attributes=1024)
-            return value
+            self.assertNotEqual(Path(path), directory, "reparse points must be rejected before descent")
+            with scandir(path) as entries:
+                yield entries
 
         with mock.patch.object(inputs.stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024, create=True), \
-                mock.patch.object(Path, "lstat", observe):
+                mock.patch.object(inputs.os, "lstat", observe_metadata), \
+                mock.patch.object(inputs.os, "scandir", observe):
             with self.assertRaisesRegex(ValueError, "link or reparse point"):
                 self.capture()
 

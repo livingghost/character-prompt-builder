@@ -13,6 +13,138 @@ from model_prompt_input_fixtures import prompt_input
 ACTOR = 'SYNTHETIC FIXTURE OPERATOR - NOT USER CONSENT'
 
 
+def prepare_fixture_bytecode(source: Path, copied: Path) -> dict[str, int]:
+    """Carry prepared import caches into an independent synthetic installation.
+
+    Reuse only this interpreter's checked-hash bytecode matching the receiving
+    source bytes. The receiver owns separate files; later source edits still
+    trigger Python's hash check even when size and timestamps do not change.
+    Missing, malformed or stale caches are compiled from the receiving source,
+    so focused tests can also start without prepared bytecode.
+    """
+    import importlib.util
+    import marshal
+    import py_compile
+    from types import CodeType
+
+    counts = {'reused': 0, 'compiled': 0}
+    for module in sorted(copied.rglob('*.py')):
+        name = Path(importlib.util.cache_from_source(str(module))).name
+        cache = module.parent / '__pycache__' / name
+        origin = source / module.relative_to(copied)
+        inherited = origin.parent / '__pycache__' / name
+        try:
+            raw = inherited.read_bytes() if not inherited.is_symlink() else b''
+        except OSError:
+            raw = b''
+        matches = (len(raw) > 16 and raw[:4] == importlib.util.MAGIC_NUMBER
+                   and raw[4:8] == b'\x03\x00\x00\x00'
+                   and raw[8:16] == importlib.util.source_hash(module.read_bytes()))
+        if matches:
+            try:
+                matches = isinstance(marshal.loads(raw[16:]), CodeType)
+            except (EOFError, TypeError, ValueError):
+                matches = False
+        if matches:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(raw)
+            counts['reused'] += 1
+        else:
+            py_compile.compile(str(module), cfile=str(cache), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+            counts['compiled'] += 1
+    return counts
+
+
+def run_entrypoint(argv, *, cwd: Path, env=None, encoding='utf-8', errors='strict'):
+    """Exercise a real script entrypoint for argument, output and domain checks.
+
+    This is deliberately not an OS-process emulator. Tests of process startup,
+    executable selection, native stdio, environment inheritance, interruption or
+    recovery keep subprocess.run. Imported modules are reused; each invocation
+    gets an empty execution context and independent catalog state. Calls must
+    run on the process's main thread (parallel callers use separate workers).
+    Input is an independent empty stream; stdin contracts use a subprocess.
+
+    Only SystemExit becomes a CompletedProcess result, as at the Python command
+    boundary. An exception the script itself did not handle remains an exception
+    in the test, including KeyboardInterrupt. No operation or validator is mocked.
+    """
+    from collections import OrderedDict
+    from contextlib import ExitStack, chdir
+    import contextvars
+    import io
+    import os
+    import runpy
+    import subprocess
+    import sys
+    import tempfile
+    import threading
+    from unittest.mock import patch
+    from catalog_retrieval import runtime
+
+    arguments = list(map(os.fspath, argv))
+    if len(arguments) < 2 or arguments[1].startswith('-'):
+        raise ValueError('entrypoint tests require Python followed by a script path')
+    if Path(arguments[0]).resolve() != Path(sys.executable).resolve():
+        raise ValueError('executable selection requires a subprocess test')
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError('entrypoint tests require the process main thread')
+    directory = Path(cwd).resolve()
+    script = Path(arguments[1])
+    script = script if script.is_absolute() else directory / script
+    environment = dict(os.environ if env is None else env)
+    stdin = io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors=errors)
+    output, diagnostic = io.BytesIO(), io.BytesIO()
+    stdout = io.TextIOWrapper(output, encoding=encoding, errors=errors, write_through=True)
+    stderr = io.TextIOWrapper(diagnostic, encoding=encoding, errors=errors, write_through=True)
+
+    def invoke():
+        try:
+            runpy.run_path(arguments[1], run_name='__main__')
+        except SystemExit as exc:
+            if exc.code is None:
+                return 0
+            if isinstance(exc.code, int):
+                return exc.code
+            print(exc.code, file=sys.stderr)
+            return 1
+        return 0
+
+    # Keep the caller's actual objects, not just their settings. Runtime setup
+    # clears its selected catalog and indexes; it must clear these private call
+    # values rather than the test fixture's existing catalog or read context.
+    isolated_runtime = {
+        '_PACK_SETTINGS': None, '_PACK_CATALOG_CACHE': None, '_SEARCH_INDEX_CACHE': None,
+        '_CORPUS_CACHE': OrderedDict(), '_RUNTIME_PROFILE_CACHE': OrderedDict(),
+        '_INDEXED_ENTRY_CACHE': OrderedDict(), '_ASSET_DETAIL_CACHE': OrderedDict(),
+    }
+    try:
+        with ExitStack() as scope:
+            scope.enter_context(chdir(directory))
+            scope.enter_context(patch.dict(os.environ, environment, clear=True))
+            scope.enter_context(patch.object(sys, 'argv', arguments[1:]))
+            scope.enter_context(patch.object(sys, 'path', [str(script.parent), *sys.path]))
+            for name, value in (('stdin', stdin), ('stdout', stdout), ('stderr', stderr),
+                                ('__stdin__', stdin), ('__stdout__', stdout), ('__stderr__', stderr)):
+                scope.enter_context(patch.object(sys, name, value))
+            scope.enter_context(patch.object(tempfile, 'tempdir', None))
+            scope.enter_context(patch.object(c, '_ROOTS', {}))
+            for name, value in isolated_runtime.items():
+                scope.enter_context(patch.object(runtime, name, value))
+            code = contextvars.Context().run(invoke)
+            stdout.flush()
+            stderr.flush()
+        # subprocess text mode normalizes physical CR/CRLF line endings too.
+        def text(raw):
+            return raw.decode(encoding, errors).replace('\r\n', '\n').replace('\r', '\n')
+        return subprocess.CompletedProcess(arguments, code, text(output.getvalue()), text(diagnostic.getvalue()))
+    finally:
+        stdin.close()
+        stdout.close()
+        stderr.close()
+
+
 def current_request(root: Path, text: str | None = None) -> str:
     """Write an explicit synthetic instruction for input-boundary tests."""
     path = root / 'fixture-current-request.txt'

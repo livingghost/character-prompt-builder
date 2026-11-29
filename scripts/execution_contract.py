@@ -13,8 +13,10 @@ import stat
 import time
 import threading
 import weakref
+from collections import OrderedDict
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from functools import lru_cache
+from pathlib import Path, PosixPath, PurePosixPath, PureWindowsPath, WindowsPath
 from typing import Any, Callable, Iterator
 
 from io_budget import read_stream
@@ -59,12 +61,73 @@ def content_id(value: Any) -> str:
 
 
 def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError(f"duplicate JSON key: {key}")
-        result[key] = value
+    result = dict(items)
+    if len(result) != len(items):
+        seen = set()
+        for key, _ in items:
+            if key in seen:
+                raise ValueError(f"duplicate JSON key: {key}")
+            seen.add(key)
     return result
+
+
+_OWNED_JSON_CACHE: OrderedDict[bytes, Any] = OrderedDict()
+_OWNED_JSON_CACHE_BYTES = 0
+_OWNED_JSON_CACHE_LIMIT = 8 * 1024 * 1024
+_OWNED_JSON_CACHE_ENTRIES = 128
+_OWNED_JSON_CACHE_LOCK = threading.Lock()
+_OWNED_JSON_MISSING = object()
+
+
+def _reset_owned_json_cache_after_fork() -> None:
+    global _OWNED_JSON_CACHE, _OWNED_JSON_CACHE_BYTES, _OWNED_JSON_CACHE_LOCK
+    # A vanished parent thread may have held the lock between cache updates.
+    _OWNED_JSON_CACHE = OrderedDict()
+    _OWNED_JSON_CACHE_BYTES = 0
+    _OWNED_JSON_CACHE_LOCK = threading.Lock()
+
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_reset_owned_json_cache_after_fork)
+
+
+def _owned_decode(raw: bytes, bad: Callable[[str], None]) -> Any:
+    """Share pure JSON children, giving each acquisition its own root.
+
+    The cache retains exact input bytes and immutable parsed values only. Its
+    byte budget counts serialized inputs; file acquisition, content checks and
+    domain validation remain with each caller's read owner.
+    """
+    from owned_json import FrozenDict, FrozenList, decoded_array, decoded_object
+    global _OWNED_JSON_CACHE_BYTES
+    if (type(raw) is not bytes or len(raw) > _OWNED_JSON_CACHE_LIMIT
+            or _OWNED_JSON_CACHE_LIMIT <= 0 or _OWNED_JSON_CACHE_ENTRIES <= 0):
+        return decoded_array(json.loads(raw.decode("utf-8"), object_pairs_hook=decoded_object,
+                                        parse_constant=bad))
+    with _OWNED_JSON_CACHE_LOCK:
+        value = _OWNED_JSON_CACHE.get(raw, _OWNED_JSON_MISSING)
+        if value is not _OWNED_JSON_MISSING:
+            _OWNED_JSON_CACHE.move_to_end(raw)
+    if value is _OWNED_JSON_MISSING:
+        value = decoded_array(json.loads(raw.decode("utf-8"), object_pairs_hook=decoded_object,
+                                         parse_constant=bad))
+        with _OWNED_JSON_CACHE_LOCK:
+            existing = _OWNED_JSON_CACHE.get(raw, _OWNED_JSON_MISSING)
+            if existing is _OWNED_JSON_MISSING:
+                _OWNED_JSON_CACHE[raw] = value
+                _OWNED_JSON_CACHE_BYTES += len(raw)
+            else:
+                value = existing
+                _OWNED_JSON_CACHE.move_to_end(raw)
+            while (_OWNED_JSON_CACHE_BYTES > _OWNED_JSON_CACHE_LIMIT
+                   or len(_OWNED_JSON_CACHE) > _OWNED_JSON_CACHE_ENTRIES):
+                expired, _ = _OWNED_JSON_CACHE.popitem(last=False)
+                _OWNED_JSON_CACHE_BYTES -= len(expired)
+    if isinstance(value, FrozenDict):
+        return FrozenDict(value)
+    if isinstance(value, FrozenList):
+        return FrozenList(value)
+    return value
 
 
 def decode(raw: bytes, *, owned: bool = False) -> Any:
@@ -72,8 +135,7 @@ def decode(raw: bytes, *, owned: bool = False) -> Any:
     def bad(value: str) -> None:
         raise ValueError(f"non-finite JSON number: {value}")
     if owned:
-        from owned_json import decoded_array, decoded_object
-        return decoded_array(json.loads(raw.decode("utf-8"), object_pairs_hook=decoded_object, parse_constant=bad))
+        return _owned_decode(raw, bad)
     return json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=bad)
 
 
@@ -177,8 +239,35 @@ _ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOO
 _ABSENT_WINERRORS = frozenset({21, 123, 1921})
 
 
-def _plain_entries(root: Path, target: Path, rel: PurePosixPath) -> tuple[bool, os.stat_result | None]:
-    """Read each entry of `rel` below `root` with one lstat, from the top down.
+# Only path spelling is retained here. Root identity, each directory entry,
+# redirected paths and staged ownership are checked by every acquisition.
+# Very long inputs remain supported without occupying these bounded caches.
+_PATH_TEXT_LIMIT = 4096
+
+
+def _parse_relative(relative: str, windows: bool) -> tuple[PurePosixPath, tuple[str, ...], str, bool]:
+    rel = PurePosixPath(relative)
+    parts = rel.parts
+    anchor = PureWindowsPath(relative).anchor if windows else rel.anchor
+    canonical = rel.as_posix() == relative and not any(part in {".", ".."} for part in parts)
+    return rel, parts, anchor, canonical
+
+
+_parsed_relative = lru_cache(maxsize=2048)(_parse_relative)
+
+
+def _join_relative(root: Path, parts: tuple[str, ...]) -> tuple[Path, bool]:
+    target = root.joinpath(*parts)
+    return target, target.parts == root.parts + parts
+
+
+@lru_cache(maxsize=2048)
+def _joined_relative(path_type: type[Path], root_text: str, parts: tuple[str, ...]) -> tuple[Path, bool]:
+    return _join_relative(path_type(root_text), parts)
+
+
+def _plain_entries(root: Path, parts: tuple[str, ...], joined_below: bool) -> tuple[bool, os.stat_result | None]:
+    """Read each relative entry below `root` with one lstat, from the top down.
 
     A symbolic link raises at once. The result is (True, lstat of the target)
     when every present entry is an ordinary directory or file, with None for
@@ -190,11 +279,11 @@ def _plain_entries(root: Path, target: Path, rel: PurePosixPath) -> tuple[bool, 
     - it is another file type;
     - reading it failed for a reason other than absence.
     """
-    if target.parts != root.parts + rel.parts:
+    if not joined_below:
         return False, None
     step = os.path.join(str(root), "")
     info = None
-    for index, name in enumerate(rel.parts):
+    for index, name in enumerate(parts):
         if os.name == "nt" and name[-1] in " .":
             return False, None
         step = step + name if index == 0 else step + os.sep + name
@@ -211,14 +300,13 @@ def _plain_entries(root: Path, target: Path, rel: PurePosixPath) -> tuple[bool, 
     return True, info
 
 
-def _not_relative(root: Path, relative: str, parsed: PurePosixPath) -> str | None:
+def _not_relative(root: Path, relative: str, anchor: str) -> str | None:
     """Why `relative` names no place below a root, or None when it starts at no drive or root.
 
     The operating system's own path rules decide: on Windows a drive such as
     C: or a leading separator starts the path, elsewhere a leading /. When the
     path lies below `root`, the reason also gives its root-relative form.
     """
-    anchor = (PureWindowsPath(relative) if os.name == "nt" else parsed).anchor
     if not anchor:
         return None
     start = anchor.replace("\\", "/")
@@ -242,15 +330,15 @@ def _located(root: Path, relative: str, exists: bool) -> tuple[Path, os.stat_res
     """Return the checked path and, when the entry check read it, the target's lstat."""
     if not isinstance(relative, str) or not relative:
         raise ValueError("canonical studio-relative POSIX path required")
-    rel = PurePosixPath(relative)
-    reason = _not_relative(root, relative, rel)
-    if reason is not None:
-        raise ValueError(reason)
+    parse = _parsed_relative if type(relative) is str and len(relative) <= _PATH_TEXT_LIMIT else _parse_relative
+    rel, parts, anchor, canonical = parse(relative, os.name == "nt")
+    if anchor:
+        raise ValueError(_not_relative(root, relative, anchor))
     if "\\" in relative:
         raise ValueError("canonical studio-relative POSIX path required")
-    if rel.as_posix() != relative or any(x in {".", ".."} for x in rel.parts):
+    if not canonical:
         raise ValueError("path must remain within the studio")
-    assert_public_path(rel)
+    assert_public_path(relative)
     root = root.absolute()
     resolved = _root(root)
     staged = _staged(resolved, rel) if _STAGED.get() else None
@@ -259,8 +347,12 @@ def _located(root: Path, relative: str, exists: bool) -> tuple[Path, os.stat_res
         if exists and not staged.exists():
             raise ValueError(f"missing file: {relative}")
         return staged, None
-    target = root.joinpath(*rel.parts)
-    plain, info = _plain_entries(root, target, rel)
+    root_text = str(root)
+    if type(root) in (PosixPath, WindowsPath) and len(root_text) + len(relative) <= _PATH_TEXT_LIMIT:
+        target, joined_below = _joined_relative(type(root), root_text, parts)
+    else:
+        target, joined_below = _join_relative(root, parts)
+    plain, info = _plain_entries(root, parts, joined_below)
     if plain:
         if exists and info is None:
             raise ValueError(f"missing file: {relative}")
@@ -299,10 +391,9 @@ def load(path: Path) -> Any:
     return decode(read(path))
 
 
-# Earlier readings by (root, relative path): the file, its identity, SHA-256 and size.
+# Earlier read-only readings by (root, relative path): path, identity and digest.
 _file_digests: dict[tuple[str, str], tuple[Path, tuple[int, ...], str, int]] = {}
-# A reading is reused only for a file modified this long before it was read,
-# longer than the coarsest common timestamp resolution (two seconds on FAT).
+# Do not cache files written within the coarsest common timestamp resolution.
 _SETTLED_NS = 3_000_000_000
 
 
@@ -320,22 +411,22 @@ def _identity(path: Path) -> tuple[int, ...] | None:
     return _identity_of(info)
 
 
-def file_digest(root: Path, relative: str) -> tuple[str, int]:
-    """Return the SHA-256 and size of one regular file below `root`.
+def file_digest(root: Path, relative: str, *, fresh: bool = False) -> tuple[str, int]:
+    """Hash a regular file, with mandatory current bytes at a fresh boundary.
 
-    A repeated call reuses the earlier reading while the file keeps its identity,
-    size and timestamps, and was already settled when it was read. A rewrite
-    within one timestamp tick is therefore read again, like every other change.
-    Every call checks the path as `local` does; the target's lstat from that
-    check confirms the identity, so a reused reading costs no further lookup.
+    Read-only calls may reuse a settled file's earlier digest while its path
+    identity, size and timestamps remain unchanged. Those values are not proof
+    of current content: `fresh=True` bypasses and replaces that reading.
     """
     path, info = _located(root, relative, True)
     key = (str(root.absolute()), relative)
-    known = _file_digests.get(key)
+    known = None if fresh else _file_digests.get(key)
     if known is not None:
         current = _identity_of(info) if info is not None and path == known[0] else _identity(known[0])
         if current == known[1]:
             return known[2], known[3]
+    if fresh:
+        _file_digests.pop(key, None)
     started = time.time_ns()
     before = _identity(path)
     raw = read(path)

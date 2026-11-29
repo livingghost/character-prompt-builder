@@ -16,21 +16,21 @@ import unittest
 from unittest.mock import patch
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 from input_evidence import InputEvidence
 import production_inputs as tool
 import production_input_adapters as adapters
 import route_reading as reading
 from private_state import PrivateStateError
+from production_case_fixtures import cold_case
 
 
-class EditableChoiceAcquisitionTests(unittest.TestCase):
+class EditableChoiceAcquisitionTests(input_cases.RegisteredInputFixture, unittest.TestCase):
     """Decoded choices and their evidence belong to the same authored revision."""
 
-    def save_choices(self):
-        InputToolsTests.save_choices(self)
 
     def setUp(self):
-        InputToolsTests.setUp(self)
+        input_cases.RegisteredInputFixture.setUp(self)
         self.path = self.root / self.choices_path
         self.choices['authoring']['task']['direction']['purpose'] = 'First revision.'
         self.save_choices()
@@ -233,60 +233,9 @@ class PrivateAuthenticationInputTests(unittest.TestCase):
             finally:
                 operation.finish(0)
 
-class InputToolsTests(unittest.TestCase):
-    def setUp(self, *, draft=True):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.task = {'task_id': 'synthetic-task', 'route': 'development', 'features': [],
-                     'sources': [], 'delivery': {'path': 'delivery.txt',
-                     'translation_notes': 'Retain the synthetic authored delivery.'},
-                     'criteria': [{'id': 'output', 'text': 'Inspect the actual local text.', 'strength': 'hard', 'evidence': 'text',
-                                      'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}}],
-                     'route_reading': 'reading.json'}
-        self.task.update(artifact='text', execution='authored', production_id='01900000-0000-7000-8000-000000000010')
-        self.task.update(authority='authority.json', world_views=[], direction={'purpose': 'Synthetic local task.',
-            'intended_effect': 'Synthetic output, not an audience claim.', 'basis': [], 'decisions': [], 'source_allowances': [],
-            'action_slice': None, 'limitations': ['Synthetic input fixture.']})
-        if draft:
-            import work_ledger
-            self.work = work_ledger.begin(self.root, 'Inspect the synthetic authored inputs.', ['Inspect inputs'])
-            self.task['task_id'] = self.work['task_id']
-        (self.root / 'task.json').write_bytes(c.encoded(self.task))
-        (self.root / 'delivery.txt').write_text('Synthetic authored delivery.\n', encoding='utf-8')
-        self.ledger = self.root / 'work/reads.jsonl'
-        self.env = patch.dict(os.environ, {'CPB_READS_LEDGER': str(self.ledger)})
-        self.env.start()
-        self.addCleanup(self.env.stop)
-        self.issued = reading.issue('development', studio=self.root, ledger=self.ledger,
-                                    stream=io.StringIO(), key='1' * 32, at='2000-01-01T00:00:00Z', execution=self.task['execution'])
-        self.choices_path = 'inputs/choices.json'
-        if draft:
-            result = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'inputs')
-            self.choices_path = result['choices_file']
-            self.choices = c.load(self.root / self.choices_path)
-        else:
-            self.choices = tool.draft_choices(self.task)
-        self.choices['reading']['reading_key'] = self.issued['reading_key']
-        if draft:
-            self.save_choices()
+class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
 
-    def save_choices(self):
-        (self.root / self.choices_path).write_bytes(c.encoded(self.choices))
 
-    def files(self):
-        # WAL/checkpoint coordination can change physical SQLite pages during a
-        # read. Compare every committed table/row, plus every other file byte,
-        # instead of treating that coordination as a new Production event.
-        import production_store
-        database = production_store.database(self.root)
-        physical = {database, Path(str(database) + '-wal'), Path(str(database) + '-shm')}
-        result = {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob('*')
-                  if p.is_file() and p not in physical}
-        with production_store.reader(self.root) as connection:
-            if connection is not None:
-                result['production/records.sqlite3:committed-content'] = '\n'.join(connection.iterdump()).encode('utf-8')
-        return result
 
     def build(self, output='built'):
         return tool.build_inputs(self.root, 'task.json', self.choices_path, output)
@@ -335,6 +284,7 @@ class InputToolsTests(unittest.TestCase):
         self.assertFalse((self.root / 'built').exists())
         self.assertEqual({path: (self.root / path).read_bytes() for path in before}, before)
 
+    @cold_case
     def test_build_derives_document_hashes(self):
         before_task = (self.root / 'task.json').read_bytes()
         result = self.build()
@@ -706,13 +656,13 @@ class InputToolsTests(unittest.TestCase):
         self.assertEqual(actual['documents'], self.issued['row']['documents'])
 
 
-class AuthoringRecoveryTests(unittest.TestCase):
+class AuthoringRecoveryTests(input_cases.SourceInputFixture, unittest.TestCase):
     """A new session discovers committed local work for the current ledger task."""
 
     save_choices = InputToolsTests.save_choices
 
     def setUp(self):
-        InputToolsTests.setUp(self, draft=False)
+        input_cases.SourceInputFixture.setUp(self)
         import work_ledger
         self.work = work_ledger.begin(self.root, 'Continue the synthetic authored inputs.', ['Inspect inputs'])
         self.task['task_id'] = self.work['task_id']

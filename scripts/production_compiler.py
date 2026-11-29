@@ -1741,7 +1741,7 @@ def publish_compilation(root: Path, compiled: Compilation, *, parent: dict | Non
                     if c.digest(retained) != dependency['sha256']:
                         raise ValueError('retained compilation input differs from its dependency: ' + dependency['path'])
                     continue
-                try:actual=workflow.current_sha256(root,dependency)
+                try:actual=workflow.current_sha256(root,dependency,fresh=True)
                 except (ValueError,OSError):actual=None
                 if actual!=dependency.get('selection_sha256', dependency['sha256']):
                     raise workflow.freshness_error(dependency,actual,run=None,phase='publication')

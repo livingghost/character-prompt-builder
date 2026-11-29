@@ -16,6 +16,8 @@ from test_production_review import ReviewCase
 
 
 class OwnerAcceptanceTests(ReviewCase):
+    share_prepared_case = True
+
     def allowance(self, *, criteria=None, unresolved_indices=None):
         authority = store.authority(self.root, self.case['task']['task_id'])
         path = 'synthetic-owner-decision.txt'
@@ -36,6 +38,7 @@ class OwnerAcceptanceTests(ReviewCase):
         selection['authorization'] = fixture.grant(self.root, self.run, workflow.selection_intent(selection))
         return selection
 
+    @fixtures.cold_case
     def test_owner_selection_and_completion_preserve_the_failed_review_and_pixels(self):
         reviewed = self.record_review([('output', 'pass'), ('palette', 'fail')])
         task_bytes = (self.root / 'task.json').read_bytes()

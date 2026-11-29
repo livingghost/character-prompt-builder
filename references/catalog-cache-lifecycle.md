@@ -35,7 +35,10 @@ Every catalog request boundary selects one content fingerprint before using the 
 
 Additions, changes and deletions therefore affect freshness through actual bytes. File timestamps and sizes do not substitute for content. A release label is already covered by its manifest bytes; a product version alone does not invalidate the cache.
 
-`refresh_runtime_catalog` selects and hydrates the same immutable cache once. A caller publishing a derived view receives that exact resolved catalog instead of rediscovering packs or constructing an inspection cache.
+`refresh_runtime_catalog` acquires the current sources once and selects their
+immutable derived catalog. A caller publishing a derived view receives that
+exact resolved catalog instead of rediscovering packs or constructing an
+inspection cache.
 
 `RuntimeInputs` owns the selected state, discovered manifests and each selected
 pack's `PackInput`. Acquisition hashes a file and retains its decoded text from
@@ -46,6 +49,12 @@ the resulting records, profiles, resources and diagnostics before persistence
 opens SQLite. A source edit during construction therefore cannot put the new
 source's records under the old source's fingerprint. The next request acquires
 the changed source and selects its corresponding cache.
+
+Canonical key ordering shares repeated JSON children within one construction,
+including the authored profile nested in a record and its derived profile.
+That construction's identity memo ends before publication; it is not a source
+or cross-request cache. The resulting immutable containers retain the same
+recursive key order as reopening the persisted catalog.
 
 Builder identity includes every installed product Python module and the
 complete owned schema and data families. Acquisition hashes their current
@@ -63,6 +72,34 @@ the packs again.
 Capture writes retained text and checks a binary file against its acquired
 digest when copying it. Large binary payloads do not have to remain in memory
 merely to construct a searchable catalog.
+
+Within one process, an unchanged source fingerprint can reuse the immutable
+records, phrases, profiles and resource indexes already materialized by the
+catalog owner. Each request still acquires current pack and builder bytes and
+owns new input and schema objects. Retained models exclude those input objects,
+validation reports and runtime-specific warning text. Warnings are rendered for
+the receiving runtime and honor its quiet setting. Different builder roots do
+not share retained models, even when their files have identical contents.
+
+Retention is limited to eight models and 32 MiB of accounted Python objects,
+including their containers, record attributes and path components. The owner
+counts shared objects once within each entry and counts them again across
+entries, evicting older entries before admitting a new one. These limits cover
+retained models, not total process memory. Oversized models remain usable
+through ordinary database loading. Registration and private-file publication
+share one short process-local lock. Acquisitions retain their publication
+generation, so a later publication rejects delayed registration of an older
+model. Source acquisition, validation and database construction remain outside
+that lock. A forked worker starts with an empty registry and a new lock, even
+when another parent thread held the previous lock at the fork.
+
+The source fingerprint, not the SQLite file's timestamps or contents, selects
+an already retained model. The database is a disposable representation of that
+model. Damaging that representation cannot replace current source-derived
+values with authored data. A new process loads the database normally, and
+`cache-refresh --force` always validates current sources and publishes a new
+database before replacing any retained model. Removing the selected database
+before a request admits the model still causes a retry from fresh inputs.
 
 ## Rebuild triggers
 
@@ -111,8 +148,10 @@ closes the file and publishes it whole under the content fingerprint.
 Concurrent writers may derive the same input independently; readers see a
 complete file. A different input uses a different filename, so an open reader
 does not block that publication. A failed forced replacement retains the
-previous complete file. A cache removed between selection and opening is
-selected again from current inputs; readers close their handles explicitly.
+previous complete file. A cache removed between selection and admission is
+selected again from current inputs; database readers close their handles
+explicitly. A successful new publication invalidates an earlier retained model
+for the same fingerprint, including publication through `cache-refresh`.
 
 ## Browser projection
 

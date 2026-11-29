@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -35,12 +36,19 @@ sys.exit(0 if len(list(folder.iterdir())) >= 3 else 1)
 
 # Prints what the runner gave the command: its configuration directory, the pack state there and its folder.
 ENVIRONMENT = """
-import json, os, pathlib, tempfile
+import json, os, pathlib, subprocess, sys, tempfile
 home = pathlib.Path(os.environ["CPB_HOME"])
+child = 'import json, os, tempfile; temporary = tempfile.TemporaryDirectory(); print(json.dumps({"path": temporary.name, "home": os.environ["CPB_HOME"], "environment": {name: os.environ.get(name) for name in ("TMPDIR", "TMP", "TEMP")}})); temporary.cleanup()'
+grandchild = json.loads(subprocess.check_output([sys.executable, '-c', child], text=True))
 print(json.dumps({"home": str(home), "cwd": os.getcwd(),
                   "bytecode": os.environ.get("PYTHONDONTWRITEBYTECODE"),
                   "child_workers": os.environ.get("CPB_CHECK_CHILD_WORKERS"),
+                  "native_workers": {name: os.environ.get(name) for name in
+                      ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENCV_FOR_THREADS_NUM")},
                   "temporary_directory": tempfile.gettempdir(),
+                  "temporary_environment": {name: os.environ.get(name) for name in ("TMPDIR", "TMP", "TEMP")},
+                  "inherited_context": {name: os.environ.get(name) for name in ("CPB_READS_LEDGER", "CPB_PARENT_OPERATION")},
+                  "grandchild": grandchild,
                   "state": json.loads((home / "pack-state.json").read_text(encoding="utf-8"))}))
 """
 
@@ -59,6 +67,45 @@ catalog = load_runtime_catalog(quiet=True)
 print(json.dumps({"packs": sorted(path.name for path in (root / "packs").iterdir()),
                   "source_packs": sorted(catalog.pack_roots), "diagnostics": catalog.diagnostics}))
 raise SystemExit(1 if catalog.diagnostics else 0)
+"""
+
+PRIVATE_CATALOG = """
+import json, os, pathlib, sqlite3, sys, time
+from unittest import mock
+home = pathlib.Path(os.environ["CPB_HOME"])
+runtime = pathlib.Path(sys.argv[1]) if sys.argv[1] else home
+barrier, name = pathlib.Path(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, str(pathlib.Path.cwd() / "scripts"))
+import pack_cache
+from pack_manager import default_settings
+settings = default_settings()
+assert settings == default_settings(state_file=runtime / "pack-state.json",
+    cache_dir=runtime / "cache", managed_root=runtime / "packs")
+with mock.patch.object(pack_cache, "_derive_catalog", side_effect=AssertionError("seed was rebuilt")):
+    catalog = pack_cache.load_runtime_catalog(settings, quiet=True)
+assert not catalog.diagnostics
+database = pack_cache.cache_path(settings, catalog.fingerprint)
+assert not (home / "cache/browser-catalog").exists()
+assert not (home / "logs").exists()
+state_path = home / "pack-state.json"
+state = json.loads(state_path.read_text(encoding="utf-8"))
+state["synthetic_owner"] = name
+state_path.write_text(json.dumps(state), encoding="utf-8")
+with sqlite3.connect(database) as connection:
+    connection.execute("UPDATE meta SET value=? WHERE key='builder_fingerprint'", (name,))
+connection.close()
+(barrier / name).write_text(name, encoding="utf-8")
+deadline = time.monotonic() + 30
+while len(list(barrier.iterdir())) < 2 and time.monotonic() < deadline:
+    time.sleep(0.05)
+assert len(list(barrier.iterdir())) == 2
+assert json.loads(state_path.read_text(encoding="utf-8"))["synthetic_owner"] == name
+with sqlite3.connect(database) as connection:
+    owner = connection.execute("SELECT value FROM meta WHERE key='builder_fingerprint'").fetchone()[0]
+connection.close()
+assert owner == name
+print(json.dumps({"home": str(home), "database": str(database), "owner": owner,
+                  "active_packs": catalog.active_pack_count}))
 """
 
 
@@ -120,26 +167,56 @@ class Runner(unittest.TestCase):
         self.assertEqual(0, code, printed)
         self.assertEqual(["a", "b", "c"], sorted(path.name for path in folder.iterdir()))
 
-    def test_every_command_reads_one_scratch_home_holding_the_default_pack_state(self):
+    def test_commands_and_their_children_use_private_runtimes_with_default_pack_state(self):
         program = self.program("environment", ENVIRONMENT)
         selected = [("first", [sys.executable, program]), ("second", [sys.executable, program])]
-        with mock.patch.dict(os.environ, {"CPB_CHECK_CHILD_WORKERS": "99"}), \
+        previous_temporary = tempfile.tempdir
+        previous_environment = {name: os.environ.get(name) for name in ("TMPDIR", "TMP", "TEMP")}
+        parent_temporaries = []
+        original_runtime = run_checks.command_runtime
+        def observe_parent(out, index, *, seed=None):
+            with tempfile.TemporaryDirectory() as temporary:
+                parent_temporaries.append(Path(temporary))
+            return original_runtime(out, index, seed=seed)
+        with mock.patch.dict(os.environ, {"CPB_CHECK_CHILD_WORKERS": "99", "OMP_NUM_THREADS": "99",
+                "OPENBLAS_NUM_THREADS": "99", "OPENCV_FOR_THREADS_NUM": "99",
+                "CPB_READS_LEDGER": str(self.work / "owner-reads.jsonl"),
+                "CPB_PARENT_OPERATION": "synthetic-parent-context"}), \
+                mock.patch.object(run_checks, "command_runtime", side_effect=observe_parent), \
                 mock.patch.object(run_checks, "cpu_context", return_value={
                     "available_cpus": 4, "logical_cpus": 64, "cpu_source": "synthetic process allowance"}):
             code, printed = self.run_quietly(selected, jobs=2)
         self.assertEqual(0, code, printed)
+        self.assertEqual(tempfile.tempdir, previous_temporary)
+        self.assertEqual({name: os.environ.get(name) for name in previous_environment}, previous_environment)
+        temporary_root = (self.out / "temporary").resolve()
+        self.assertEqual(len(parent_temporaries), 2)
+        self.assertTrue(all(path.is_relative_to(temporary_root) for path in parent_temporaries))
         default = json.loads((ROOT / "config/default-pack-state.json").read_text(encoding="utf-8"))
         roots = set()
+        homes = set()
         temporary_directories = set()
         for index in (1, 2):
             observed = json.loads((self.out / f"{index:03d}.log").read_text(encoding="utf-8"))
-            self.assertEqual(self.out / "home", Path(observed["home"]))
+            home = Path(observed["home"])
+            self.assertEqual(home.parent, (self.out / "runtimes").resolve())
+            self.assertTrue(home.name.startswith(f"{index:03d}-"))
+            homes.add(home)
             self.assertEqual(default, observed["state"])
             self.assertEqual("1", observed["bytecode"])
             self.assertEqual("2", observed["child_workers"])
+            self.assertEqual(observed["native_workers"], {
+                name: "2" for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENCV_FOR_THREADS_NUM")})
             temporary_directories.add(observed["temporary_directory"])
+            expected_environment = {name: str(temporary_root) for name in ("TMPDIR", "TMP", "TEMP")}
+            self.assertEqual(observed["temporary_environment"], expected_environment)
+            self.assertEqual(observed["grandchild"]["environment"], expected_environment)
+            self.assertEqual(observed["grandchild"]["home"], observed["home"])
+            self.assertEqual(observed["inherited_context"], {"CPB_READS_LEDGER": None, "CPB_PARENT_OPERATION": None})
+            self.assertTrue(Path(observed["grandchild"]["path"]).is_relative_to(temporary_root))
             roots.add(Path(observed["cwd"]).resolve())
         self.assertEqual(len(roots), 1)
+        self.assertEqual(len(homes), 2)
         copied_root = roots.pop()
         self.assertNotEqual(ROOT, copied_root)
         self.assertTrue(copied_root.is_relative_to(self.out.resolve()))
@@ -148,6 +225,9 @@ class Runner(unittest.TestCase):
         context = summary["context"]
         self.assertEqual((summary["jobs"], context["jobs"], context["jobs_source"]), (2, 2, "explicit"))
         self.assertEqual(context["child_command_workers"], 2)
+        self.assertEqual(context["runtime_scope"], "command")
+        self.assertEqual({Path(command["runtime_home"]) for command in summary["commands"]}, homes)
+        self.assertTrue(all(command["runtime_seed"] is None for command in summary["commands"]))
         self.assertEqual(temporary_directories, {context["temporary_directory"]})
         self.assertIn("CLI-help workers per suite: 2", printed)
         self.assertIn(f"temporary files: {context['temporary_directory']}", printed)
@@ -161,14 +241,14 @@ class Runner(unittest.TestCase):
         selected = [("environment", [sys.executable, program])]
         clock = [0.0]
         context = run_checks.execution_context(1)
-        original_home, original_copy = run_checks.scratch_home, run_checks.copy_check_tree
+        original_runtime, original_copy = run_checks.command_runtime, run_checks.copy_check_tree
         original_bytecode = run_checks.prepare_bytecode
         original_run = run_checks.subprocess.run
         original_directory = tempfile.TemporaryDirectory
         summary_seen_during_cleanup = []
 
-        def home(out):
-            result = original_home(out)
+        def runtime(out, index, *, seed=None):
+            result = original_runtime(out, index, seed=seed)
             clock[0] += 1
             return result
 
@@ -197,7 +277,7 @@ class Runner(unittest.TestCase):
 
         with mock.patch.object(run_checks, "time", SimpleNamespace(monotonic=lambda: clock[0])), \
                 mock.patch.object(run_checks, "execution_context", return_value=context), \
-                mock.patch.object(run_checks, "scratch_home", side_effect=home), \
+                mock.patch.object(run_checks, "command_runtime", side_effect=runtime), \
                 mock.patch.object(run_checks, "copy_check_tree", side_effect=copy), \
                 mock.patch.object(run_checks, "prepare_bytecode", side_effect=bytecode), \
                 mock.patch.object(run_checks.subprocess, "run", side_effect=execute), \
@@ -206,14 +286,44 @@ class Runner(unittest.TestCase):
         self.assertEqual(code, 0, printed)
         summary = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["seconds"], 15)
-        self.assertEqual(summary["timings_seconds"], {"setup": 1, "copy": 2, "bytecode": 5, "commands": 3, "cleanup": 4})
+        self.assertEqual(summary["timings_seconds"], {"setup": 0, "copy": 2, "bytecode": 5, "commands": 4, "cleanup": 4})
         self.assertGreater(summary["bytecode_files"], 0)
         self.assertEqual(summary["commands"][0]["seconds"], 3)
         self.assertEqual(summary_seen_during_cleanup, [False])
         observed = json.loads((self.out / "001.log").read_text(encoding="utf-8"))
         self.assertFalse(Path(observed["cwd"]).exists())
         self.assertIn("in 15.0s with 1 workers", printed)
-        self.assertIn("elapsed phases: setup 1.000s; copy 2.000s; bytecode 5.000s; commands 3.000s; cleanup 4.000s", printed)
+        self.assertIn("elapsed phases: setup 0.000s; copy 2.000s; bytecode 5.000s; commands 4.000s; cleanup 4.000s", printed)
+
+    def test_commands_copy_a_prepared_catalog_and_cannot_change_each_others_state(self):
+        barrier = self.work / "private-catalog-barrier"
+        barrier.mkdir()
+        probe = self.program("private-catalog", PRIVATE_CATALOG)
+        preparation = run_checks.commands()[0]
+        selected = [preparation,
+                    ("explicit reader", [sys.executable, probe, run_checks.PACK_RUNTIME, str(barrier), "first"]),
+                    ("default reader", [sys.executable, probe, "", str(barrier), "second"])]
+        code, printed = self.run_quietly(selected, jobs=2, source=ROOT)
+        self.assertEqual(code, 0, printed)
+        summary = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        seed = Path(summary["commands"][0]["runtime_home"])
+        self.assertIsNone(summary["commands"][0]["runtime_seed"])
+        self.assertEqual(json.loads((seed / "pack-state.json").read_text(encoding="utf-8")),
+                         json.loads((ROOT / "config/default-pack-state.json").read_text(encoding="utf-8")))
+        for index, owner in ((2, "first"), (3, "second")):
+            command = summary["commands"][index - 1]
+            self.assertEqual(command["runtime_seed"], str(seed))
+            observed = json.loads((self.out / f"{index:03d}.log").read_text(encoding="utf-8"))
+            self.assertEqual(observed["home"], command["runtime_home"])
+            self.assertEqual(observed["owner"], owner)
+            self.assertGreater(observed["active_packs"], 0)
+            database = Path(observed["database"])
+            seed_database = seed / "cache" / database.name
+            self.assertFalse(database.samefile(seed_database))
+            with sqlite3.connect(seed_database.as_uri() + "?mode=ro", uri=True) as connection:
+                retained = connection.execute("SELECT value FROM meta WHERE key='builder_fingerprint'").fetchone()[0]
+            connection.close()
+            self.assertNotIn(retained, {"first", "second"})
 
     def test_nonrelease_pack_inputs_and_owner_home_do_not_reach_commands(self):
         source, pack = self.source_with_nonrelease_pack()
@@ -318,6 +428,25 @@ class Runner(unittest.TestCase):
                          {item["label"]: item["exit"] for item in summary["commands"]})
         self.assertIn("not run", printed)
         self.assertEqual((summary["passed"], summary["failed"]), (1, 2))
+
+    def test_a_private_runtime_copy_failure_keeps_every_command_result(self):
+        original = run_checks.command_runtime
+        def prepare(out, index, *, seed=None):
+            if index == 2:
+                raise OSError("synthetic private runtime copy failure")
+            return original(out, index, seed=seed)
+        selected = [(name, [sys.executable, "-c", "print('started')"])
+                    for name in ("first", "unavailable", "last")]
+        with mock.patch.object(run_checks, "command_runtime", side_effect=prepare):
+            code, printed = self.run_quietly(selected, jobs=2)
+        self.assertEqual(code, 1)
+        summary = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual([item["index"] for item in summary["commands"]], [1, 2, 3])
+        self.assertEqual([item["exit"] for item in summary["commands"]], [0, 127, 0])
+        self.assertIsNone(summary["commands"][1]["runtime_home"])
+        self.assertEqual(summary["commands"][1]["seconds"], 0)
+        self.assertIn("the command runtime could not be prepared: synthetic private runtime copy failure", printed)
+        self.assertNotIn("started", (self.out / "002.log").read_text(encoding="utf-8"))
 
 
 class BytecodePreparation(unittest.TestCase):
@@ -469,6 +598,18 @@ class Inventory(unittest.TestCase):
         self.assertTrue(lines[1].startswith("python scripts/default_release_smoke_test.py ."))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             run_checks.main(["--list", "--only", "no command has this text"])
+
+    def test_default_output_is_created_inside_the_repository(self):
+        with tempfile.TemporaryDirectory(prefix="runner-default-output-") as temporary:
+            root = Path(temporary).resolve()
+            with mock.patch.object(run_checks, "ROOT", root), \
+                    mock.patch.object(run_checks, "commands", return_value=self.commands), \
+                    mock.patch.object(run_checks, "run", return_value=0) as execute:
+                self.assertEqual(run_checks.main(["--only", "pack_selector"]), 0)
+            out = execute.call_args.kwargs["out"]
+            self.assertEqual(out.parent, root)
+            self.assertTrue(out.name.startswith(".validation-checks-"))
+            self.assertTrue(out.is_dir())
 
     def test_jobs_option_preserves_explicit_values_and_automatic_selection(self):
         for options, expected in (([], None), (["--jobs", "12"], 12)):

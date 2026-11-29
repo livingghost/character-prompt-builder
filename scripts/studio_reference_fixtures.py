@@ -6,6 +6,9 @@ synthetic decision, and the synthetic transport performs no network request.
 from __future__ import annotations
 import copy
 import base64
+from dataclasses import dataclass
+import os
+import tempfile
 from unittest.mock import patch
 from pathlib import Path
 
@@ -19,41 +22,112 @@ import studio_reference
 from test_production_execution import decisions
 
 
-class AdoptionTemplate:
-    """A class-owned reviewed fixture; each use copies its Studio before adoption."""
-
-    def __init__(self, owner, *, class_scope: bool = False):
-        import test_production_adoption as tests
-        self.case_type = type('ReferenceAdoptionFixture', (tests.AdoptionTests,), {})
-        cleanup = owner.addClassCleanup if class_scope else owner.addCleanup
-        cleanup(self.case_type.doClassCleanups)
-        self.case_type.setUpClass()
+@dataclass
+class AdoptionCase:
+    """Synthetic data and operations, with no TestCase or test-method lifetime."""
+    root: Path
+    settings: object
+    task: dict
+    prepared_run: str
+    candidate: str
+    row: dict
+    approval: dict
 
     @classmethod
-    def for_class(cls, owner):
-        return cls(owner, class_scope=True)
+    def from_case(cls, case):
+        return cls(case['root'], case['settings'], case['task'], case['run'],
+                   case['candidate'], case['row'], case['approval'])
+
+    @property
+    def run(self):
+        return self.prepared_run
+
+    def select(self, **changes):
+        value = workflow.draft_selection(self.root, self.run, self.candidate)
+        value.update({'reason': 'Synthetic delivery-only selection.', **changes})
+        production_fixtures.selection(self.root, self.run, value)
+        fixture.write(self.root / 'selection.json', value)
+        return workflow.select(self.root, self.run, 'selection.json')
+
+    def authorize_adoption(self):
+        intent = workflow.adoption_intent(self.root, self.run, self.candidate,
+            'robot', self.row['iteration_id'], self.approval)
+        return production_fixtures.grant(self.root, self.run, intent)
+
+    def adopt(self, token):
+        return workflow.adopt(self.root, self.run, self.candidate, 'robot',
+                              self.row['iteration_id'], 'approval.json', token)
+
+
+class AdoptionTemplate:
+    """Own reviewed candidates; each private Studio performs its own adoptions."""
+
+    def __init__(self, owner, *, class_scope=False, companions=()):
+        self.companions = tuple(companions)
+
+        def build(base):
+            reviewed = fixture.reviewed_adoption_case(base / 'studio', base / 'runtime')
+            self.case = AdoptionCase.from_case(reviewed)
+            companions = [{**reviewed_second(self.case, character), 'work_id': identity}
+                          for character, identity in self.companions]
+            return reviewed, {'companions': companions}
+
+        if class_scope:
+            self.template = fixture.CaseTemplate.for_class(owner, build)
+        else:
+            temporary = tempfile.TemporaryDirectory()
+            owner.addCleanup(temporary.cleanup)
+            base = Path(temporary.name)
+            fixture._case_scope(owner, base)
+            case, metadata = build(base)
+            self.template = fixture.CaseTemplate(base, case, metadata)
+
+    @classmethod
+    def for_class(cls, owner, *, companions=()):
+        return cls(owner, class_scope=True, companions=companions)
 
     def copy(self, owner):
-        case = self.case_type('test_separate_authorized_adoption_and_completion')
-        owner.addCleanup(case.doCleanups)
-        case.setUp()
-        return case
+        from catalog_retrieval import runtime
+        temporary = tempfile.TemporaryDirectory()
+        owner.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        fixture._case_scope(owner, base)
+        case = copy.deepcopy(self.template.case)
+        runtime.configure_pack_runtime(case['settings'])
+        case['root'] = fixture.copy_studio(self.template.case['root'], base / 'studio')
+        os.environ['CPB_READS_LEDGER'] = str(case['root'] / 'work/reads.jsonl')
+        return AdoptionCase.from_case(case), copy.deepcopy(self.template.metadata['companions'])
 
 
 def adopted_case(test, *, work_id: str = 'C01', template: AdoptionTemplate | None = None):
-    """Select and adopt on private files; independent callers build their own base."""
-    method = getattr(test, test._testMethodName)
+    """Adopt the reviewed candidate at its actual private Studio and sheet paths.
+
+    A recorded adoption pins the sheet's absolute path. Copy only the reviewed
+    precondition; selection, authorization and adoption run after the copy.
+    Companion adoptions also belong to this private Studio.
+    """
+    method = getattr(type(test), getattr(test, '_testMethodName', ''), None)
     if template is None or getattr(method, 'cold_case', False):
-        template = AdoptionTemplate(test)
-    case = template.copy(test)
+        from reading_fixtures import cold_reading_content
+        test.enterContext(cold_reading_content())
+        companions = template.companions if template is not None else ()
+        template = AdoptionTemplate(test, companions=companions)
+    case, companions = template.copy(test)
     case.approval['continuity_decision']['character_id'] = work_id
     fixture.write(case.root / 'approval.json', case.approval)
     case.select(); case.adopt(case.authorize_adoption())
+    for reviewed in companions:
+        adopt_reviewed_second(case, reviewed, work_id=reviewed['work_id'])
     return case
 
 
-def adopt_second(case, character: str, *, work_id: str, pixels: bytes | None = None) -> dict:
-    """Adopt a second synthetic PNG, using the first image's bytes by default."""
+def reviewed_second(case, character: str, *, pixels: bytes | None = None) -> dict:
+    """Capture and review an independent synthetic image before selecting a sheet.
+
+    This task has no reference-media bindings. Its original files, captured PNG
+    and unselected review move together with the Studio; the sealed model pack
+    retains its original runtime location.
+    """
     root = case.root
     studio.add_character(root, character, 'general')
     task = copy.deepcopy(case.task)
@@ -79,6 +153,14 @@ def adopt_second(case, character: str, *, work_id: str, pixels: bytes | None = N
         check.update(verdict='pass', observation_indices=[0], reason='Synthetic authored assessment.')
     fixture.write(root / (character + '-review.json'), review)
     workflow.review(root, run, character + '-review.json')
+    return {'character': character, 'run': run, 'candidate': candidate, 'row': row}
+
+
+def adopt_reviewed_second(case, reviewed: dict, *, work_id: str) -> dict:
+    """Select and adopt the copied review against the actual private sheet path."""
+    root = case.root
+    character, run = reviewed['character'], reviewed['run']
+    candidate, row = reviewed['candidate'], reviewed['row']
     selection = workflow.draft_selection(root, run, candidate)
     selection['reason'] = 'Explicit synthetic selection.'
     production_fixtures.selection(root, run, selection)
@@ -92,6 +174,12 @@ def adopt_second(case, character: str, *, work_id: str, pixels: bytes | None = N
     token = production_fixtures.grant(root, run, intent)
     workflow.adopt(root, run, candidate, character, row['iteration_id'], filename, token)
     return studio_reference.current_source(root, character, row['slot'])
+
+
+def adopt_second(case, character: str, *, work_id: str, pixels: bytes | None = None) -> dict:
+    """Generate, review and adopt another synthetic image in the current Studio."""
+    reviewed = reviewed_second(case, character, pixels=pixels)
+    return adopt_reviewed_second(case, reviewed, work_id=work_id)
 
 
 def scope(binding_id: str = 'BIND-STUDIO') -> dict:

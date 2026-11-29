@@ -15,10 +15,10 @@ import sheet_batch_smoke_test as fixture
 import sheet_inventory
 import studio_workspace as studio
 import transport_synthetic
+from sheet_batch_fixtures import SinglePanelFixture
 
 
-class AttemptTests(unittest.TestCase):
-    setUp = fixture.BatchTests.setUp
+class AttemptTests(SinglePanelFixture, unittest.TestCase):
     prepare = fixture.BatchTests.prepare
     execute = fixture.BatchTests.execute
 

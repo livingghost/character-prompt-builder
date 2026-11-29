@@ -398,7 +398,8 @@ class RunJournal:
                 return target
             raise ValueError('saved journal evidence already exists with different contents: ' + name)
         execution_contract.atomic(target, raw, replace=name == 'run.json')
-        execution_contract.fsync_dir(self.path)
+        # atomic owns both the file flush and its directory publication.
+        # Retain the successful value only after that durable write returns.
         self._bytes[name] = raw
         self._documents[name] = document
         return target

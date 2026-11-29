@@ -20,11 +20,14 @@ import production_work_execution as work_execution
 import production_work_plan as plans
 import production_direction_smoke_test as external
 import production_fixtures as fixtures
+import test_authored_continuation as authored_cases
 import test_production_report_view as report_cases
 import sheet_batch_smoke_test as batch_cases
 import test_production_adoption as adoption_cases
-import test_authored_continuation as authored_cases
 import test_production_identity as identity_cases
+from authored_case_fixtures import AuthoredContinuationFixture
+from sheet_batch_fixtures import SinglePanelFixture
+from direction_case_fixtures import ExternalLifecycleFixture
 
 
 def assert_same_action(test, actual, expected):
@@ -277,9 +280,7 @@ class PlanProjectionCases(unittest.TestCase):
         self.assertEqual(work_ledger.read_current(self.root)['production_plan'], second['plan'])
 
 
-class ExternalPlanRecoveryCases(unittest.TestCase):
-    setUp = external.LifecycleTests.setUp
-    write = external.LifecycleTests.write
+class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
     prepare = external.LifecycleTests.prepare
     external_case = external.LifecycleTests.external_case
     external_response = external.LifecycleTests.external_response
@@ -458,7 +459,28 @@ class ExternalPlanRecoveryCases(unittest.TestCase):
         self.assertEqual(report_cases.resolved_action(shown, shown['current_task']['next_actions'][0])['command'],
                          'advance')
 
+    def test_plan_progress_uses_saved_events_and_displayed_status_reads_current_sources(self):
+        import production_execution
+        run = self.prepared_external_case()
+        self.write('work-request.json', {'source': {'run': run}, 'result': {'scope': 'delivery-only'}})
+        plan = plans.create(self.root, 'work-request.json')['plan']
+        source = next(item['path'] for item in self.task['sources'] if item['id'] == 'brief')
+        declared = operations.read_run(self.root, run).prepared['dependencies']
+        self.assertTrue(any(item['path'] == source and item['space'] not in {'skill', 'evidence'}
+                            for item in declared))
+        self.write(source, (self.root / source).read_bytes() + b'Changed current authoring source.\n')
+        with patch.object(production_execution, 'status',
+                          side_effect=AssertionError('A plan progress query acquired a navigation report.')):
+            pending = plans.advance(self.root, plan)
+        self.assertEqual(pending['items'][0]['phase'], 'execution', pending)
+        self.assertFalse(any(row['event'] in {'dispatch-claim', 'external-claim', 'candidate'}
+                             for row in store.event_rows(self.root, run)))
+        current = production_execution.status(self.root, run)['runs'][0]
+        self.assertTrue(any(notice['code'] == 'SOURCE_CHANGED' and notice.get('file') == source
+                            for notice in current['freshness_notices']), current)
+
     def test_partial_result_keeps_its_receipt_file_and_never_enters_review_before_settlement(self):
+        import production_execution
         run, _, _ = self.external_case(count=2)
         self.external_response(amount=None)
         self.write('first.png', external.png())
@@ -471,8 +493,11 @@ class ExternalPlanRecoveryCases(unittest.TestCase):
         answer.update(response='host-response.json', artifacts=['first.png'], final=False,
                       reason='Actual partial synthetic response; the second result is still pending.')
         self.write(answer_file, answer)
-        report = plans.advance(self.root, plan)
+        with patch.object(production_execution, 'status', wraps=production_execution.status) as shown:
+            report = plans.advance(self.root, plan)
+        self.assertEqual(shown.call_count, 1)
         self.assertEqual(report['items'][0]['phase'], 'recovery', report)
+        self.assertTrue(report['items'][0]['current']['status']['runs'][0]['settlement_open'])
         self.assertEqual(report['items'][0]['current']['answer_file'], answer_file)
         resumed = plans.inspect(self.root, plan)
         self.assertEqual(resumed['items'][0]['current']['answer_file'], answer_file)
@@ -480,18 +505,23 @@ class ExternalPlanRecoveryCases(unittest.TestCase):
         self.assertEqual(sum(row['event'] == 'external-claim' for row in rows), 1)
         self.assertEqual(sum(row['event'] == 'candidate' for row in rows), 1)
         self.assertFalse(any(row['event'] in {'review', 'selection', 'completion'} for row in rows))
+        partial = operations.read_run(self.root, run)
+        self.assertTrue(production_execution.external_settlement_open(partial))
 
         self.write('second.png', external.png(128))
         answer.update(artifacts=['first.png', 'second.png'], final=True,
                       reason='Both actual synthetic results have now returned.')
         self.write(answer_file, answer)
-        received = plans.advance(self.root, plan)
+        with patch.object(production_execution, 'status', wraps=production_execution.status) as shown:
+            received = plans.advance(self.root, plan)
+        self.assertEqual(shown.call_count, 0)
         self.assertEqual(received['items'][0]['phase'], 'observe', received)
         rows = store.event_rows(self.root, run)
         self.assertEqual(sum(row['event'] == 'external-claim' for row in rows), 1)
         self.assertEqual(sum(row['event'] == 'candidate' for row in rows), 2)
         self.assertEqual(sum(row['event'] == 'execution-result' and row['data']['final'] for row in rows), 1)
-        import production_execution
+        self.assertTrue(production_execution.external_settlement_open(partial))
+        self.assertFalse(production_execution.external_settlement_open(operations.read_run(self.root, run)))
         status = production_execution.status(self.root, run)['runs'][0]
         self.assertFalse(status['settlement_open'])
         again = plans.advance(self.root, plan)
@@ -635,14 +665,11 @@ class RetainedSourcePlanCases(unittest.TestCase):
         self.assertIsNone(continued['items'][0]['run'])
 
 
-class PlanComposeIdentityCases(unittest.TestCase):
+class PlanComposeIdentityCases(identity_cases.IdentityAuthoringFixture, unittest.TestCase):
     def test_reference_identity_repair_binds_its_proposed_candidate_to_the_same_plan(self):
-        from test_production_identity import IdentityAuthoringTests
         from production_diagnostics import ProductionError
         from production_source_acquisition import acquire_source
-        helper = IdentityAuthoringTests()
-        helper.setUp()
-        self.addCleanup(helper.doCleanups)
+        helper = self
         draft, choices = helper.draft_identity(graph=True)
         f.write(helper.root / draft['choices_file'], choices)
         plan = plans.create(helper.root, request={'source': {'choices': draft['choices_file']},
@@ -679,8 +706,7 @@ class PlanComposeIdentityCases(unittest.TestCase):
         self.assertEqual(report['items'][0]['current']['choices'], composed['choices_file'])
 
 
-class BatchPlanConditionCases(unittest.TestCase):
-    setUp = batch_cases.BatchTests.setUp
+class BatchPlanConditionCases(SinglePanelFixture, unittest.TestCase):
     side_reference_prompt = batch_cases.BatchTests.side_reference_prompt
 
     def test_independent_panels_reach_their_own_answer_without_waiting_for_the_first(self):
@@ -840,10 +866,7 @@ class BatchPlanConditionCases(unittest.TestCase):
         self.assertEqual(c.load(self.sheet), sheet)
 
 
-class PublicationFailurePlanCases(unittest.TestCase):
-    setUp = identity_cases.IdentityAuthoringTests.setUp
-    save_choices = identity_cases.IdentityAuthoringTests.save_choices
-    draft_identity = identity_cases.IdentityAuthoringTests.draft_identity
+class PublicationFailurePlanCases(identity_cases.IdentityAuthoringFixture, unittest.TestCase):
 
     def test_current_status_exposes_publication_failure_and_rechecks_an_actual_edit(self):
         import production_status_view
@@ -910,10 +933,7 @@ class PublicationFailurePlanCases(unittest.TestCase):
         self.assertEqual([row['run_id'] for row in store.runs(self.root)], [reserved])
 
 
-class AuthoredPlanConditionCases(unittest.TestCase):
-    setUp = authored_cases.AuthoredContinuationTests.setUp
-    write = authored_cases.AuthoredContinuationTests.write
-
+class AuthoredPlanConditionCases(AuthoredContinuationFixture, unittest.TestCase):
     def author_review_requirement(self):
         self.choices['authoring']['task']['authored']['requirements'] = ['save', 'delivery', 'review']
         self.write(self.choices_path, self.choices)
@@ -931,6 +951,112 @@ class AuthoredPlanConditionCases(unittest.TestCase):
                            'production_work_review.apply', 'production_curation.apply'):
                 guards.enter_context(patch(target, side_effect=AssertionError('Refresh called ' + target)))
             return plans.create(self.root, plan)
+
+    def input_owner(self):
+        plan = self.make_plan({'choices': self.choices_path})
+        file, state, definition = plans._load(self.root, plan)
+        spec = definition['items'][0]
+        entry = state['items'][spec['name']]
+        entry['phase'] = 'authoring'
+
+        def step(*, advance=False):
+            return plans._input(self.root, file.parent / spec['name'], entry, spec,
+                                advance=advance, task_id=state['task_id'])
+
+        return entry, step
+
+    def test_waiting_input_step_acquires_one_editor_and_next_step_reads_the_edit(self):
+        self.choices['authoring_stage'] = 'rendition'
+        self.write(self.choices_path, self.choices)
+        entry, step = self.input_owner()
+        with patch.object(production_inputs, '_load_editable',
+                          wraps=production_inputs._load_editable) as acquired:
+            self.assertFalse(step())
+            self.assertEqual(acquired.call_count, 1)
+            prior = entry['current']
+            self.assertEqual(prior['stage'], 'rendition')
+            self.assertEqual(prior['inspection']['authoring_stage']['stage'], 'rendition')
+            self.choices['authoring_stage'] = 'prepare'
+            self.write(self.choices_path, self.choices)
+            self.assertFalse(step())
+            self.assertEqual(acquired.call_count, 2)
+        current = entry['current']
+        self.assertEqual(current['stage'], 'prepare')
+        self.assertEqual(current['inspection']['authoring_stage']['stage'], 'prepare')
+        self.assertEqual(prior['inspection']['authoring_stage']['stage'], 'rendition')
+        self.assertNotIn('reserved_run', entry)
+        self.assertEqual(store.runs(self.root), [])
+
+    def test_stage_step_uses_the_returned_new_inspection_and_keeps_its_prewrite_read(self):
+        self.choices['authoring_stage'] = 'rendition'
+        self.write(self.choices_path, self.choices)
+        entry, step = self.input_owner()
+        original = production_inputs._load_editable
+        acquired = []
+
+        def observe(*args, **kwargs):
+            result = original(*args, **kwargs)
+            acquired.append(result[0]['authoring_stage'])
+            return result
+
+        with patch.object(production_inputs, '_load_editable', side_effect=observe):
+            self.assertFalse(step(advance=True))
+        self.assertEqual(acquired, ['rendition', 'rendition', 'prepare'])
+        current = entry['current']
+        stage = current['inspection']['authoring_stage']
+        self.assertEqual(current['stage'], 'prepare')
+        self.assertEqual(stage['stage'], current['stage'])
+        self.assertEqual(stage['unresolved'], current['unresolved'])
+        self.assertEqual(stage['remaining_stages'], current['remaining_stages'])
+        self.assertFalse(stage['structural_ready'])
+        self.assertEqual(c.load(self.root / self.choices_path)['reading'], {'reading_key': None})
+        self.assertEqual(current['inspection'],
+                         production_inputs.inspect_inputs(self.root, choices_path=self.choices_path))
+        self.assertEqual(store.runs(self.root), [])
+
+    def test_stage_step_rechecks_an_editor_changed_after_the_first_observation(self):
+        self.choices['authoring_stage'] = 'rendition'
+        self.write(self.choices_path, self.choices)
+        _, step = self.input_owner()
+        original = production_inputs.stage_inputs
+        changed = '{ synthetic editor changed before stage selection'
+
+        def edit_before_selection(*args, **kwargs):
+            self.write(self.choices_path, changed)
+            return original(*args, **kwargs)
+
+        with patch.object(production_inputs, 'stage_inputs', side_effect=edit_before_selection), \
+             patch.object(production_inputs.reading_scope, 'select',
+                          wraps=production_inputs.reading_scope.select) as selected:
+            with self.assertRaises(ValueError):
+                step(advance=True)
+        self.assertEqual(selected.call_count, 0)
+        self.assertEqual((self.root / self.choices_path).read_text(encoding='utf-8'), changed)
+        self.assertEqual(store.runs(self.root), [])
+
+    def test_stage_step_reports_an_edit_after_selection_from_the_new_observation(self):
+        self.choices['authoring_stage'] = 'rendition'
+        self.write(self.choices_path, self.choices)
+        entry, step = self.input_owner()
+        original = production_inputs.reading_scope.select
+
+        def edit_after_selection(root, choices_path, stage):
+            original(root, choices_path, stage)
+            edited = c.load(root / choices_path)
+            edited['authoring_stage'] = 'definition'
+            self.write(choices_path, edited)
+
+        with patch.object(production_inputs.reading_scope, 'select', side_effect=edit_after_selection), \
+             patch.object(production_inputs, '_load_editable',
+                          wraps=production_inputs._load_editable) as acquired:
+            self.assertFalse(step(advance=True))
+        self.assertEqual(acquired.call_count, 3)
+        current = entry['current']
+        self.assertEqual(current['stage'], 'definition')
+        self.assertEqual(current['inspection']['authoring_stage']['stage'], 'definition')
+        self.assertEqual(current['unresolved'], current['inspection']['authoring_stage']['unresolved'])
+        self.assertEqual(c.load(self.root / self.choices_path)['authoring_stage'], 'definition')
+        self.assertEqual(store.runs(self.root), [])
 
     def test_refresh_replaces_historical_authoring_error_from_current_choices_without_rewriting_definition(self):
         import work_ledger

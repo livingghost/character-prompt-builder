@@ -14,6 +14,7 @@ import reimplementation_smoke_test as fixture
 
 
 class PreviewTests(unittest.TestCase):
+    setUpClass = classmethod(fixture.UpscaleIntegration.setUpClass.__func__)
     setUp = fixture.UpscaleIntegration.setUp
 
     def preview(self, **changes):

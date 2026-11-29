@@ -64,6 +64,78 @@ class RequestContractTests(unittest.TestCase):
     def test_14_changed_request_fails_its_seal(self):
         sealed=self.seal();sealed['request']['count']=2
         with self.assertRaises(ValueError):rc.validate_seal(sealed)
+    def test_nested_seal_comparison_keeps_every_input_container_unchanged(self):
+        from owned_json import freeze
+        self.request = {'payload': [self.request], 'fixed': {'values': [1, {'keep': True}]}}
+        for key in ('model', 'operation', 'primary_text', 'negative_text', 'output_count', 'seed'):
+            self.layout[key] = ['payload', 0, *self.layout[key]]
+        self.layout['management'] = [['payload', 0, 'task_id']]
+        for group in ('content', 'media', 'fields'):
+            for item in self.layout[group]:
+                item['field'] = ['payload', 0, *item['field']]
+        rendered = self.seal()
+        before = c.encoded(rendered)
+        for value in (rendered, freeze(rendered)):
+            with self.subTest(ownership=type(value).__name__):
+                rc.validate_seal(value)
+                wire = rc.materialize(value, {0: 'provider-input'})
+                self.assertEqual(wire['payload'][0]['images'], ['provider-input'])
+                self.assertEqual(wire['fixed'], {'values': [1, {'keep': True}]})
+                self.assertEqual(c.encoded(value), before)
+
+    def test_seal_comparison_rejects_changed_derived_values_without_repairing_them(self):
+        rendered = self.seal()
+        for field, change in (
+                ('profile', lambda value: value['profile']['request'].update(seed=8)),
+                ('fields', lambda value: value['fields']['seed'].update(value=8)),
+                ('sealed', lambda value: value['sealed']['request'].update(seed=8)),
+                ('request_sha256', lambda value: value.update(request_sha256='d' * 64)),
+                ('profile_sha256', lambda value: value.update(profile_sha256='e' * 64)),
+                ('output_count', lambda value: value.update(output_count=2))):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(rendered)
+                change(changed)
+                before = c.encoded(changed)
+                with self.assertRaises(ValueError):
+                    rc.validate_seal(changed)
+                self.assertEqual(c.encoded(changed), before)
+
+    def test_sealing_exports_independent_editable_nested_values(self):
+        self.request['fixed'] = {'values': [1, 2]}
+        context = {'output_kind': 'image', 'subjects': {'robot': ['identity']}}
+        rendered = rc.seal(self.request, self.layout, self.media, self.target,
+                           self.execution, [], [], context)
+        before = c.encoded(rendered)
+        self.request['fixed']['values'].append(3)
+        self.media[0]['dimensions']['width'] = 9
+        context['subjects']['robot'].append('other')
+        self.assertEqual(c.encoded(rendered), before)
+        rc.validate_seal(rendered)
+        rendered['request']['fixed']['values'].append(4)
+        self.assertEqual(self.request['fixed']['values'], [1, 2, 3])
+
+    def test_seal_comparison_preserves_python_container_aliases(self):
+        for operation in ('management', 'media'):
+            with self.subTest(operation=operation):
+                request, layout = copy.deepcopy((self.request, self.layout))
+                if operation == 'management':
+                    shared = {'token': 'ephemeral', 'retained': 'value'}
+                    request.update(meta=shared, alias=shared)
+                    layout['management'].append(['meta', 'token'])
+                else:
+                    request['alias'] = request['images']
+                rendered = rc.seal(request, layout, self.media, self.target,
+                                   self.execution, [], [], {'output_kind': 'image'})
+                before = c.encoded(rendered)
+                rc.validate_seal(rendered)
+                self.assertEqual(c.encoded(rendered), before)
+                if operation == 'management':
+                    self.assertNotIn('token', rendered['sealed']['request']['alias'])
+                    self.assertEqual(shared['token'], 'ephemeral')
+                else:
+                    self.assertEqual(rendered['sealed']['request']['alias'][0],
+                                     {'media_index': 0, 'sha256': self.media[0]['sha256']})
+                    self.assertEqual(request['images'], ['placeholder'])
     def test_15_explicit_target_must_match_request(self):
         self.request['model']='other'
         with self.assertRaises(ValueError):self.seal()

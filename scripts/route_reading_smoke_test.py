@@ -55,6 +55,36 @@ def _selected_bytes(root: Path, document: dict) -> bytes:
 
 
 class CanonicalSectionTests(unittest.TestCase):
+    def test_verification_resolves_one_owned_scope_and_reacquires_the_next_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _write_document(root, 'current', _section('body', b'Opening body.\n'))
+            manifest = {'routes': {'generation': {'default_operation': 'prepare',
+                'features': [], 'reads': ['current'], 'stages': []}}, 'features': {},
+                'operation_contexts': {'prepare': {'reads': [], 'executions': {'authored': []}}}}
+            route_file = root / r.execution_routes.MANIFEST
+            route_file.parent.mkdir(parents=True, exist_ok=True)
+            route_file.write_bytes(c.encoded(manifest))
+            ledger = root / 'reads.jsonl'
+            issued = r.issue('generation', execution='authored', root=root,
+                ledger=ledger, stream=io.StringIO(), key='a' * 32,
+                at='2000-01-01T00:00:00Z', cwd='synthetic-fixture')
+            record = r.draft_record(issued)
+            with patch.object(r.execution_routes, 'resolve', wraps=r.execution_routes.resolve) as resolve:
+                checked = r.require_route_reading(record, root=root, ledgers=[ledger])
+            self.assertEqual(resolve.call_count, 1)
+            self.assertEqual(checked, issued['row'])
+            source = root / r.record_path('current')
+            before = source.stat()
+            source.write_bytes(source.read_bytes().replace(b'Opening', b'Closing'))
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(source.stat().st_size, before.st_size)
+            self.assertEqual(source.stat().st_mtime_ns, before.st_mtime_ns)
+            with patch.object(r.execution_routes, 'resolve', wraps=r.execution_routes.resolve) as resolve:
+                with self.assertRaises(r.ReadingSourcesChanged):
+                    r.require_route_reading(record, root=root, ledgers=[ledger])
+            self.assertEqual(resolve.call_count, 1)
+
     def test_one_acquisition_retains_immutable_structure_without_sharing_exports(self):
         sections = (_section('opening', b'Opening.\n\n') +
                     _section('first', b'# First\nFull first body.\n\n') +
@@ -204,6 +234,129 @@ class ReadingTests(unittest.TestCase):
         return r.build_record(self.issued(route, features), root=self.root, ledgers=[self.ledger])
     def verify(self, record):
         return r.require_route_reading(record,root=self.root,ledgers=[self.ledger],routes={'generation'})
+    def test_ledger_reuses_checked_bytes_and_exports_independent_values(self):
+        issued = self.issued()
+        original = r.ledger_rows(self.ledger)
+        with patch.object(c, 'read', wraps=c.read) as read, patch.object(c, 'decode', wraps=c.decode) as decode:
+            first = r.ledger_rows(self.ledger)
+            second = r.resolve_issuance(issued['reading_key'], ledgers=[self.ledger])
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(decode.call_count, 0)
+        first[0]['documents'][0]['sections'][0]['sha256'] = '0' * 64
+        second['row']['delivery']['bodies'].clear()
+        self.assertEqual(r.ledger_rows(self.ledger), original)
+        with self.assertRaises(TypeError):
+            r._read_ledger(self.ledger).rows[0]['delivery']['bodies'].clear()
+
+    def test_warm_ledger_rejects_same_size_same_mtime_corruption(self):
+        self.issued()
+        row = r.ledger_rows(self.ledger)[0]
+        raw = self.ledger.read_bytes()
+        before = self.ledger.stat()
+        row['key_sha256'] = 'z' + row['key_sha256'][1:]
+        changed = c.encoded(row)
+        self.assertEqual(len(changed), len(raw))
+        self.ledger.write_bytes(changed)
+        os.utime(self.ledger, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, 'invalid SHA-256'):
+            r.ledger_rows(self.ledger)
+        for changed, error in ((raw[:-1], 'incomplete reading ledger'),
+                               (raw + b'\n', 'empty reading ledger row'),
+                               (raw[:-2] + b',"cwd":"duplicate"}\n', 'duplicate JSON key')):
+            with self.subTest(error=error):
+                self.ledger.write_bytes(changed)
+                with self.assertRaisesRegex(ValueError, error):
+                    r.ledger_rows(self.ledger)
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'requires POSIX fork')
+    def test_child_does_not_inherit_a_held_ledger_cache_lock(self):
+        import select
+        import signal
+        self.issued()
+        expected = r.ledger_rows(self.ledger)
+        incoming, outgoing = os.pipe()
+        lock = r._LEDGER_ROW_CACHE_LOCK
+        lock.acquire()
+        try:
+            child = os.fork()
+        finally:
+            lock.release()
+        if child == 0:
+            os.close(incoming)
+            try:
+                independent = (not r._LEDGER_ROW_CACHE and r._LEDGER_ROW_CACHE_BYTES == 0
+                               and r._LEDGER_ROW_CACHE_LOCK is not lock)
+                valid = independent and r.ledger_rows(self.ledger) == expected
+                os.write(outgoing, b'passed' if valid else b'cache was inherited')
+            except BaseException as exc:
+                os.write(outgoing, str(exc).encode('utf-8')[:1024])
+            finally:
+                os.close(outgoing)
+                os._exit(0)
+        os.close(outgoing)
+        try:
+            ready, _, _ = select.select([incoming], [], [], 10)
+            if not ready:
+                os.kill(child, signal.SIGKILL)
+                self.fail('forked child blocked on the inherited ledger cache lock')
+            self.assertEqual(os.read(incoming, 1024), b'passed')
+        finally:
+            os.close(incoming)
+            os.waitpid(child, 0)
+        self.assertEqual(r.ledger_rows(self.ledger), expected)
+
+    def test_warm_ledger_rechecks_current_resource_path_ancestry(self):
+        row = self.issued()['row']
+        row['features'] = ['prompt-dialect']
+        row['resources'] = {}
+        assets = self.root / 'assets'
+        assets.mkdir()
+        for name in ('prompt-writing-guide', 'prompt-dialects'):
+            path = 'assets/' + name + '.json'
+            (self.root / path).write_bytes(b'{}')
+            metadata = {'status': 'present', 'source_pack': 'synthetic-resource',
+                        'path': path, 'sha256': c.digest(b'{}'), 'dialect': None}
+            row['resources'][name] = metadata
+            row['delivery']['bodies'].append({'body': {'kind': 'resource', 'resource': name,
+                **metadata, 'source_sha256': metadata['sha256'], 'size': 2},
+                'origin': {'key_sha256': row['key_sha256'], 'snapshot': None},
+                'reused_from': None, 'source_body': None})
+        self.ledger.write_bytes(c.encoded(row))
+        raw = self.ledger.read_bytes()
+        with patch.object(r, 'ROOT', self.root):
+            r.ledger_rows(self.ledger)
+            assets.rename(self.root / 'retained-assets')
+            try:
+                assets.symlink_to(self.root / 'retained-assets', target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest('directory symlink creation is unavailable: ' + str(exc))
+            self.assertEqual(self.ledger.read_bytes(), raw)
+            with self.assertRaises(ValueError):
+                r.ledger_rows(self.ledger)
+
+    def test_issuance_appends_to_the_exact_locked_ledger_bytes(self):
+        issued = self.issued()
+        original = (json.dumps(issued['row'], ensure_ascii=False) + '\n').encode('utf-8')
+        self.ledger.write_bytes(original)
+        r.ledger_rows(self.ledger)
+        r.issue('generation', root=self.root, ledger=self.ledger, key='2' * 32,
+                at='2000-01-01T00:00:00Z', stream=io.StringIO(), execution='dispatcher')
+        self.assertTrue(self.ledger.read_bytes().startswith(original))
+        self.assertEqual(len(r.ledger_rows(self.ledger)), 2)
+
+    def test_reused_body_exports_remain_independently_editable(self):
+        first = self.issued()
+        result = r.read_page(route='generation', features=['extra'], execution='dispatcher',
+            root=self.root, ledger=self.ledger, stream=io.StringIO(),
+            known_reading_keys=[first['reading_key']])
+        published = r.resolve_issuance(result['issued']['reading_key'], ledgers=[self.ledger])
+        bodies = result['issued']['row']['delivery']['bodies']
+        reused = [item for item in bodies if item['reused_from'] is not None]
+        self.assertTrue(reused)
+        reused[0]['origin']['key_sha256'] = '0' * 64
+        reused[0]['source_body']['sha256'] = '0' * 64
+        self.assertEqual(r.resolve_issuance(result['issued']['reading_key'], ledgers=[self.ledger]), published)
+
     def expanded_index(self, indexed):
         rows = []
         for source in indexed['index']:
@@ -502,7 +655,49 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr)
         return run.stdout
 
-    def cli_reading_actions(self, output, *, studio, ledger, runtime, roots, page_bytes):
+    @classmethod
+    def paged_installation(cls):
+        """Own real CLI sources with a bounded synthetic corpus for process contracts."""
+        retained = cls.__dict__.get('_paged_installation')
+        if retained is not None:
+            return retained
+        from package import copy_runtime_tree
+        from package_metadata import load_package_metadata
+        from production_fixtures import prepare_fixture_bytecode
+
+        temporary = tempfile.TemporaryDirectory(prefix='cpb-paged-installation-')
+        cls.addClassCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        installation = base / "Synthetic installation with spaces and an apostrophe's"
+        metadata = load_package_metadata(r.ROOT)
+        copy_runtime_tree(r.ROOT, installation, metadata.release_include,
+                          exclude_names=metadata.release_exclude_names)
+        documents = {
+            'references/testing/paged-operation': ('operation', 140),
+            'references/testing/paged-route': ('route', 90),
+            'references/testing/paged-studio': ('studio', 2),
+        }
+        for identifier, (section, repeats) in documents.items():
+            body = ('# Synthetic ' + section + ' reading\n\n' + (PARAGRAPH + '\n') * repeats).encode('utf-8')
+            _write_document(installation, identifier, _section(section, body))
+        manifest = c.load(installation / 'config/execution-routes.json')
+        manifest['operation_contexts']['author']['reads'] = ['references/testing/paged-operation']
+        manifest['operation_contexts']['author']['executions']['authored'] = []
+        manifest['routes']['development']['reads'] = ['references/testing/paged-route']
+        manifest['features']['studio']['reads'] = ['references/testing/paged-studio']
+        (installation / 'config/execution-routes.json').write_bytes(c.encoded(manifest))
+        prepare_fixture_bytecode(r.ROOT, installation)
+        built = subprocess.run([sys.executable, str(installation / 'scripts/rebuild_metadata.py')],
+            cwd=installation, env={**os.environ, 'CPB_HOME': str(base / 'metadata-home'),
+                                   'PYTHONDONTWRITEBYTECODE': '1'},
+            capture_output=True, text=True, encoding='utf-8', check=False)
+        if built.returncode:
+            raise RuntimeError('Synthetic reading installation failed: ' + built.stdout + built.stderr)
+        cls._paged_installation = installation
+        cls.addClassCleanup(delattr, cls, '_paged_installation')
+        return installation
+
+    def cli_reading_actions(self, output, *, installation, studio, ledger, runtime, roots, page_bytes):
         actions = json.loads(output)['actions']
         self.assertIn('replay', actions)
         expected_actions = {'continue', 'next', 'replay', 'restart', 'index'}
@@ -517,7 +712,7 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(set(action), {'argv', 'command', 'reason'})
             argv = action['argv']
             self.assertEqual(argv[:3], [os.path.abspath(sys.executable),
-                                       str(r.ROOT / 'scripts/execution_routes.py'), 'read'])
+                                       str(installation / 'scripts/execution_routes.py'), 'read'])
             self.assertTrue(action['reason'].strip())
             self.assertEqual(action['command'], 'read')
             expected = {'--root': str(studio), '--reading-ledger': str(ledger),
@@ -535,20 +730,21 @@ class ReadingTests(unittest.TestCase):
                 self.assertNotIn(fixed, argv[3:])
         return actions
 
-    def cli_reading_record(self, output, *, studio, ledger):
+    def cli_reading_record(self, output, *, installation, studio, ledger):
         result = json.loads(output)
         self.assertIsNone(result['actions']['continue'])
         path = Path(result['reading']['record'])
         if not path.is_absolute():
             path = studio / path
         record = c.load(path)
-        r.require_route_reading(record, root=r.ROOT, ledgers=[ledger], routes={'development'})
+        r.require_route_reading(record, root=installation, ledgers=[ledger], routes={'development'})
         self.assertEqual(record['operation'], 'author')
         return path, record
 
     def exercise_cli_paged_actions(self, *, explicit):
         import studio_workspace as studio_runtime
 
+        installation = self.paged_installation()
         studio = self.root / "Studio with spaces and an apostrophe's"
         studio_runtime.init(studio, 'paged-reading', 'Paged reading fixture')
         first_cwd = studio / 'work/first caller' if not explicit else self.root / 'first caller'
@@ -559,7 +755,7 @@ class ReadingTests(unittest.TestCase):
         environment = {k: v for k, v in os.environ.items() if k != 'CPB_READS_LEDGER'}
         environment.update(CPB_HOME=str(home), PATH='', PYTHONDONTWRITEBYTECODE='1')
         page_bytes = 8192
-        base = [sys.executable, str(r.ROOT / 'scripts/execution_routes.py'), 'read']
+        base = [sys.executable, str(installation / 'scripts/execution_routes.py'), 'read']
         start = [*base, 'development', '--execution', 'authored', '--all', '--page-bytes', str(page_bytes)]
         roots = []
         if explicit:
@@ -583,7 +779,7 @@ class ReadingTests(unittest.TestCase):
             ledger = studio / 'work/reads.jsonl'
         runtime = {option: str(Path(value).resolve()) for option, value in runtime.items()}
         roots = [path.resolve() for path in roots]
-        expected = dict(studio=studio, ledger=ledger, runtime=runtime,
+        expected = dict(installation=installation, studio=studio, ledger=ledger, runtime=runtime,
                         roots=roots, page_bytes=page_bytes)
         output = self.cli_read(start, cwd=first_cwd, environment=environment)
         actions = self.cli_reading_actions(output, **expected)
@@ -613,6 +809,9 @@ class ReadingTests(unittest.TestCase):
         self.cli_reading_actions(replay, **expected)
         output = self.cli_read(actions['continue']['argv'], cwd=second_cwd,
                                environment=continued_environment)
+        continuation_pages = 1
+        self.assertTrue(any(header['start'] > 0 for header in headers(output)),
+                        'The first continuation must split a synthetic section across processes.')
         actions = self.cli_reading_actions(output, **expected)
         if explicit:
             # A manually supplied cursor may omit runtime selectors. The next
@@ -622,27 +821,30 @@ class ReadingTests(unittest.TestCase):
             output = self.cli_read([*base, '--continue', cursor, '--root', str(studio),
                                     '--reading-ledger', str(ledger), '--page-bytes', str(page_bytes)],
                                    cwd=second_cwd, environment=continued_environment)
+            continuation_pages += 1
             actions = self.cli_reading_actions(output, **expected)
         for _ in range(64):
             if actions['continue'] is None:
                 break
             output = self.cli_read(actions['continue']['argv'], cwd=second_cwd,
                                    environment=continued_environment)
+            continuation_pages += 1
             actions = self.cli_reading_actions(output, **expected)
         else:
             self.fail('Returned continuation commands did not finish the route reading')
         self.assertEqual(set(actions), {'continue', 'next', 'replay', 'restart', 'index'})
         self.assertIsNone(actions['continue'])
-        path, record = self.cli_reading_record(output, studio=studio, ledger=ledger)
+        self.assertGreaterEqual(continuation_pages, 3)
+        path, record = self.cli_reading_record(output, installation=installation, studio=studio, ledger=ledger)
         self.assertEqual(record['features'], ['studio'] if explicit else [])
         first_record_bytes = path.read_bytes()
         replay = self.cli_read(actions['replay']['argv'], cwd=second_cwd,
                                environment=continued_environment)
         self.assertIsNone(self.cli_reading_actions(replay, **expected)['continue'])
-        _, replay_record = self.cli_reading_record(replay, studio=studio, ledger=ledger)
+        _, replay_record = self.cli_reading_record(replay, installation=installation, studio=studio, ledger=ledger)
         self.assertNotEqual(record['reading_key'], replay_record['reading_key'])
         self.assertEqual(path.read_bytes(), first_record_bytes)
-        r.require_route_reading(record, root=r.ROOT, ledgers=[ledger])
+        r.require_route_reading(record, root=installation, ledgers=[ledger])
         self.assertEqual(len(r.ledger_rows(ledger)), 2)
         reuse = json.loads(output)['context_reuse']
         reused = self.cli_read(reuse['operations']['author']['argv'], cwd=second_cwd,
@@ -651,7 +853,7 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(json.loads(reused)['mode'], 'index')
         reused = self.cli_read(json.loads(reused)['actions']['all']['argv'], cwd=second_cwd,
                                environment=continued_environment)
-        reused_path, reused_record = self.cli_reading_record(reused, studio=studio, ledger=ledger)
+        reused_path, reused_record = self.cli_reading_record(reused, installation=installation, studio=studio, ledger=ledger)
         self.assertEqual(reused_record['documents'], record['documents'])
         self.assertNotEqual(reused_record['reading_key'], record['reading_key'])
         self.assertNotEqual(reused_path, path)

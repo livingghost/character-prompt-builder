@@ -21,31 +21,40 @@ import production_operations as workflow
 
 
 class EditableGenerationTests(unittest.TestCase):
-    def setUp(self):
-        from catalog_retrieval import runtime
-        self.temporary=tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.base=Path(self.temporary.name)
-        self.enterContext(production_fixtures.scratch_home(self.base/'home'))
-        self.addCleanup(runtime.configure_pack_runtime,None)
-        self.case=fixtures.create(self.base/'studio',self.base/'runtime')
-        self.root=self.case['root']
-        self.task=c.load(self.root/'task.json')
-        specification=c.load(self.root/'spec.json')
-        self.task['generation']={
+    @staticmethod
+    def build(base):
+        case=fixtures.create(base/'studio',base/'runtime')
+        root=case['root']
+        task=c.load(root/'task.json')
+        specification=c.load(root/'spec.json')
+        task['generation']={
             'model':fixtures.MODEL_ID,'render_intent':specification['render_intent'],
             'service':'synthetic','seed':None,'count':1,'continuity':{},
             'request_validation':'validation.json'}
-        self.task.pop('recording',None)
-        fixtures.write(self.root/'independent-definition.json',specification['subjects'][0])
-        self.task['sources']=[row for row in self.task['sources'] if not row.get('definition_owner')]
-        self.task['sources'].append({'id':'robot-definition','path':'independent-definition.json',
+        task.pop('recording',None)
+        fixtures.write(root/'independent-definition.json',specification['subjects'][0])
+        task['sources']=[row for row in task['sources'] if not row.get('definition_owner')]
+        task['sources'].append({'id':'robot-definition','path':'independent-definition.json',
             'role':'definition','disposition':'applied','locator':'identity',
             'reason':'The fixture explicitly keeps this character definition while choosing ordinary prompt inputs.',
             'applications':[{'id':'robot-definition','pointer':'/identity','subjects':['robot'],'requirement':False}]})
-        production_fixtures.bind_work_basis(self.root,self.task,
+        production_fixtures.bind_work_basis(root,task,
             request='Depict the synthetic robot defined in the selected source.',focus='character')
-        fixtures.write(self.root/'task.json',self.task)
+        fixtures.write(root/'task.json',task)
+        return case, {'task': task}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = fixtures.CaseTemplate.for_class(cls, EditableGenerationTests.build)
+
+    def setUp(self):
+        self.temporary=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.base=Path(self.temporary.name)
+        self.case, metadata = fixtures.CaseTemplate.for_test(self, self.base, EditableGenerationTests.build,
+            getattr(type(self), '_case_template', None))
+        self.root=self.case['root']
+        self.task=metadata['task']
 
     def editable(self):
         result=authoring_fixtures.authoring_inputs(self.root,'task.json','editor')

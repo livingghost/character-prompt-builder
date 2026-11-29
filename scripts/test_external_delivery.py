@@ -16,10 +16,25 @@ import execution_contract as c
 import image_input
 import production_external_inputs as authored
 import production_fixtures as fixtures
+import production_case_fixtures as cases
 from catalog_retrieval.runtime import configure_pack_runtime
 from input_evidence import InputEvidence
 from semantic_edit_plan_smoke_test import (PROMPT, PROMPT_FINAL, BOARD_REFERENCE_DIRECTION,
                                            png, setup_plan, sync_external_prompt, write)
+
+
+def author_local_plan(root, plan):
+    """Bind each fixture's native local paths to its own copied source files."""
+    request = c.load(root / 'request.json')
+    values = ['scene.png', str(root / 'design.png')]
+    request['images'] = values
+    request['independent_control'] = 'scene.png'
+    for row, value in zip(plan['external_request']['reference_fields'], values, strict=True):
+        row.pop('evidence', None)
+        row.update(local_file=True, value=value)
+    write(root, 'request.json', request)
+    sync_external_prompt(root, plan, PROMPT + ' The literal label is scene.png.')
+    write(root, 'image-input.json', plan)
 
 
 class DeliveryFixture:
@@ -35,16 +50,7 @@ class DeliveryFixture:
         self.plan = setup_plan(self.root)
 
     def local_plan(self):
-        request = c.load(self.root / 'request.json')
-        values = ['scene.png', str(self.root / 'design.png')]
-        request['images'] = values
-        request['independent_control'] = 'scene.png'
-        for row, value in zip(self.plan['external_request']['reference_fields'], values, strict=True):
-            row.pop('evidence')
-            row.update(local_file=True, value=value)
-        write(self.root, 'request.json', request)
-        sync_external_prompt(self.root, self.plan, PROMPT + ' The literal label is scene.png.')
-        write(self.root, 'image-input.json', self.plan)
+        author_local_plan(self.root, self.plan)
 
     def capture_binding(self, *, extra=()):
         captured = {}
@@ -203,11 +209,16 @@ class ExternalDeliveryTests(DeliveryFixture, unittest.TestCase):
 class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
     """Use the public run lifecycle with independently received host evidence."""
 
-    def setUp(self):
-        super().setUp()
+    @staticmethod
+    def build(base):
+        import os
         import work_ledger
-        self.local_plan()
-        work = work_ledger.begin(self.root, 'Synthetic saved-media execution', ['prepare', 'review'])
+        from catalog_retrieval import runtime
+        runtime.configure_pack_runtime(None)
+        root = base / 'studio'
+        plan = setup_plan(root)
+        author_local_plan(root, plan)
+        work = work_ledger.begin(root, 'Synthetic saved-media execution', ['prepare', 'review'])
         task = {'task_id': work['task_id'], 'route': 'generation',
             'features': ['semantic-instruction-edit', 'instruction-edit'],
             'sources': [{'id': 'scene', 'path': 'scene.png', 'role': 'accepted-source',
@@ -218,10 +229,27 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
             'criteria': [{'id': 'wall', 'strength': 'hard', 'text': 'Inspect the wall edit.'},
                          {'id': 'geometry', 'strength': 'hard', 'text': 'Inspect preserved vase geometry.'}],
             'world_views': [], 'semantic_edit': 'edit-plan.json', 'image_input': 'image-input.json'}
-        fixtures.task(self.root, task, artifact='image', execution='external', focus='supporting-setting')
+        with patch.dict(os.environ, {'CPB_READS_LEDGER': str(root / 'work/reads.jsonl')}):
+            fixtures.task(root, task, artifact='image', execution='external', focus='supporting-setting')
         for row in task['criteria']:
             row['evidence'] = 'image'
-        write(self.root, 'task.json', task)
+        write(root, 'task.json', task)
+        return {'root': root, 'settings': runtime.selected_pack_settings()}, {'plan': plan}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = cases.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='saved-external-delivery-')
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        case, metadata = cases.CaseTemplate.for_test(self, self.base, self.build, self._case_template)
+        self.root = case['root']
+        self.directory = self.root / 'saved-run'
+        self.plan = metadata['plan']
+        # Absolute native image arguments belong to this test's source copy.
+        self.local_plan()
 
     def test_from_run_draft_and_preparation_keep_saved_external_inputs_without_originals(self):
         import production_inputs

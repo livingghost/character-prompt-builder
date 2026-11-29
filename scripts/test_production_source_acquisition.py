@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import authoring_work as core
 import execution_contract as c
+import input_case_fixtures as input_cases
 import identity_coverage
 import production_authoring as authoring
 import production_authoring_work as work
@@ -22,6 +23,7 @@ import production_inputs as inputs
 import production_inputs_smoke_test as fixtures
 import production_source_acquisition as acquisition
 from production_diagnostics import ProductionError
+from test_production_identity import IdentityAuthoringFixture
 
 
 DEFINITION = {
@@ -225,12 +227,9 @@ class SourceProjectionTests(unittest.TestCase):
                 self.assertEqual(raised.exception.diagnostic.details['repair_owner']['kind'], 'criterion')
 
 
-class SourceAcquisitionTests(unittest.TestCase):
-    save_choices = fixtures.InputToolsTests.save_choices
-    files = fixtures.InputToolsTests.files
-
+class SourceAcquisitionFixture(input_cases.SourceInputFixture):
     def setUp(self):
-        fixtures.InputToolsTests.setUp(self, draft=False)
+        input_cases.SourceInputFixture.setUp(self)
         import work_ledger
         self.work = work_ledger.begin(self.root, 'Inspect synthetic source acquisition.', ['Acquire sources'])
         self.task['task_id'] = self.work['task_id']
@@ -245,6 +244,12 @@ class SourceAcquisitionTests(unittest.TestCase):
         (self.root / 'design.json').write_bytes(c.encoded(DEFINITION))
         (self.root / self.row_path).write_bytes(c.encoded(self.row))
         self.basis_path = 'inputs/work-basis.json'
+
+
+class SourceAcquisitionTests(SourceAcquisitionFixture, unittest.TestCase):
+    save_choices = fixtures.InputToolsTests.save_choices
+    files = fixtures.InputToolsTests.files
+
 
     def acquire(self):
         return acquisition.acquire_source(self.root, self.choices_path, self.row_path)
@@ -484,14 +489,13 @@ class SourceAcquisitionTests(unittest.TestCase):
         identity_coverage.validate_task(after['task'])
 
 
-class RetainedSourceMutationTests(unittest.TestCase):
+class RetainedSourceMutationTests(IdentityAuthoringFixture, unittest.TestCase):
     """The public repair resumes the proposed candidate, including acquired bytes."""
     files = fixtures.InputToolsTests.files
 
     def setUp(self):
-        from test_production_identity import IdentityAuthoringTests
-        IdentityAuthoringTests.setUp(self)
-        result, choices = IdentityAuthoringTests.draft_identity(self)
+        super().setUp()
+        result, choices = self.draft_identity()
         self.choices_path = result['choices_file']
         self.folder = Path(self.choices_path).parent
         self.choices = choices

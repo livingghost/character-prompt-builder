@@ -17,12 +17,12 @@ import tempfile
 import unittest
 
 import execution_contract as c
+import input_case_fixtures as input_cases
 import authoring_work as common_work
 import production_case_fixtures as cases
 import identity_coverage
 import production_identity
 import production_inputs
-import production_inputs_smoke_test as input_fixtures
 import production_reference_inputs as reference_inputs
 import production_reference_inputs_smoke_test as reference_fixtures
 import generation_references as references
@@ -356,11 +356,9 @@ class AuthoringTargetScopeTests(unittest.TestCase):
                     self.assertEqual((scope['model'], scope['service']), (model, service))
 
 
-class IdentityAuthoringTests(unittest.TestCase):
-    save_choices = input_fixtures.InputToolsTests.save_choices
+class IdentityAuthoringFixture(input_cases.SourceInputFixture):
+    """Own identity authoring helpers and source setup independently of test cases."""
 
-    def setUp(self):
-        input_fixtures.InputToolsTests.setUp(self, draft=False)
 
     def draft_identity(self, *, graph=False, visual_context=False, retained_authority=False):
         import work_ledger
@@ -426,6 +424,7 @@ class IdentityAuthoringTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+class IdentityAuthoringTests(IdentityAuthoringFixture, unittest.TestCase):
     def test_common_draft_exposes_original_values_and_build_preserves_source_owner(self):
         result, choices = self.draft_identity()
         _, basis = self.work_basis(result)

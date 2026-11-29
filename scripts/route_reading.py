@@ -12,6 +12,9 @@ import os
 import re
 import secrets
 import sys
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
@@ -700,9 +703,70 @@ def _restore_runtime(runtime: dict | None) -> None:
 
 
 
-def ledger_rows(path: Path) -> list[dict[str, Any]]:
+_LEDGER_ROW_CACHE: OrderedDict[bytes, dict] = OrderedDict()
+_LEDGER_ROW_CACHE_BYTES = 0
+_LEDGER_ROW_CACHE_LIMIT = 4 * 1024 * 1024
+_LEDGER_ROW_CACHE_ENTRIES = 256
+_LEDGER_ROW_CACHE_LOCK = threading.Lock()
+
+
+def _reset_ledger_cache_after_fork() -> None:
+    """A child owns its cache and cannot inherit another thread's held lock."""
+    global _LEDGER_ROW_CACHE, _LEDGER_ROW_CACHE_BYTES, _LEDGER_ROW_CACHE_LOCK
+    _LEDGER_ROW_CACHE = OrderedDict()
+    _LEDGER_ROW_CACHE_BYTES = 0
+    _LEDGER_ROW_CACHE_LOCK = threading.Lock()
+
+
+if hasattr(os, 'register_at_fork'):
+    os.register_at_fork(after_in_child=_reset_ledger_cache_after_fork)
+
+
+def _checked_ledger_row(raw: bytes) -> dict:
+    """Share structural validation of exact bytes, retaining live path checks."""
+    global _LEDGER_ROW_CACHE_BYTES
+    with _LEDGER_ROW_CACHE_LOCK:
+        cached = _LEDGER_ROW_CACHE.get(raw)
+        if cached is not None:
+            _LEDGER_ROW_CACHE.move_to_end(raw)
+    if cached is not None:
+        # Resource path safety depends on the current installation and its
+        # filesystem, not solely on the serialized row. Observe it again even
+        # when the row's JSON and structural constraints are unchanged.
+        for item in cached['resources'].values():
+            if item['status'] == 'present':
+                c.local(ROOT, item['path'], exists=False)
+        return cached
+    row = c.decode(raw, owned=True)
+    c.exact(row, manifest_fields(row) | {'at', 'key_sha256', 'cwd', 'delivery'}, 'reading ledger row')
+    c.sha(row['key_sha256'])
+    c.text(row['at'], 'reading timestamp'); c.text(row['cwd'], 'reading cwd')
+    _validate_manifest(row)
+    _validate_delivery(row)
+    if len(raw) <= _LEDGER_ROW_CACHE_LIMIT:
+        with _LEDGER_ROW_CACHE_LOCK:
+            if raw not in _LEDGER_ROW_CACHE:
+                _LEDGER_ROW_CACHE[raw] = row
+                _LEDGER_ROW_CACHE_BYTES += len(raw)
+            while (_LEDGER_ROW_CACHE_BYTES > _LEDGER_ROW_CACHE_LIMIT
+                   or len(_LEDGER_ROW_CACHE) > _LEDGER_ROW_CACHE_ENTRIES):
+                expired, _ = _LEDGER_ROW_CACHE.popitem(last=False)
+                _LEDGER_ROW_CACHE_BYTES -= len(expired)
+    return row
+
+
+@dataclass(frozen=True)
+class _ReadingLedger:
+    """One current acquisition and its privately owned validated rows."""
+
+    raw: bytes
+    rows: tuple[dict, ...]
+
+
+def _read_ledger(path: Path) -> _ReadingLedger:
+    """Read current bytes on every call, including after acquiring a writer lock."""
     if not path.exists():
-        return []
+        return _ReadingLedger(b'', ())
     raw = c.read(path)
     if raw and not raw.endswith(b'\n'):
         raise ValueError(f'incomplete reading ledger: {path}')
@@ -710,14 +774,13 @@ def ledger_rows(path: Path) -> list[dict[str, Any]]:
     for line in raw.splitlines():
         if not line.strip():
             raise ValueError(f'empty reading ledger row: {path}')
-        row = c.decode(line)
-        c.exact(row, manifest_fields(row) | {'at', 'key_sha256', 'cwd', 'delivery'}, 'reading ledger row')
-        c.sha(row['key_sha256'])
-        c.text(row['at'], 'reading timestamp'); c.text(row['cwd'], 'reading cwd')
-        _validate_manifest(row)
-        _validate_delivery(row)
-        rows.append(row)
-    return rows
+        rows.append(_checked_ledger_row(line))
+    return _ReadingLedger(raw, tuple(rows))
+
+
+def ledger_rows(path: Path) -> list[dict[str, Any]]:
+    """Export independent editable rows from a fresh ledger acquisition."""
+    return [copy.deepcopy(row) for row in _read_ledger(path).rows]
 
 
 def _body_identity(metadata: dict) -> str:
@@ -761,8 +824,8 @@ def _store_document_content(folder: Path, acquired: list[tuple[dict, bytes]], re
 
 
 def _reuse_provenance(available: dict, body: dict) -> dict:
-    return {'body': body, 'origin': available['origin'], 'reused_from': available['reused_from'],
-            'source_body': available['body']}
+    return {'body': body, 'origin': copy.deepcopy(available['origin']),
+            'reused_from': available['reused_from'], 'source_body': copy.deepcopy(available['body'])}
 
 
 def _uncovered_ranges(required: list[tuple[int, int]], available: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -860,7 +923,7 @@ def _known_bodies(keys: list[str], ledger: Path) -> tuple[list[str], list[dict]]
     """Select only complete issued readings explicitly asserted by this context."""
     if not keys:
         return [], []
-    rows = _issuance_index(ledger_rows(ledger))
+    rows = _issuance_index(_read_ledger(ledger).rows)
     known, bodies = [], {}
     contents = {}
     def read_body(folder: Path, digest: str) -> bytes:
@@ -919,7 +982,7 @@ def _issuance_index(rows: list[dict]) -> dict[str, dict]:
 
 def _check_reused_bodies(snapshot: dict, ledger: Path) -> None:
     """Recheck complete issuance and retained bytes for each reused section."""
-    rows = _issuance_index(ledger_rows(ledger)) if snapshot['reused_bodies'] else {}
+    rows = _issuance_index(_read_ledger(ledger).rows) if snapshot['reused_bodies'] else {}
     source_bodies = {}
     for item in snapshot['reused_bodies']:
         key = item['reused_from']
@@ -1010,6 +1073,14 @@ def capture(route: str, features: list[str] | None = None, *, execution: str, ro
     resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
                                         root=root, read_source=read_once, scope=scope, source_kind=source_kind,
                                         authoring_scope=authoring_scope, document_reader=documents)
+    return _capture_resolved(resolved, documents, dialect=dialect, resource_reader=resource_reader,
+                             model_record=model_record, service=service)
+
+
+def _capture_resolved(resolved: dict, documents: DocumentReader, *, dialect=None,
+                      resource_reader=None, model_record: dict | None = None,
+                      service: str | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
+    """Materialize the scope already resolved against this owned source read."""
     bodies = []
     for entry in resolved['reads']:
         document = documents.acquire(entry['document_id'])
@@ -1056,13 +1127,14 @@ def _issue(manifest: dict, ledger: Path, *, bodies: list[dict], reused: list[dic
                                     'reused_from': None, 'source_body': None} for metadata in bodies), *(reused or [])]}
     _validate_delivery(row)
     with _ledger_lock(ledger):
-        existing = ledger_rows(ledger)
+        acquired = _read_ledger(ledger)
+        existing = acquired.rows
         for old in existing:
             if old['key_sha256'] == row['key_sha256'] and (not same_manifest(old, row) or old['delivery'] != row['delivery']):
                 raise ValueError('reading key already belongs to different documents or route')
         if row in existing:
             return {'reading_key': key, 'row': row}
-        c.atomic(ledger, b''.join(c.encoded(x) for x in existing) + c.encoded(row), replace=ledger.exists())
+        c.atomic(ledger, acquired.raw + c.encoded(row), replace=ledger.exists())
         return {'reading_key': key, 'row': row}
 
 
@@ -1119,7 +1191,7 @@ def issue(route: str, features: list[str] | None = None, *, execution: str, root
     """Output all bytes before issuing evidence. Fixed key/time are fixture inputs."""
     stream = sys.stdout if stream is None else stream
     target = ledger if ledger is not None else ledger_candidates(studio=studio)[0]
-    ledger_rows(target)
+    _read_ledger(target)
     manifest, bodies = capture(route, features, root=root, dialect=dialect, operation=operation, execution=execution, model=model,
                                service=service, model_file=model_file, model_record=model_record,
                                scope=scope, source_kind=source_kind, authoring_scope=authoring_scope)
@@ -1147,7 +1219,7 @@ def _find_row(record: dict, ledgers: list[Path]) -> dict:
     key_hash = c.digest(_hex(record.get('reading_key'), 32, 'reading key').encode('ascii'))
     matching = []
     for path in dict.fromkeys(ledgers):
-        for row in ledger_rows(path):
+        for row in _read_ledger(path).rows:
             if row['key_sha256'] == key_hash:
                 matching.append(row)
     if not matching:
@@ -1199,13 +1271,9 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
                                         execution=execution if execution is not None else record['execution'],
                                         root=root, read_source=read_source, authoring_scope=selected_authoring,
                                         document_reader=documents)
-    current, bodies = capture(record['route'], selected_features, root=root,
-                              operation=expected['operation'], execution=expected['execution'],
-                              scope=expected['scope'], source_kind=expected['source_kind'],
-                              authoring_scope=selected_authoring,
-                              dialect=bound_dialect(record) if 'prompt-dialect' in expected['features'] else None,
-                              resource_reader=resource_reader, read_source=read_source,
-                              document_reader=documents)
+    current, bodies = _capture_resolved(expected, documents,
+        dialect=bound_dialect(record) if 'prompt-dialect' in expected['features'] else None,
+        resource_reader=resource_reader)
     changes = source_changes(record, current, required_only=True, include_model=False)
     if changes:
         missing_features = any(change['kind'] == 'feature' for change in changes)
@@ -1218,7 +1286,7 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
         require_model_reading(record, model_record=model_record, service=service,
                               resource_reader=resource_reader or (_live_resource_reader()
                                   if _knowledge_requirements(record)['writing'] else lambda name: None))
-    return row
+    return copy.deepcopy(row)
 
 
 def require_task_reading(record: Any, *, task: dict, studio: Path, read_input=None,
@@ -1241,12 +1309,12 @@ def resolve_issuance(key: str, *, studio: Path | None = None,
     """Resolve a supplied key to one consistent locally issued document edition."""
     digest = c.digest(_hex(key, 32, 'reading key').encode('ascii'))
     matches = [row for path in dict.fromkeys(ledgers if ledgers is not None else ledger_candidates(studio=studio))
-               for row in ledger_rows(path) if row['key_sha256'] == digest]
+               for row in _read_ledger(path).rows if row['key_sha256'] == digest]
     if not matches:
         raise ValueError('reading key has no issuance row in the selected ledgers')
     if any(not same_manifest(row, matches[0]) or row['delivery'] != matches[0]['delivery'] for row in matches[1:]):
         raise ValueError('reading key has conflicting issuance records')
-    return {'reading_key': key, 'row': matches[0]}
+    return {'reading_key': key, 'row': copy.deepcopy(matches[0])}
 
 
 def check_snapshot_issuance(snapshot: str, issued: dict, *, studio: Path | None = None) -> None:
@@ -1288,13 +1356,14 @@ def copy_issuance(record: dict, destination: Path, *, root: Path = ROOT, studio:
     validate_record_content(record)
     row = _find_row(record, ledgers if ledgers is not None else ledger_candidates(studio=studio, package_root=package_root))
     with _ledger_lock(destination):
-        rows = ledger_rows(destination)
+        acquired = _read_ledger(destination)
+        rows = acquired.rows
         matching = [old for old in rows if old['key_sha256'] == row['key_sha256']]
         if any(not same_manifest(old, row) or old['delivery'] != row['delivery'] for old in matching):
             raise ValueError('destination ledger has a conflicting issuance')
         if not matching:
-            c.atomic(destination, b''.join(c.encoded(old) for old in rows) + c.encoded(row), replace=destination.exists())
-    return row
+            c.atomic(destination, acquired.raw + c.encoded(row), replace=destination.exists())
+    return copy.deepcopy(row)
 
 def _snapshot_dir(ledger: Path, snapshot: str) -> Path:
     return c.local(ledger.parent, 'reading-snapshots/' + _hex(snapshot, 64, 'reading snapshot'))
@@ -1675,7 +1744,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
     if cursor is None and snapshot_id is None:
         if route is None:
             raise ValueError('a route is required to start reading')
-        ledger_rows(ledger)
+        _read_ledger(ledger)
         read_source = _read_once(root)
         documents = DocumentReader(read_source)
         manifest, acquired = capture(route, features, root=root, dialect=dialect, operation=operation,

@@ -90,6 +90,41 @@ to acquire a particular global lock. A shared prepared test template is
 immutable; each test owns a copied Studio and restores its mutable runtime
 settings before use.
 
+Build a completed precondition once at class scope when the tests exercise the
+operations that follow it. `production_case_fixtures.CaseTemplate` copies the
+Studio and mutable metadata for each case. The template retains its original
+pack paths; cases that modify those packs or their runtime state use
+`cold_case` to construct a private runtime. Keep complete construction in the
+tests that verify that boundary. Create absolute media bindings after copying,
+so they refer to the receiving Studio. Copy-isolation tests mutate candidate
+events, retained media and metadata and verify that another copy and the source
+template keep their original content.
+
+Synthetic reading fixtures can reuse document-section bytes from an earlier
+successful issuance as private file preconditions. The real reader still
+acquires current sources, delivers them, checks for changes, verifies retained
+content and issues each ledger record. Existing corrupt files and redirected
+paths remain the reader's responsibility. Cold construction disables this
+precondition reuse for the complete case; direct reader/storage tests retain
+their ordinary empty-store path.
+
+Package-construction suites can use an explicit `PreparedReadings` owner for
+completed reading prerequisites. It compares a fresh source manifest on every
+use, copies only a matching real issuance and verifies the seed and receiving
+content and ledgers. Its returned records are independent editable copies.
+Exercise changed sources, incomplete copies, conflicts, corruption and closed
+owners. Cold construction still performs actual delivery and issuance.
+
+Argument parsing, JSON diagnostics and domain operations may call
+`production_fixtures.run_entrypoint` in their test process. Each call owns its
+arguments, environment, standard streams, working directory, operation context
+and catalog selection, and restores the caller afterward. Imported modules
+remain loaded; this helper does not establish fresh-process behavior. Keep
+actual subprocesses for published continuation commands, recovery in a new
+interpreter, native stdin and encoding, concurrency, and process termination.
+Documentation help checks reuse spawned workers for these argument-only calls;
+an unhandled exception or terminated worker fails the check.
+
 Studio publication checks in `iterative_workflow_smoke_test.py` exercise an
 older supplied read model, overlapping processes, retried event receipts and
 events arriving during cleanup. `test_production_read_model.py` verifies that
@@ -103,6 +138,13 @@ are removed; the connection transaction context alone does not close them.
 `test_pack_read_model.py` checks input/build interleavings, source removal after
 acquisition, same-size/same-mtime edits, disabled-pack isolation, one acquisition
 per selected file and fixed-runtime inputs taken from the catalog's own input.
+Fresh-build cases compare the owned catalog with its persisted edition and keep
+record order, phrase ties, resource bindings and nested immutability identical.
+`test_pack_validation_cache.py` checks reuse only after current pack bytes and
+the complete installed builder have been acquired. Changed schemas, MIME policy,
+roots, lock requirements and invalid content retain their ordinary validation
+results. Forced builds recompute validation; copied reports cannot change a
+retained result, and retained entries have memory and count limits.
 `test_schema_read_model.py` checks immutable schema ownership, root isolation,
 lazy references, keyword coverage, diagnostic order and standalone validation.
 Its dispatch checks reuse one owned schema while changing the supplied instance;
@@ -115,9 +157,19 @@ Run-view tests distinguish shared read-only state from editable exports and
 verify compiled artifacts against the bytes that publication checking acquired.
 Owned JSON tests preserve first duplicate-key diagnostics, nested immutability,
 editable-copy aliases, explicit memo entries and scalar subclass copy behavior.
+Exact input bytes can share immutable parsed children while each acquisition
+owns its root. Exercise entry and serialized-input budgets, concurrent readers,
+forked workers and malformed input; these budgets do not bound total process memory.
+Reading-ledger tests similarly retain fresh byte acquisition and live resource
+path checks while reusing row structure. Check public export isolation and
+append under the writer lock, including an externally edited or incomplete ledger.
 They count actual object opens across publication checking and evidence
 interpretation, preserve streaming for objects beyond the retained byte
 budget, and check same-size/same-mtime corruption at a new boundary.
+Read-only artifact reports may reuse a settled installed file's digest while
+its path identity and timestamps are unchanged. Publication uses `fresh=True`
+to acquire current bytes instead, including after a same-size/same-mtime module
+replacement. Exercise both report reuse and that independent effect boundary.
 Candidate display tests measure acquisition independently of complete status:
 registered input and event evidence remain checked, while unrelated compiled
 artifacts are acquired by the complete audit and mutation owners. Display
@@ -138,6 +190,16 @@ the actual catalog refresh. Shared input templates may supply immutable source
 material, while each test owns its editable Studio and any custom preparation.
 Live-pack and runtime-state changes use independent construction.
 
+Work-plan input tests count actual editor acquisition during waiting and stage
+changes. Each new step reads current input; a stage change keeps its immediate
+pre-write check and reports the post-change inspection. Exercise an input edited
+or broken between these observations without publishing a stale plan decision.
+
+Dispatcher input tests count builder and pack acquisition across evidence,
+target projection and compilation, with both cold and warm catalog state.
+An edit with unchanged size and timestamp between projection and compilation
+must leave the acquired edition coherent and fail the publication recheck.
+
 Sheet planning tests inspect the same geometry, coverage, prompts and drawing
 instructions that image publication consumes. Keep actual rasterization,
 fallback text, masks, panel composition and harvesting under image-level
@@ -149,12 +211,27 @@ commands for focused diagnosis and reuse completed full-run results for those su
 
 The runner uses a temporary copy of the declared product files, including
 source-owned CI and source-control settings when present. Independently authored
-packs stay outside that copy. It starts the commands with `CPB_HOME` at one scratch configuration directory whose pack state enables the shipped packs alone:
+packs stay outside that copy. Each command and its children own a runtime under
+`<out>/runtimes`. Its `CPB_HOME` and explicit pack arguments select the same
+private directory, whose initial pack state enables the shipped packs alone.
+The commands are:
 
 - every `scripts/*_test.py` suite;
 - every `scripts/test_*.py` unittest module, as `python -m unittest <module>` from `scripts/`;
 - every `examples/*/*.py` script that offers `--check`, such as an example's `build_example.py --check`;
 - the validators and the default pack audit.
+
+When the selection includes pack preparation, that command builds the catalog
+once. Later commands copy its completed catalog database and pack state into
+their own runtimes. Each copy is a separate file; changes cannot alter another
+command's state or the prepared seed. All commands read the same copied source
+tree, so the catalog's source paths stay applicable. Browser views, reading
+records, managed packs and operation logs belong to their command and are not
+seeded. The runner removes inherited reading-ledger and parent-operation
+selections; a command's own children inherit the context it establishes.
+Focused selections that need no explicit pack runtime start with private default
+state and an empty cache. Tests of product concurrency still share their selected
+Studio or runtime inside the owning command.
 
 The runner compiles the copied Python sources once into checked-hash import
 caches inside that disposable tree. Commands use `PYTHONDONTWRITEBYTECODE=1`
@@ -163,6 +240,10 @@ new ones. Existing standard-library caches remain available. An edited source
 is compiled again even if its size and modification time did not change.
 The release inventory excludes bytecode, and cleanup removes these temporary
 caches with the copied tree. Cache preparation does not replace any command.
+A synthetic installation can copy prepared checked-hash caches only when they
+match its own current source bytes. Missing, malformed, unchecked or changed
+entries are compiled in that installation; copied caches remain independent
+and retain Python's source-change checks.
 
 `--only SUBSTRING` keeps the commands whose label or command contains SUBSTRING,
 such as the suites of one subsystem. `--list` prints the commands without running
@@ -175,6 +256,11 @@ that cap. The runner supplies `CPB_CHECK_CHILD_WORKERS` to nested CLI-help
 batches as `min(4, max(1, available CPUs // selected jobs))`. Each outer command
 receives a share of the available CPU capacity for its batch. Direct invocation
 of the documentation suite uses up to four available CPUs for those probes.
+The runner gives native numerical work the same per-suite budget through
+`OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `OPENCV_FOR_THREADS_NUM`. It sets
+these before starting each interpreter, replacing inherited thread counts, and
+its child processes retain that budget. Parallel suites therefore do not each
+request the entire machine again for their NumPy or OpenCV operations.
 Each CLI-help key has one result owner for the command batch. Commands requesting
 the same key share its completed result; different keys can run concurrently,
 including different subcommands of one script.
@@ -186,8 +272,10 @@ python scripts/run_checks.py --only render_contract
 ```
 
 The runner first prints its worker selection, CPU counts, Python, platform and
-default temporary directory. Fixtures using the system's default temporary
-location create their work there; I/O costs also depend on its filesystem. It prints one
+temporary directory. Its default output directory is inside the repository;
+`--out` selects another directory explicitly. The runner, fixtures and their
+children use `<out>/temporary` through `TMPDIR`, `TMP` and `TEMP`. I/O costs
+depend on that directory's filesystem. It prints one
 line per finished command, then the slowest ten and the log tail of each failure,
 and exits 1 when any command failed. Illustrative output with `--jobs 4`:
 
@@ -195,6 +283,7 @@ and exits 1 when any command failed. Illustrative output with `--jobs 4`:
 workers: 4 (explicit); available CPUs: 8 (os.sched_getaffinity); logical CPUs: 8
 CLI-help workers per suite: 2
 temporary files: <temporary directory>
+pack runtimes: one private directory per command and its children
 runtime: CPython 3.12.14; <platform>
 python: <project>/.venv/bin/python
 [ 63/109]    58.5s  exit 0  python scripts/production_resume_smoke_test.py
@@ -211,11 +300,13 @@ elapsed phases: setup 0.100s; copy 0.800s; bytecode 1.000s; commands 377.000s; c
 
 `summary.json` retains that execution `context`, the selected `jobs`, total
 `seconds` and `timings_seconds` for `setup`, `copy`, `bytecode`, `commands` and
-`cleanup`, plus the count of prepared `bytecode_files`.
+`cleanup`, plus the count of prepared `bytecode_files`. The context records
+`runtime_scope: "command"`; each executed command records its `runtime_home`
+and the `runtime_seed` it copied, or null when it started cold.
 Total elapsed time starts with configuration and context setup and ends after
 the temporary source copy is removed; final summary writing and printing follow
-that measurement. The command phase includes pack runtime preparation and all
-selected commands. Each command's own `seconds` measures its subprocess while
+that measurement. The command phase includes pack runtime preparation, private
+runtime copying and all selected commands. Each command's own `seconds` measures its subprocess while
 the selected workload is running, including time waiting for CPU or storage.
 Compare timings with the same command selection, worker count and execution
 environment; the slowest-command list alone does not identify a bottleneck.

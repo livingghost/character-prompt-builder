@@ -28,10 +28,49 @@ from production_diagnostics import ProductionError
 from test_production_execution import decisions
 
 
+def identity_review_inputs(root, task, *, treatment, scope):
+    original_identity = {'identity': {
+        'unfamiliar': {'axis~rim/edge': 'The rim turns inward only when the two shell halves interlock.'},
+        'relation': ['The rear rim stays thicker than the front rim in the same plane.'],
+        'hidden': 'A shallow notch sits under the lower shell.'},
+        'editor_notes': 'These notes are outside the authored identity selection.'}
+    fixtures.write(root / 'identity.json', original_identity)
+    task['sources'].append({'id': 'adopted', 'path': 'identity.json', 'role': 'identity definition',
+        'disposition': 'applied', 'locator': '/identity',
+        'reason': 'A synthetic original with arbitrary conditional details and a relation.',
+        'identity': {'subject_ids': ['robot'], 'selectors': ['/identity']}})
+    task['criteria'].extend([
+        {'id': 'identity-scene', 'strength': 'hard', 'evidence': 'image',
+         'text': 'Assess the selected identity treatment against the original and the candidate.',
+         'identity_bindings': [{'source': 'adopted', 'subject_ids': ['robot'],
+             'selectors': ['/identity'], 'treatment': treatment,
+             'reason': 'Synthetic authored treatment; the fixture makes no claim of visual fidelity.',
+             'carriers': [{'kind': 'text', 'surface': 'primary', 'quote': fixtures.PROMPT}],
+             'variation': None}],
+            'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}},
+        {'id': 'identity-whole', 'strength': 'hard', 'evidence': 'image',
+         'text': 'Compare the whole subject with its original definitions and relations independently.',
+         'identity_review': ['robot'],
+            'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}}])
+
+    if scope == 'retained':
+        task['criteria'] = [row for row in task['criteria'] if row['id'] != 'identity-scene']
+    elif scope == 'shared':
+        source = copy.deepcopy(task['sources'][-1])
+        source.update(id='adopted-condition', locator='/identity/unfamiliar')
+        source['identity']['selectors'] = ['/identity/unfamiliar']
+        task['sources'].append(source)
+        bindings = task['criteria'][-2]['identity_bindings']
+        bindings.append({**copy.deepcopy(bindings[0]), 'source': source['id'],
+                         'selectors': ['/identity/unfamiliar']})
+    return {'original_identity': original_identity}
+
+
 class ReviewCase(unittest.TestCase):
     """One prepared and executed synthetic run whose candidates the Studio shows."""
     count = 1
     _case_template = None
+    fixture_inputs = None
 
     @staticmethod
     def prepare_case(case, count, configure_task=None):
@@ -52,20 +91,26 @@ class ReviewCase(unittest.TestCase):
     @classmethod
     def build_template(cls, base):
         case = fixtures.create(base / 'studio', base / 'runtime')
-        metadata = cls.prepare_case(case, cls.count) if cls.__dict__.get('share_prepared_case', False) else {}
+        metadata = {}
+        if getattr(cls, 'share_prepared_case', False):
+            inputs = {}
+            def configure(task):
+                if cls.fixture_inputs is not None:
+                    inputs.update(cls.fixture_inputs(case['root'], task))
+            metadata = cls.prepare_case(case, cls.count, configure)
+            metadata['fixture_inputs'] = inputs
         return case, metadata
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # Input construction is shared. Source/media overrides still prepare
-        # and execute inside the private test's Studio.
-        if cls.__dict__.get('share_prepared_case', False):
-            if cls.configure_task is not ReviewCase.configure_task:
-                raise TypeError('A shared review case requires the default task configuration.')
+        # Portable text identity inputs belong to the completed precondition.
+        # Absolute external-media bindings are still built in the private Studio.
         cls._case_template = fixtures.CaseTemplate.for_class(cls, cls.build_template)
 
     def build_case(self, base):
+        if getattr(type(self), 'share_prepared_case', False):
+            return type(self).build_template(base)
         self.case = fixtures.create(base / 'studio', base / 'runtime')
         self.root = self.case['root']
         return self.case, self.prepare_case(self.case, self.count, self.configure_task)
@@ -79,6 +124,9 @@ class ReviewCase(unittest.TestCase):
         self.root = self.case['root']
         if not metadata:
             metadata = self.prepare_case(self.case, self.count, self.configure_task)
+        self._case_metadata = metadata
+        if 'original_identity' in metadata.get('fixture_inputs', {}):
+            self.original_identity = metadata['fixture_inputs']['original_identity']
         self.run = metadata['run']
         self.assertTrue(metadata['execution_completed'], metadata['warnings'])
         self.candidates = metadata['candidates']
@@ -92,8 +140,10 @@ class ReviewCase(unittest.TestCase):
     def row(self, candidate):
         return next(row for row in studio.read_iterations(self.home) if row['production']['candidate'] == candidate)
 
-    def review_data(self, checks, candidate=None, unresolved=None):
-        value = workflow.draft_review(self.root, self.run, candidate or self.candidate)
+    @staticmethod
+    def write_review(root, run, candidate, checks, unresolved=None):
+        """Author and save the same synthetic review for a fixture or test operation."""
+        value = workflow.draft_review(root, run, candidate)
         value.update(reviewer='Synthetic fixture reviewer - not user approval',
             observations=[{'evidence':'candidate', 'locator':{'kind':'whole'},
                 'observation':'The local fixture is a decoded 32 by 32 PNG.',
@@ -104,8 +154,11 @@ class ReviewCase(unittest.TestCase):
             conclusion='Synthetic fixture review.',
             unresolved=unresolved if unresolved is not None else (
                 ['Palette criterion deliberately fails in this synthetic negative case.'] if any(v=='fail' for _,v in checks) else []))
-        fixtures.write(self.root / 'review.json', value)
+        fixtures.write(root / 'review.json', value)
         return value
+
+    def review_data(self, checks, candidate=None, unresolved=None):
+        return self.write_review(self.root, self.run, candidate or self.candidate, checks, unresolved)
 
     def record_review(self, checks, candidate=None, **changes):
         self.review_data(checks, candidate, **changes)
@@ -711,30 +764,12 @@ class ReviewTests(ReviewCase):
 class IdentityReviewCase(ReviewCase):
     treatment = 'preserve'
 
-    def configure_task(self, task):
-        self.original_identity = {'identity': {
-            'unfamiliar': {'axis~rim/edge': 'The rim turns inward only when the two shell halves interlock.'},
-            'relation': ['The rear rim stays thicker than the front rim in the same plane.'],
-            'hidden': 'A shallow notch sits under the lower shell.'},
-            'editor_notes': 'These notes are outside the authored identity selection.'}
-        fixtures.write(self.root / 'identity.json', self.original_identity)
-        task['sources'].append({'id': 'adopted', 'path': 'identity.json', 'role': 'identity definition',
-            'disposition': 'applied', 'locator': '/identity',
-            'reason': 'A synthetic original with arbitrary conditional details and a relation.',
-            'identity': {'subject_ids': ['robot'], 'selectors': ['/identity']}})
-        task['criteria'].extend([
-            {'id': 'identity-scene', 'strength': 'hard', 'evidence': 'image',
-             'text': 'Assess the selected identity treatment against the original and the candidate.',
-             'identity_bindings': [{'source': 'adopted', 'subject_ids': ['robot'],
-                 'selectors': ['/identity'], 'treatment': self.treatment,
-                 'reason': 'Synthetic authored treatment; the fixture makes no claim of visual fidelity.',
-                 'carriers': [{'kind': 'text', 'surface': 'primary', 'quote': fixtures.PROMPT}],
-                 'variation': None}],
-                'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}},
-            {'id': 'identity-whole', 'strength': 'hard', 'evidence': 'image',
-             'text': 'Compare the whole subject with its original definitions and relations independently.',
-             'identity_review': ['robot'],
-                'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}}])
+    share_prepared_case = True
+    identity_scope = 'selected'
+
+    @classmethod
+    def fixture_inputs(cls, root, task):
+        return identity_review_inputs(root, task, treatment=cls.treatment, scope=cls.identity_scope)
 
     def all_checks(self, **changes):
         return [(key, changes.get(key, 'pass'))
@@ -747,6 +782,7 @@ class IdentityReviewTests(IdentityReviewCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    @fixtures.cold_case
     def test_public_workspace_and_draft_supply_the_complete_citation_interface(self):
         script = workflow.ROOT / 'scripts/production_workflow.py'
         before = store.event_rows(self.root, self.run)
@@ -905,9 +941,7 @@ class IdentityReviewTests(IdentityReviewCase):
 
 
 class RetainedIdentityContextReviewTests(IdentityReviewCase):
-    def configure_task(self, task):
-        super().configure_task(task)
-        task['criteria'] = [row for row in task['criteria'] if row['id'] != 'identity-scene']
+    identity_scope = 'retained'
 
     def all_checks(self, **changes):
         return [(key, changes.get(key, 'pass')) for key in ('output', 'palette', 'identity-whole')]
@@ -940,15 +974,7 @@ class RetainedIdentityContextReviewTests(IdentityReviewCase):
 
 
 class SharedIdentitySourceReviewTests(IdentityReviewCase):
-    def configure_task(self, task):
-        super().configure_task(task)
-        source = copy.deepcopy(task['sources'][-1])
-        source.update(id='adopted-condition', locator='/identity/unfamiliar')
-        source['identity']['selectors'] = ['/identity/unfamiliar']
-        task['sources'].append(source)
-        bindings = task['criteria'][-2]['identity_bindings']
-        bindings.append({**copy.deepcopy(bindings[0]), 'source': source['id'],
-                         'selectors': ['/identity/unfamiliar']})
+    identity_scope = 'shared'
 
     def test_same_saved_original_has_one_location_while_both_identity_scopes_remain(self):
         view = workspace.workspace(self.root, self.run, phase='review', candidate=self.candidate)
@@ -1313,11 +1339,20 @@ class GalleryIsolationTests(ReviewCase):
     share_prepared_case = True
     count = 2
 
+    @classmethod
+    def build_template(cls, base):
+        case, metadata = super().build_template(base)
+        root = case['root']
+        second = workflow.prepare(root, 'task.json')['run']
+        result = execution.execute(root, second, decisions_file=decisions(root, second))
+        metadata.update(second=second, second_execution_completed=result['execution_completed'],
+                        second_warnings=result.get('warnings'))
+        return case, metadata
+
     def setUp(self):
         super().setUp()
-        self.second = workflow.prepare(self.root, 'task.json')['run']
-        result = execution.execute(self.root, self.second, decisions_file=decisions(self.root, self.second))
-        self.assertTrue(result['execution_completed'], result.get('warnings'))
+        self.second = self._case_metadata['second']
+        self.assertTrue(self._case_metadata['second_execution_completed'], self._case_metadata['second_warnings'])
 
     def test_recipe_verifies_selected_run_without_projecting_other_candidates(self):
         with patch.object(workflow, 'read_run', wraps=workflow.read_run) as read_run:
@@ -1354,11 +1389,18 @@ class SelectionTests(ReviewCase):
     share_prepared_case = True
     count = 2
 
+    @classmethod
+    def build_template(cls, base):
+        case, metadata = super().build_template(base)
+        root, run = case['root'], metadata['run']
+        for candidate in metadata['candidates']:
+            cls.write_review(root, run, candidate, [('output', 'pass'), ('palette', 'pass')])
+            workflow.review(root, run, 'review.json')
+        return case, metadata
+
     def setUp(self):
         super().setUp()
         self.other = self.candidates[1]
-        for candidate in self.candidates:
-            self.record_review([('output','pass'),('palette','pass')], candidate)
 
     def test_another_candidate_needs_a_prior_disposition(self):
         self.select()

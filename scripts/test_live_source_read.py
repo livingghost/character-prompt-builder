@@ -1,6 +1,7 @@
 """Current source ownership across independent checks and real file changes."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import patch
 import execution_contract as c
 import live_source_read as sources
 import production_operations as workflow
+from production_diagnostics import ProductionError
 
 
 class LiveSourceReadTests(unittest.TestCase):
@@ -71,8 +73,8 @@ class LiveSourceReadTests(unittest.TestCase):
 
     def test_replacing_a_directory_during_acquisition_discards_its_values(self):
         original=sources.stable_read
-        def replace_directory(selected,path):
-            raw=original(selected,path)
+        def replace_directory(selected,path,**kwargs):
+            raw=original(selected,path,**kwargs)
             if path=='references/guide.md':
                 selected.parent.rename(self.skill/'previous-references')
                 selected.parent.mkdir()
@@ -82,6 +84,65 @@ class LiveSourceReadTests(unittest.TestCase):
             owned=self.acquire()
         with self.assertRaisesRegex(ValueError,'directory changed'):
             owned.skill_bytes('references/guide.md')
+
+    def test_inspected_entry_and_final_path_surround_both_handle_checks(self):
+        original=Path.lstat
+        inspected=[]
+        def inspect(path,*args,**kwargs):
+            inspected.append(path)
+            return original(path,*args,**kwargs)
+        with patch.object(Path,'lstat',inspect),patch.object(os,'fstat',wraps=os.fstat) as handles:
+            owned=self.acquire()
+        for dependency in self.dependencies:
+            root=self.skill if dependency['space']=='skill' else self.studio
+            self.assertEqual(inspected.count(root/dependency['path']),2)
+            self.assertEqual(owned.dependency(dependency).sha256,dependency['sha256'])
+        self.assertEqual(handles.call_count,2*len(self.dependencies))
+
+    def test_replacement_after_entry_handoff_is_refused_even_with_equal_bytes_and_times(self):
+        original=sources.stable_read
+        source=self.skill/'references/guide.md'
+        def replace_source(selected,path,**kwargs):
+            if selected==source:
+                before=selected.stat()
+                raw=selected.read_bytes()
+                selected.rename(selected.with_name('previous-guide.md'))
+                selected.write_bytes(raw)
+                os.utime(selected,ns=(before.st_atime_ns,before.st_mtime_ns))
+            return original(selected,path,**kwargs)
+        with patch.object(sources,'stable_read',side_effect=replace_source):
+            owned=self.acquire()
+        with self.assertRaises(ProductionError) as caught:
+            owned.skill_bytes('references/guide.md')
+        self.assertEqual((caught.exception.diagnostic.code,caught.exception.diagnostic.file),
+                         ('SOURCE_CHANGED','references/guide.md'))
+        self.assertEqual(owned.dependency(self.dependencies[-1]).sha256,self.dependencies[-1]['sha256'])
+
+    def test_next_observation_reads_same_size_same_mtime_changes(self):
+        source=self.skill/'references/guide.md'
+        owned=self.acquire()
+        before=source.stat()
+        changed=self.documents['references/guide.md'].upper()
+        source.write_bytes(changed)
+        os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
+        observed=self.acquire()
+        self.assertEqual(source.stat().st_size,before.st_size)
+        self.assertEqual(source.stat().st_mtime_ns,before.st_mtime_ns)
+        self.assertEqual(owned.skill_bytes('references/guide.md'),self.documents['references/guide.md'])
+        self.assertEqual(observed.skill_bytes('references/guide.md'),changed)
+
+    def test_redirected_file_reacquires_the_resolved_entry(self):
+        original=sources._plain
+        source=self.skill/'references/guide.md'
+        def unusual(path,*,directory):
+            if path==source and not directory:return None
+            return original(path,directory=directory)
+        with patch.object(sources,'_plain',side_effect=unusual), \
+                patch.object(sources,'stable_read',wraps=sources.stable_read) as read:
+            owned=self.acquire()
+        self.assertEqual(owned.skill_bytes('references/guide.md'),self.documents['references/guide.md'])
+        selected=next(call for call in read.call_args_list if call.args[0]==source)
+        self.assertIsNone(selected.kwargs['entry'])
 
     def test_unusual_directory_uses_the_existing_contained_path_check(self):
         original=sources._plain
