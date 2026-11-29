@@ -8,22 +8,42 @@ content and checks its acquired source bindings.
 
 ## Select the operation from the request
 
-Read the current request and applicable adopted requirements. Establish what
-must remain and which choices the request permits reconsidering. A supplied
-prompt is a concrete proposal; its presence alone does not give every staging
-choice permanent authority. A scoped amendment retains the selected baseline
-outside the authorized changes and their necessary consequences. Composition
-builds the current candidate from the request and source applications. Both
-operations preserve the character definition and other adopted requirements
-within their actual scopes.
+Read the current request, earlier requests and sources in their assigned roles.
+Establish the result now required, including changes to earlier requirements,
+and which parts of the selected baseline this edit retains. A prior prompt is
+a proposed realization. Its authored choices remain revisable within the
+current request and applicable source authority. A scoped amendment preserves
+the baseline outside the requested change and its necessary consequences.
+That preservation follows this edit's scope; it grants no permanent authority
+to the retained choices. Composition builds the current candidate from the
+request and source applications. Both operations preserve applicable character
+definitions and adopted requirements within their actual scopes.
+
+Synthetic example: a request for a cafe scene has produced this proposal:
+
+```text
+A cafe with a blue ceramic cup on a table beside a sunlit window.
+```
+
+The window, light and cup are authored choices in this proposal. Compare two
+separate continuations from that same baseline:
+
+| New request | Current prompt |
+| --- | --- |
+| "Make it a windowless basement cafe." | "A cafe in a windowless basement, lit by pendant lamps, with a blue ceramic cup on a table." |
+| "Change only the cup's color to red in this scene." | "A cafe with a red ceramic cup on a table beside a sunlit window." |
+
+The first continuation updates the window and its light together. The second
+retains the surrounding scene because the current request limits the edit to
+the cup's color. A later request can change those retained scene choices.
 
 Choose the operation from the relationships being kept or reconsidered. A
 small textual change can redirect the picture's organizing idea; a substantial
 rewrite can preserve the same construction for another interface. The name of
 a property, a count of edited fields or an emotion label does not determine
-that judgment. Resolve the open choices within delegation. When a fixed
-requirement conflicts with the requested result, seek only the necessary
-owner decision.
+that judgment. Resolve the open choices within delegation. Seek only the
+necessary owner decision for an unresolved requirement or source-authority
+conflict after applying the current request at its actual scope.
 
 An assessment or repair recommendation is evidence for a decision. Apply an
 edit when the request or existing authority commissions it. A correction to
@@ -45,14 +65,14 @@ the change and its declared scope; the author evaluates whether the new
 construction serves the request and whether its wording carries the intended
 meaning.
 
-Use the exact `edit` or `replace-text` operation for a bounded correction. It
-changes the selected actual value or text and preserves the surrounding content.
-Review the derived difference against the scope the request authorizes. Follow
-the consequences of a chosen change through the same
-construction. Keep the applicable identity, source allowances and criteria
-available to the new candidate and its review. An identity change requires
-that owner's actual authority. Keeping a provisional choice during an
-amendment gives it no additional canonical status.
+Choose `edit` for an authored value or `replace-text` for a substring after
+resolving the intended change. Reuse wording that already expresses the current
+result, and replace the descriptions affected by the change. Read the complete
+current input against the request and applicable sources, then review its
+derived difference. The extent of a text edit does not expand the authorized
+change to the depicted scene. Keep the applicable identity, source allowances
+and criteria available to the new candidate and its review. An identity change
+requires that owner's actual authority.
 
 For a target conversion, preserve the requested meaning while choosing the
 new interface's supported wording and controls. A target limitation that

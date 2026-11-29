@@ -67,7 +67,7 @@
       ]
     },
     "observed_generation_failure": {
-      "activation": "a reviewed result shows a failure or a drift from what the positive states, to correct on retry",
+      "activation": "a reviewed result departs from the actual request, applicable adopted requirements or their permitted variation, and a scoped exclusion is needed for the next attempt",
       "source": "generation review"
     },
     "user_exclusion": {
@@ -106,10 +106,10 @@
     "Assess overlap by meaning, scope and role. Preserve required exclusions, source-transfer limits and distinct conditioning clauses; necessity follows the production requirements rather than a term-count target."
   ],
   "repair_sequence": [
-    "Locate the mismatch in the actual input or observed result and identify the requirement it affects. Establish whether the needed situation is conveyed and whether the instruction belongs to this depiction.",
-    "Return to the selected depiction, present-scene premises, reference assignment and final rendition. State the corrected appearance, action or relationship at its intended degree and scope.",
-    "Rebuild the affected prompt passage around that result, carrying forward the requirements and necessary premises that still apply. Select a scoped exclusion when it adds necessary image control for the request or observed failure.",
-    "Reconstruct the revised picture from the complete rendition and actual reference set, then compare it with the selected requirements. Keep the cause, change history and decisions outside the depiction in production records.",
-    "Assess the next actual candidate against the same applicable requirements. A repaired input establishes what is requested; candidate observations establish how the result realizes it."
+    "Locate the mismatch in the actual input or observed result against the request and applicable adopted sources. Establish the affected requirement and whether the needed situation is conveyed; a prompt clause does not establish its own necessity.",
+    "Remove unsupported constraints and redundant preservation wording before adding another exclusion. Keep required detail, selected expression, necessary premises and distinct conditioning scopes. Use a suitable source for an existing-image edit; a rejected candidate is not automatically the next baseline.",
+    "Rebuild the affected passage around the corrected appearance, action or relationship at its intended degree and scope. State baseline preservation as a whole where that carries the requirement, with only the reference contributions actually needed. Retain a direct exclusion when its boundary is necessary; do not invent a positive substitute that changes its meaning.",
+    "Read the revised complete rendition and actual media against the same applicable requirements. Keep suitable source images, reference order, model and exposed settings fixed for a prompt-only comparison. A necessary source or setting correction is another changed condition; record it without attributing the whole improvement to wording.",
+    "Assess the next actual candidate, including preservation outside the local change. A repaired input states the requested result; observations establish what was achieved. Retain failed results, remaining uncertainty and cause hypotheses in production records, with revision history outside the depiction."
   ]
 }

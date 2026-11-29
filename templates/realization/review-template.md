@@ -45,8 +45,11 @@ review.
 - **criterion_specific_observations**:
   <!-- If further inspection follows the criteria, mark that reading order and its limits.
        Do not overwrite the original observation with the expected interpretation.
-       Inspect the relevant whole configuration and local channels together, using only
-       declared structures. Name required relationships the framing cannot establish. -->
+       For a visual comparison, use comparable display conditions and viewing sizes.
+       Inspect the whole composition and relevant local change. For depicted characters,
+       compare the whole pose and each protected character's physique where relevant,
+       retaining enough context. Use only declared structures; name required relationships
+       the available framing cannot establish. -->
 - **interpretation_and_verdict**:
   <!-- Link each judgment to observations. Inspected but inconclusive is indeterminate;
        uninspected is not-assessed. Neither is a pass. Compare with the original
@@ -71,19 +74,25 @@ review.
 ## Repair and selection
 
 - **smallest_justified_correction**:
-  <!-- Rebuild a wrong construction; use a local edit when the mismatch is local. -->
+  <!-- Recover the required result and remove unsupported constraints before adding wording.
+       Rebuild a wrong construction; use a local edit when the mismatch is local. Select a
+       suitable baseline instead of automatically editing the rejected candidate. -->
 - **dimensions_to_preserve**:
 - **upstream_decision_required**:
   <!-- Do not repair a wrong base fact merely by prompting harder. -->
 - **retry_budget_and_stop_condition**:
 - **previous_and_new_candidates**:
 - **comparison_under_same_contract**:
-  <!-- Identify changed prompt, references and settings. Several changed variables
-       support a setup comparison, not an isolated causal claim. Identify a changed
-       definition or selected portrayal as a new basis, preserving the earlier one. -->
+  <!-- Identify changed prompt, sources, reference order and exposed settings. Hold suitable
+       inputs and settings constant for a prompt-only comparison. A needed source correction
+       is a separate condition; several changed variables do not isolate one cause. Identify
+       a changed definition or selected portrayal as a new basis, preserving the earlier one. -->
 - **selected_candidate_and_reason**:
   <!-- The previous candidate can remain selected. A change is not necessarily an improvement. -->
 - **actual_adoption_or_no_adoption**:
+  <!-- Record the owner's actual decision and applicable delegation. A review recommendation
+       supplies no adoption authority. An owner allowance retains the observed difference,
+       uncertainty and verdict rather than rewriting them as a pass. -->
 - **dependencies_to_rebuild_or_reinspect**:
 - **remaining_risks_and_uninspected_scope**:
 

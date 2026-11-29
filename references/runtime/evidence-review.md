@@ -6,6 +6,22 @@ Read this to export an inspectable production record or to assess actual complet
 
 Use the smallest requested operation: a prompt discussion needs neither a study nor a studio, while a persistent export needs an existing studio outside the installed skill. Criteria belong to the user's task; genre, language, human subject, plot, cast size, medium duration and composition are all open. Constancy, ambiguity, silence, absence, recurrence and deliberate omission can be successful results.
 
+## Present a verified candidate image
+
+Use `candidate.image_export` from an observation or review workspace, or the candidate entry in `review_guide.automatic_evidence`, to obtain a displayable file from the exact saved image. These views report the action without exporting images or changing production records; ordinary command diagnostics retain their existing logging behavior. The equivalent explicit command is:
+
+```sh
+python scripts/artifact_review.py --studio STUDIO --run RUN_ID --candidate CANDIDATE_ID --out reviews/candidate-image
+```
+
+The exporter decodes the retained bytes as an image and derives the extension and media type from the confirmed format. It writes those same bytes under `files/` with that extension and returns their absolute paths in `images`. `images.json` records only the run, candidate and technical image metadata. The image-only export includes no prompt, commission, review criteria, observations or selection history, so it can supply the first observation before assessment context is given.
+
+Inspect the actual image with an image display tool or present an exported file in a supported image format. Use the returned extension-bearing path for an image link. An extension, a MIME label or an image-like header alone does not establish that a file decodes. Internal `objects/SHA256` paths identify retained evidence; do not pass an unchecked or extensionless binary directly to Markdown image embedding. Keep encoded response data in its response record instead of presenting base64 or a data URI as the image.
+
+The export uses the saved evidence even when the received file was moved, renamed or changed. It keeps the original bytes, source record and candidate identity. It makes no finding about the depiction and performs no review, selection or adoption.
+
+The action supplies a stable output directory under `reviews/candidate-images/`. Repeating it reuses only a complete export with identical file membership and bytes, including its technical manifest. A changed, missing or additional file is a conflict; choose a different `--out` directory under `reviews/`. The exporter leaves existing contents intact. Publication writes and flushes the complete private directory before an exclusive rename. A concurrent identical publication can be reused after the same complete check.
+
 ## Export a production review
 
 After capture or review, present every candidate and its observations when review is requested. Use:
@@ -25,9 +41,9 @@ The command reads:
 - selections;
 - completion state.
 
-The output contains static `index.html`, `review.json`, content-addressed attachment files and a byte inventory. Original captured bytes are shown even when the studio files have changed, and those changes are prominently marked stale. Corrupt saved objects stop the export, and uninspected or absent media stays absent rather than invented. Text previews are bounded, while downloadable bytes remain complete. HTML and SVG source files are inert text attachments, shown as text rather than executed.
+The output contains static `index.html`, `review.json`, content-addressed attachment files and a byte inventory. Original captured bytes are shown even when the studio files have changed, and those changes are prominently marked stale. Corrupt saved objects stop the export, and uninspected or absent media stays absent rather than invented. Text previews are bounded, while downloadable bytes remain complete. HTML and active or invalid SVG source files remain inert text attachments. A decoded self-contained SVG can be presented as an image. Raster image previews also require actual decoding; a recognized header alone is insufficient.
 
-An export is an immutable snapshot rather than a live dashboard; use a distinct output folder for another snapshot. Exports stay under the studio `reviews/` directory, and the command rejects:
+A full review export is an immutable snapshot rather than a live dashboard; use a distinct output folder for another snapshot. Exports stay under the studio `reviews/` directory, and the command rejects:
 
 - a path that escapes the studio;
 - a symlink;

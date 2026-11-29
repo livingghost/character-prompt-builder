@@ -380,10 +380,13 @@ at their actual scope without a quota of words, cues or negative terms.
 
 Bind delivered references to their actual order and assigned contribution.
 A delivered design can carry its correlated form without a prose inventory
-of every visible feature. Specify critical information when the combined
-input needs it. A source location identifies evidence, not the new scene's
-layout. A temporary source pose or expression transfers only when assigned.
-Authoring-only media supply their necessary contribution through text.
+of every visible feature. Select the reference attributes this depiction uses;
+available controls do not all need expansion into the prompt. Specify critical
+information when the combined input needs it, and use evidenced native
+reference fields where they carry the assigned scope. A source location
+identifies evidence, not the new scene's layout. A temporary source pose or
+expression transfers only when assigned. Authoring-only media supply their
+necessary contribution through text.
 
 Use [Prompt Writing Guide](prompt-writing-guide.md) for the final interface
 rendition. It owns syntax and target evidence; it does not select the event,
@@ -516,10 +519,12 @@ does not. Preserve requested framing; a closer camera is a choice, not an
 automatic repair for every small feature.
 
 **Prompt conflicts.** Inspect positive terms, source scopes and framing before
-adding an exclusion. Delete an inviting term only when it is not an intended
-requirement. An explicit author exclusion or a supported technical negative
-can still be necessary. Neither longer nor shorter text proves better intent
-fidelity.
+adding an exclusion. Rebuild the affected passage through the
+[repair procedure](production-direction.md#observe-and-repair), removing
+unsupported constraints and redundant preservation wording. Delete an inviting
+term only when it is not an intended requirement. An explicit author exclusion
+or a supported technical negative can still be necessary. Neither longer nor
+shorter text proves better intent fidelity.
 
 **Controls and comparisons.** Use supported prompt, reference, weighting and
 inference controls for a particular diagnosis. Record changed conditions and
@@ -549,7 +554,10 @@ Keep additions coherent within the requested artifact. Interaction modes are:
 
 ## Revision contract
 
-Return the complete current prompt, negative, reference mode, ordered reference deliverables, and scope review after a revision. Return a diff only when requested.
+Return the complete current prompt, negative, reference mode, ordered reference
+deliverables, and scope review after a revision. This is the rebuilt current
+input; previous clauses need not survive merely because the earlier version
+contained them. Return a diff only when requested.
 
 Establish the requested achieved state and the baseline properties and premises
 that continue to carry the image. Use

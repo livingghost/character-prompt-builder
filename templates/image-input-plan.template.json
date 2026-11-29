@@ -6,7 +6,9 @@
     "catalog_model": null,
     "prompt_input": {
       "mode": "descriptive",
-      "forms": ["natural-language"],
+      "forms": [
+        "natural-language"
+      ],
       "vocabularies": [],
       "basis": [
         {
@@ -35,25 +37,11 @@
       "role": "scene",
       "file": "inputs/scene.png",
       "use_for": [
-        "subject placement",
-        "camera framing"
+        "the vase's appearance and placement",
+        "camera framing and rendering"
       ],
       "do_not_transfer": [
         "plain backdrop"
-      ],
-      "subject_uses": []
-    },
-    {
-      "id": "object-design",
-      "role": "geometry",
-      "file": "inputs/object-design.png",
-      "use_for": [
-        "vase shape",
-        "handle placement"
-      ],
-      "do_not_transfer": [
-        "reference background",
-        "reference viewpoint"
       ],
       "subject_uses": []
     }
@@ -85,19 +73,6 @@
           "path": "inputs/upload-receipts.json",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
           "locator": "scene upload"
-        }
-      },
-      {
-        "reference": "object-design",
-        "field": [
-          "images",
-          1
-        ],
-        "value": "REPLACE_WITH_DESIGN_UPLOAD_ID",
-        "evidence": {
-          "path": "inputs/upload-receipts.json",
-          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-          "locator": "object-design upload"
         }
       }
     ],

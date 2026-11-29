@@ -5,18 +5,16 @@
     "target": "background behind the ceramic vase",
     "change": "replace the plain backdrop with a pale green wall",
     "preserve": [
-      "vase shape",
-      "handle placement",
-      "camera framing"
+      "the vase's appearance and placement",
+      "camera framing and rendering"
     ],
     "required_reference_roles": [
-      "scene",
-      "geometry"
+      "scene"
     ]
   },
   "review_criteria": [
     "requested-background",
-    "object-geometry",
+    "vase-preservation",
     "scene-preservation"
   ]
 }

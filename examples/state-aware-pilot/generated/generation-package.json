@@ -9623,10 +9623,10 @@
     "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9",
     "negative_transport_instruction": "Use transports.integrated: send its text verbatim through the single prompt field. The author has reviewed its image instructions and necessary exclusions.",
     "visual_continuity_sha256": "ed145435680f3a1b8eb1f3a8b6cff1167f9fe61c4cacf179e19e7f752054feec",
-    "route_reading_sha256": "98576fa2ce1ca7257a464f6c3492dbc9262d1b7826c25f5f123eb3405b0f60d8",
+    "route_reading_sha256": "5bbbf7525aa8fe231e37888ed787c3e4fe9b1602a38b4fabd605504b94cefcb6",
     "request_validation_sha256": "753a532103432f1ad28f7901525099f1b9379b8e167dbb9549320a8099e12036",
     "input_snapshots_sha256": "b8a4b22d7106b7c2cd541c933a191bfc1d5c651cc53f96050c5f4779333339a1",
-    "generation_input_sha256": "b01eb72f2bed68d8c4f20ceaf91f4b80b21d4fdf14058f8146a3b472c76587b9"
+    "generation_input_sha256": "b1b80b1127f7e3faa71627154f408dd878fee9f21bd64d86f43b25ef9f17f62c"
   },
   "visual_continuity": {
     "purpose": "image",
@@ -9672,8 +9672,8 @@
           },
           {
             "section_id": "compose-or-amend-actual-content",
-            "sha256": "be475df6a52b497ce99dea6f9ad99503a45f39a63114021d68264fba88978c77",
-            "size": 3301
+            "sha256": "b1b85915274d56a66c9d70934df105a07dfd6386ab726ecd4ae6f829ef39907c",
+            "size": 3772
           },
           {
             "section_id": "compare-actual-candidates",
@@ -9757,8 +9757,8 @@
           },
           {
             "section_id": "choose-the-expression",
-            "sha256": "a52b770e16ba2e473bada306f3ec2dc134eb7538bc34c87219a88fa42db275e0",
-            "size": 10935
+            "sha256": "8a6a851a6cd1adda1db6332735281f0da4009b08d2142cb3e4e7e7bcfefb0c67",
+            "size": 12096
           },
           {
             "section_id": "carry-the-chosen-depiction-into-the-input",
@@ -9797,8 +9797,8 @@
           },
           {
             "section_id": "keep-authoring-context-out-of-consumer-instructions",
-            "sha256": "accc6ce8563b72a8c22a3e0cf0be0c691951e588c3a33d863fc5c1f39773b449",
-            "size": 411
+            "sha256": "d0d851ea78d851ef0c84b923b34a00b9d19e118e00079945fff924c2082f29e8",
+            "size": 711
           },
           {
             "section_id": "preserve-accepted-variation-at-its-declared-scope",
@@ -9982,8 +9982,8 @@
           },
           {
             "section_id": "keep-branches-and-reopen-completed-work",
-            "sha256": "27b73fc2f6a67ef4e0d5b50cdac038681a0d23250842505beb29a3ef01ba33a8",
-            "size": 3104
+            "sha256": "6593d65187eeeb27c1d2577890de52769308081dc5337673c8ecaf5df26d1ade",
+            "size": 3156
           },
           {
             "section_id": "resume-input-authoring",
@@ -10357,13 +10357,13 @@
           },
           {
             "section_id": "describe-the-intended-result-first",
-            "sha256": "e16b3f109288268bdac0181853a4c6b60e849ccd7829837e4beb1b9508d84aa6",
-            "size": 4911
+            "sha256": "8526b0d9d4b6b67e4261b61ee61bacc17827791bc5f31ad37e00a06b19dfd5d0",
+            "size": 5461
           },
           {
             "section_id": "weighting-and-prompt-pressure",
-            "sha256": "6079e8df3cb53db6ff4a5330d3c8acdce8102bec6478e5e2a7eefc8c7b29f998",
-            "size": 2726
+            "sha256": "eb85b7222902eb72423489c8b3d2445fe4fbc2184adfccc7b9f84a16e8abb74d",
+            "size": 2953
           },
           {
             "section_id": "controlled-comparison",
@@ -10372,8 +10372,8 @@
           },
           {
             "section_id": "read-the-rendition-back-before-it-is-sent",
-            "sha256": "61a2de9b02867f8963a1beb6e09e50f052aa7183cff3e496b5a4a88f48103381",
-            "size": 3103
+            "sha256": "b5f3ebe9866715437dc395e2d494e41e45289fd0cb007e6bfe1ce207ca244871",
+            "size": 3243
           },
           {
             "section_id": "failure-policy",
@@ -10452,13 +10452,13 @@
           },
           {
             "section_id": "selection-and-authority",
-            "sha256": "c1938e90800eb11cc028c4366ff1fa6ac34b744f9030ee060daa95b7cf0cee1a",
-            "size": 2473
+            "sha256": "76e0406e1d067340bf784ba80fe265904f9be7aeae15d1e8efd7cbcf4f242c3a",
+            "size": 2985
           },
           {
             "section_id": "resolve-the-attributes-needed-by-this-image",
-            "sha256": "470acf46677c8dfca705ad8e21af5778aa438b323ab5c05b3c2b951131be8641",
-            "size": 5684
+            "sha256": "6d88b664ff145d140ec5a287d6cbbadcc44fb54813f9db0b8d0cda258982893f",
+            "size": 5772
           },
           {
             "section_id": "reference-identities-and-coverage",
@@ -10467,8 +10467,8 @@
           },
           {
             "section_id": "author-the-consumed-reference-direction",
-            "sha256": "baf1cf2f5118408207b18dd26919e215872d7faea4af3e6b19a887d587d5604c",
-            "size": 3449
+            "sha256": "b20d0b038a02520369c710d8f8bdc5ac998f4b339ff12cd94b588b2dc1702ccf",
+            "size": 3831
           },
           {
             "section_id": "bind-the-actual-transport",
@@ -10537,8 +10537,8 @@
           },
           {
             "section_id": "resolve-and-inspect-the-exact-input",
-            "sha256": "068718fe6ef23d3ed3a9975bdb1017d9f3f2eda9eb2e5fdd8227f4cc317ec8f7",
-            "size": 2430
+            "sha256": "d65146a7f0406b44e4a6cb091c4c05cc5f3733b81d0da17d2ecef2bdf6e5c5ad",
+            "size": 2904
           },
           {
             "section_id": "preserve-an-image-during-enlargement",
@@ -10669,7 +10669,7 @@
         "status": "present",
         "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
         "path": "resources/prompt-writing-guide/guide.json",
-        "sha256": "a1f6e4c6c1299980f0b7ce59390f7149bc6b432a409509edb91fbf65842de286",
+        "sha256": "00ce2b3f033ea030e329b6261706ef63f94e7f804abb4861d9d49a31ea0c0897",
         "dialect": null
       },
       "prompt-dialects": {
@@ -10683,9 +10683,9 @@
     "route": "state-series",
     "scope": null,
     "source_kind": null,
-    "reading_key": "9fbf6fa872574d928c24e655b3425de7"
+    "reading_key": "7ac2e1d264f0af1f3b96120938a179e6"
   },
-  "route_reading_sha256": "98576fa2ce1ca7257a464f6c3492dbc9262d1b7826c25f5f123eb3405b0f60d8",
+  "route_reading_sha256": "5bbbf7525aa8fe231e37888ed787c3e4fe9b1602a38b4fabd605504b94cefcb6",
   "request_validation": {
     "mode": "target-schema",
     "target": {
@@ -10750,5 +10750,5 @@
     }
   },
   "input_snapshots_sha256": "b8a4b22d7106b7c2cd541c933a191bfc1d5c651cc53f96050c5f4779333339a1",
-  "generation_input_sha256": "b01eb72f2bed68d8c4f20ceaf91f4b80b21d4fdf14058f8146a3b472c76587b9"
+  "generation_input_sha256": "b1b80b1127f7e3faa71627154f408dd878fee9f21bd64d86f43b25ef9f17f62c"
 }

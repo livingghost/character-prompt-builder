@@ -1817,6 +1817,9 @@ def review_authoring_guide(root: Path, run: str, candidate: str | None = None, *
     automatic = [{'id': REVIEW_CANDIDATE_EVIDENCE, 'role': 'candidate',
         'candidate': subject['sha256'], 'kind': measured['kind'], 'media': measured,
         'files': files, 'relation': 'The exact saved artifact being reviewed.'}]
+    if not authored and measured['kind'] == 'image':
+        from artifact_review import candidate_image_action
+        automatic[0]['image_export'] = candidate_image_action(root, run, candidate)
     automatic.extend({**mutable(item), 'role': 'comparison',
                       'path': str(c.local(root, item['path']))} for item in evidence)
     locator = ({'kind': 'time', 'stream': None, 'start_seconds': None, 'end_seconds': None}

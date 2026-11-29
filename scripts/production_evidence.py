@@ -76,6 +76,8 @@ def inspect(raw: bytes, kind: str) -> dict:
             try:
                 measured = _raster_image(raw)
             except UnidentifiedImageError:
+                if not raw.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'<'):
+                    raise
                 measured = _svg_image(raw)
             result.update(measured)
         except ImportError as exc:
@@ -121,6 +123,24 @@ def inspect(raw: bytes, kind: str) -> dict:
             raise ValueError('required media stream has no measured positive duration')
         result['streams'] = streams
     return result
+
+
+def image_presentation(raw: bytes) -> dict:
+    """Decode the actual image and derive its file extension and media type."""
+    measured = inspect(raw, 'image')
+    image_format = measured['format']
+    if image_format == 'SVG':
+        suffix, media_type = '.svg', 'image/svg+xml'
+    else:
+        from PIL import Image
+        extensions = [extension for extension, registered in Image.registered_extensions().items()
+                      if registered == image_format]
+        media_type = Image.MIME.get(image_format)
+        if not extensions or not media_type:
+            raise ValueError(f'decoded image format {image_format} has no registered presentation extension or media type')
+        preferred = {'JPEG': '.jpg', 'TIFF': '.tiff'}.get(image_format, '.' + image_format.lower())
+        suffix = preferred if preferred in extensions else min(extensions, key=lambda value: (len(value), value))
+    return {'media': measured, 'suffix': suffix, 'media_type': media_type}
 
 
 def locator(value: Any, media: dict, raw: bytes) -> set[str]:

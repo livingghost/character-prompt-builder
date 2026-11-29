@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026.11.29.2
+
+- Ground revisions in the current request, distinguishing an authored proposal
+  from the preservation scope of a local edit. Update earlier requirements and
+  their dependent depiction while retaining original sources as history.
+- Choose text-edit operations after resolving the intended change. Preserve
+  required meaning and source scope through either a bounded replacement or a
+  complete rendition, with matching conversational and saved-work guidance.
+- Distinguish producing a prompt from explaining a prompting problem through
+  paired request examples. State a local image edit and whole-scene
+  preservation directly in the gaze-edit example.
+- Evaluate successive corrections, changes to authored choices, scoped edits,
+  repeated requests and reversals separately from structural checks.
+
+## 2026.11.29.1
+
+- Build local edit instructions from the requested result, whole-source
+  preservation and selected reference roles. Reconstruct retries from the
+  commission and adopted definitions, removing unsupported constraints before
+  adding a correction. Preserve necessary detail and scoped exclusions.
+- Keep reference contributions, model controls and production commentary at
+  their owning scopes. Align the active writing guide, negative policy and
+  local-edit templates with those choices.
+- Compare whole-image relationships and affected subject proportions from
+  actual source and candidate images. Retain uncertain observations and real
+  differences when the owner accepts an exception.
+- Export a selected candidate image from its retained bytes with a decoded
+  format and matching extension. Observation and review expose that explicit
+  export action without writing files or revealing expected findings.
+- Verify image attachments before previewing them in artifact reports, and
+  keep candidate-only exports separate from prompts and review criteria.
+
 ## 2026.11.28.1
 
 - Resolve a Production candidate's existing Studio iteration when its prepared

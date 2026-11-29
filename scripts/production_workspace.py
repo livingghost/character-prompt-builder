@@ -13,15 +13,19 @@ import production_evidence as media
 import production_operations as workflow
 
 
-def _candidate(loaded, candidate: str) -> dict:
+def _candidate(root: Path, loaded, candidate: str) -> dict:
     row = workflow.find(loaded.rows, 'candidate', candidate)
     files = []
     for item in row['data']['files']:
         raw = loaded.evidence.read(item['sha256'])
         files.append({'path': str(loaded.directory / 'objects' / item['sha256']),
                       'sha256': item['sha256'], 'size': len(raw)})
-    return {'id': candidate, 'evidence_id': workflow.REVIEW_CANDIDATE_EVIDENCE,
-            'files': files, 'media': row['data']['media']}
+    result = {'id': candidate, 'evidence_id': workflow.REVIEW_CANDIDATE_EVIDENCE,
+              'files': files, 'media': row['data']['media']}
+    if row['data']['media']['kind'] == 'image':
+        from artifact_review import candidate_image_action
+        result['image_export'] = candidate_image_action(root, loaded.prepared['run'], candidate)
+    return result
 
 
 def _reading(prepared: dict, phase: str) -> dict:
@@ -279,7 +283,7 @@ def workspace(root: Path, run: str, *, phase: str, candidate: str | None = None)
         raise ValueError('observation and review views require one actual candidate')
     result = {'phase': phase, 'run': run}
     if candidate is not None:
-        result['candidate'] = _candidate(loaded, candidate)
+        result['candidate'] = _candidate(root, loaded, candidate)
     if phase == 'observe':
         result['instruction'] = ('Inspect the supplied candidate files. Describe what is visible or measurable, '
                                  'with locators and limits. Preserve this first observation before receiving '

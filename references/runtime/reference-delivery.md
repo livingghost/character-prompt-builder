@@ -6,7 +6,16 @@ Dispatcher and external requests retain the same source bytes, subject assignmen
 
 ## Selection and authority
 
-Retrieve applicable production knowledge and inspect each selected source before preparing it. Decide what the source may control, what it must leave alone, and why this request needs it. Choose only task-relevant sources rather than filling an arbitrary count. A model's observed attachment limit is an execution constraint, unlike a fixed aesthetic reference quota.
+Retrieve applicable production knowledge and inspect each selected source
+before preparing it. Choose images with the identity, clothing, physique,
+finish or other evidence the current request actually needs. Decide what each
+source may control, what it must leave alone, and why this request needs it.
+A rejected result or an earlier difference image remains comparison evidence
+unless its useful contribution is deliberately selected for the next input.
+Recency alone supplies neither suitability nor a reason to discard a valid
+source. Keep competing states out of the same assigned influence unless their
+scopes resolve the difference. A model's observed attachment limit constrains
+execution; the task determines which sources are useful.
 
 A character sheet is a document containing views of its assigned subject.
 Use relevant views within the source's declared scope; panel selection need not
@@ -24,7 +33,9 @@ Each value must be one of the supported capability strings returned by
 that choice with the actual artifact's technical capabilities. For example,
 `pose-camera` can contribute pose, camera framing or silhouette relationships
 independently. Choosing pose alone leaves camera and crop with the depiction's
-owner. The short `RECORD_ID=INFLUENCE` form selects the whole influence.
+owner. The short `RECORD_ID=INFLUENCE` form selects the whole influence; use it
+when that entire contribution is intended. The available capability list is
+not a checklist to expand into every reference role.
 
 `control_expressions` optionally maps a selected capability to the target's
 actual wording. The selected capability remains the authority boundary; its
@@ -37,12 +48,13 @@ source inspection and the complete-input review assess meaning and suitability.
 ### Resolve the attributes needed by this image
 
 Inspect the source regions that carry the requested features. Establish the
-actual face construction, marking placement, proportions, garment structure
-or other relevant attributes before writing their preservation instructions.
-Use descriptions supported by those regions and the adopted design. Species
-and garment categories help retrieve knowledge; the individual source resolves
-the particular design. Record an unreadable or unseen detail as a coverage
-limit in the current production direction.
+relevant overall form and distinguishing details before writing preservation
+instructions. Face construction, marking placement, proportions or garment
+structure need individual description when the current use depends on that
+distinction. Use descriptions supported by the actual regions and adopted
+design. Species and garment categories help retrieve knowledge; the individual
+source resolves the particular design. Record an unreadable or unseen detail
+as a coverage limit in the current production direction.
 
 For each consequential attribute, determine its subject, adopted source,
 preservation or requested change, and the reference use that carries it.
@@ -184,8 +196,12 @@ Use Image {{reference:keeper-face:attachment_number}} for {{reference:keeper-fac
 ```
 
 The compiler substitutes the current image number and the selected `controls`
-words. Surrounding text is preserved exactly. A sentence can relate several
-references, describe a whole sheet, or use the target's tag grammar. For
+words. Choose only the contributions needed by this request at their owning
+selection; do not fill this marker with every attribute a reference could
+supply. Consolidate overlapping reference directions while preserving distinct
+subjects, roles and exceptions. Surrounding text is preserved exactly. A
+sentence can relate several references, describe a whole sheet, or use the
+target's tag grammar. For
 example, an authored `control_expressions` value can be a tag phrase inside an
 existing weighted expression. Write the grammar that the selected target
 supports; the substitution adds no sentence, weighting or exclusion of its own.
@@ -205,7 +221,9 @@ Every authored reference direction consumes its `attachment_number` and
 The requirement applies to the actual primary text selected for transport.
 An unused working text need not repeat that direction. A target with verified
 `native-fields` reference transport receives the selected scope through its
-declared native mappings and needs no textual reference direction.
+declared native mappings. Use those fields without duplicating their scope in
+a long textual reference instruction; add text only for a needed contribution
+that the declared fields do not carry.
 
 Preview the resolved text before dictionary or model grammar work:
 

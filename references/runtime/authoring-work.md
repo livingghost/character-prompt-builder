@@ -136,12 +136,19 @@ python scripts/authoring_work.py begin --operation amend --request request.txt \
   --application "character=character#" --subject lead=character --out work.json
 ```
 
-Apply the requested change and its necessary consequences to that candidate.
-Retain the baseline choices that the current request keeps. The significance
-of a change comes from its effect on the construction and requirements; a
-property name does not select the operation. A change in the intended experience
-may call for another organization of the picture. A well-directed picture can
-benefit from a bounded correction.
+Resolve the depiction now requested, including changes to earlier requirements.
+Apply that change and its necessary consequences to the actual candidate.
+Retain the baseline choices within the current edit's preservation scope, and
+update the applicable source selections as the depiction changes. Acquired
+originals and the baseline retain their historical content. The current
+applications and requirements identify what contributes to this candidate.
+
+Express the current result directly. Reuse suitable wording and replace the
+affected descriptions, whether that takes one phrase or a complete rendition.
+Editing the whole prompt does not expand the authorized change to its depicted
+content. Choose the operation from the relationships retained or reconsidered;
+[Revision contract](revision-contract.md#select-the-operation-from-the-request)
+compares these scopes from the same baseline.
 
 Edit `content` in the work file, or use the commands that update that same owner:
 

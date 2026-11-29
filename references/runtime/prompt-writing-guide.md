@@ -373,12 +373,21 @@ actual scope. Translate the visual function when moving between interfaces;
 do not preserve an unexplained token merely because it occurred in a source.
 
 For a corrective rendition, state the selected replacement or remaining quality
-before refining its boundaries. Carry its necessary premises and the preserved
-meaning from the accepted baseline and assigned references. A direct exclusion
-is complete when only that boundary matters. Required negation, modifier scope and a
-supported negative channel remain available; an affirmative alternative need
-not be invented for each exclusion. Judge how the full input defines the wanted
-image, rather than counting negatives or requiring positive-only wording.
+before refining its boundaries. Carry its necessary premises and preserved
+meaning from the selected baseline and assigned references. Build the main
+instruction around that result; a contrast with rejected content is not needed
+to introduce it. Retain a direct exclusion when the owner requests it, an
+applicable adopted definition or reference role requires its boundary, or an
+observed defect needs that scoped correction. Identify the affected subject,
+property or region so its scope remains clear.
+
+A direct exclusion is complete when only that boundary matters. Required
+negation, modifier scope and a supported negative channel remain available;
+inventing an affirmative substitute can change the meaning. Judge how the full
+input defines the wanted image. Negative-term counts, keyword matches and
+positive-only wording supply no semantic verdict. Use the
+[local-edit form](semantic-instruction-edit.md#resolve-the-intended-change) for
+a concise starting rendition without turning that example into a length limit.
 
 Synthetic example: the requested result is a richly decorated hall with a calm
 visual hierarchy. "Carved bands frame broad arches, with quiet wall areas
@@ -396,9 +405,9 @@ A weight changes conditioning; it does not establish what a term means or which 
 
 Assume nothing about a universal 75-token ceiling: prompt capacity, chunking, and truncation are properties of the active encoder and workflow. Read the applicable model adapter for its encoder, parser and guidance behavior, selected under [Interface rendition](#interface-rendition). A token is neither a word nor a tag, and concatenated chunks are not one long transformer context. Keep consequential concepts together within the supported path, and keep required semantics even when a remembered number argues for cutting them.
 
-Remove incidental detail that contributes no requirement or selected effect. Retain all specificity needed for identity, visible construction and the chosen depiction, even when that requires a detailed prompt. Preserve the complete canonical identity and scene state at their owners. An omitted detail needs no replacement permission, exclusion or instruction to reveal it.
+Remove incidental detail that contributes no requirement, selected effect or observed correction. Retain all specificity needed for identity, visible construction and the chosen depiction, even when that requires a detailed prompt. Consolidate repeated preservation instructions without losing distinct scopes. Preserve the complete canonical identity and scene state at their owners. An omitted detail needs no replacement permission, exclusion or instruction to reveal it.
 
-Use the `negative-policy` resource, available through `python scripts/pack_cli.py resource negative-policy`, to assess applicable sources; a tag family's form is the `negative_form` that `scripts/prompt_dialect.py` returns. Keep required exclusions and corrections scoped to their intended subject, region or failure. A source example's negative can exclude an intentional medium, layout or color treatment, so select its terms by their role in this picture. Resolve a real contradiction by returning to the brief and source authority, then revise the conflicting wording. A repeated word across channels can carry different scopes; the author judges the combined meaning. When exclusions accumulate, use [Production direction](production-direction.md#observe-and-repair) to resolve a missing target or unclear scope before adding another boundary. Retain necessary exclusions.
+Use the `negative-policy` resource, available through `python scripts/pack_cli.py resource negative-policy`, to assess applicable sources; a tag family's form is the `negative_form` that `scripts/prompt_dialect.py` returns. Keep required exclusions and corrections scoped to their intended subject, region or failure. A source example's negative can exclude an intentional medium, layout or color treatment, so select its terms by their role in this picture. Resolve a real contradiction by returning to the brief and source authority, then revise the conflicting wording. A repeated word across channels can carry different scopes; the author judges the combined meaning. When exclusions accumulate, use [Production direction](production-direction.md#observe-and-repair) to reconstruct the result, remove unsupported constraints and resolve a missing target or unclear scope before adding another boundary. Retain necessary exclusions; a retry does not automatically inherit the previous negative stack.
 
 ## Controlled comparison
 
@@ -412,8 +421,10 @@ internal knowledge and intentions, unsupported comparisons and other senses
 have not become literal image requirements. Necessary scene premises and
 secondary figurative impressions may remain when the primary depiction stands
 without them. Check exclusions against the request, applied source roles or an
-observed failure. When a premise is corrected, revise its direction and review
-criteria with the wording. A detailed coherent rendition and a concise coherent
+observed failure. Keep native settings in their request fields and authoring
+history, internal identifiers and review comments outside the model-facing
+text. When a premise is corrected, revise its direction and review criteria
+with the wording. A detailed coherent rendition and a concise coherent
 rendition are both valid; neither length supplies the missing judgment.
 
 Inspect the exact rendition with the selected parser. Structural checks locate broken delimiters, malformed weights, invalid conditioning clauses, unsupported channels and declared length violations. The report also retains dictionary and dialect evidence for the author's reading.

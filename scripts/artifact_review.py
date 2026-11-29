@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Export a read-only, byte-bound view of a production run.
+"""Export exact candidate images or a byte-bound view of a production run.
 
 Usage: python scripts/artifact_review.py --studio STUDIO --run ID --out reviews/NAME
-The report is derived from existing receipts. It never submits, selects or adopts.
+Add --candidate ID to export only that image candidate for observation or display.
+Exports derive from existing receipts. They never submit, select or adopt.
 """
 from __future__ import annotations
 import read_context
@@ -18,6 +19,7 @@ import tempfile
 from typing import Any
 
 import execution_contract as c
+import production_evidence as media
 import production_operations as workflow
 from owned_json import mutable
 from private_state import assert_public_path
@@ -42,23 +44,14 @@ def studio_root(root: Path) -> Path:
 
 def attachment(raw: bytes) -> tuple[str, str]:
     """Choose an inert extension or a verified self-contained image."""
-    if raw.startswith(b'\x89PNG\r\n\x1a\n'):
-        return '.png', 'image'
-    if raw.startswith(b'\xff\xd8\xff'):
-        return '.jpg', 'image'
-    if raw[:4] == b'RIFF' and raw[8:12] == b'WEBP':
-        return '.webp', 'image'
+    try:
+        return media.image_presentation(raw)['suffix'], 'image'
+    except ValueError:
+        pass
     if raw[:4] == b'RIFF' and raw[8:12] == b'WAVE':
         return '.wav', 'audio'
     if len(raw) > 12 and raw[4:8] == b'ftyp':
         return '.mp4', 'video'
-    if raw.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'<'):
-        from production_evidence import inspect
-        try:
-            if inspect(raw, 'image').get('format') == 'SVG':
-                return '.svg', 'image'
-        except ValueError:
-            pass
     try:
         raw.decode('utf-8')
     except UnicodeDecodeError:
@@ -239,25 +232,103 @@ code{overflow-wrap:anywhere;font-size:.8em}section,details{padding:1rem;margin:1
 </style></head><body>''' + '\n'.join(body) + '</body></html>\n'
 
 
-def publish(root: Path, out: str, files: dict[str, bytes], *, prefix: str = 'reviews') -> Path:
-    """Publish a complete derived directory once; leave existing destinations alone."""
+def _verify_export(target: Path, files: dict[str, bytes]) -> None:
+    """Reuse only the complete exact file set, without repairing existing output."""
+    conflict = 'candidate image export differs or is incomplete; choose a different --out directory under reviews/'
+    expected_dirs = {parent.as_posix() for name in files for parent in Path(name).parents
+                     if parent != Path('.')}
+    if not target.is_dir() or target.is_symlink():
+        raise ValueError(conflict)
+    found_files, found_dirs = set(), set()
+    for path in target.rglob('*'):
+        relative = path.relative_to(target).as_posix()
+        if path.is_symlink():
+            raise ValueError(conflict)
+        if path.is_dir():
+            found_dirs.add(relative)
+        elif path.is_file():
+            found_files.add(relative)
+        else:
+            raise ValueError(conflict)
+    if found_files != set(files) or found_dirs != expected_dirs:
+        raise ValueError(conflict)
+    for name, raw in files.items():
+        if c.read(c.local(target, name)) != raw:
+            raise ValueError(conflict)
+
+
+def publish(root: Path, out: str, files: dict[str, bytes], *, prefix: str = 'reviews',
+            reuse_identical: bool = False) -> Path:
+    """Publish a complete derived directory; reuse only explicitly allowed identical exports."""
     root = studio_root(root)
     if not out.startswith(prefix + '/'):
         raise ValueError(f'output must be below {prefix}/ in the studio')
     target = c.local(root, out, exists=False)
     if target.exists():
+        if reuse_identical:
+            _verify_export(target, files)
+            c.flush_published(target)
+            return target
         raise ValueError('output already exists; choose a new derived-report directory')
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix='.pending-', dir=target.parent))
     try:
         for name, raw in sorted(files.items()):
             c.atomic(c.local(staging, name, exists=False), raw)
-        c.publish_directory(staging, target)
+        c.fsync_dir(staging)
+        try:
+            c.publish_directory(staging, target)
+        except ValueError as exc:
+            from production_diagnostics import ProductionError
+            if not (reuse_identical and isinstance(exc, ProductionError)
+                    and exc.diagnostic.code == 'OUTPUT_ALREADY_EXISTS'):
+                raise
+            _verify_export(target, files)
         c.flush_published(target)
     finally:
         if staging.exists():
             shutil.rmtree(staging)
     return target
+
+
+def candidate_image_action(root: Path, run: str, candidate: str) -> dict:
+    """Describe an explicit image export without creating any files."""
+    from cli_invocation import python_argv
+    root = c._root(root)
+    c.sha(candidate)
+    out = f'reviews/candidate-images/{run}/{candidate}'
+    return {'command': 'artifact_review.py',
+            'argv': python_argv(Path(__file__), '--studio', str(root), '--run', run,
+                                '--candidate', candidate, '--out', out),
+            'requires_author_input': False,
+            'reason': 'Export only this candidate as verified images with format-derived extensions. '
+                      'An unchanged complete export can be reused; production records stay unchanged.'}
+
+
+@read_context.operation
+def export_candidate_image(root: Path, run: str, candidate: str, out: str) -> dict:
+    """Copy only this candidate's verified image bytes and technical metadata."""
+    root = studio_root(root)
+    loaded = workflow.read_run(root, run)
+    row = workflow.find(loaded.rows, 'candidate', candidate)
+    if row['data']['media']['kind'] != 'image':
+        raise ValueError('--candidate requires a captured image candidate')
+    files, images = {}, []
+    for item in row['data']['files']:
+        raw = loaded.evidence.read(item['sha256'])
+        if len(raw) != item['size']:
+            raise ValueError('candidate file size differs from its saved bytes')
+        presentation = media.image_presentation(raw)
+        name = 'files/' + item['sha256'] + presentation['suffix']
+        files[name] = raw
+        images.append({'path': name, 'sha256': item['sha256'], 'size': len(raw),
+                       'media_type': presentation['media_type'], 'media': presentation['media']})
+    manifest = {'run': run, 'candidate': candidate, 'images': images}
+    files['images.json'] = c.encoded(manifest)
+    target = publish(root, out, files, reuse_identical=True)
+    return {'ok': True, **manifest, 'output': str(target),
+            'images': [{**item, 'path': str(target / item['path'])} for item in images],
+            'mutates_canon': False}
 
 
 @read_context.operation
@@ -278,11 +349,17 @@ def main() -> int:
     parser = _operation_context.ArgumentParser(description=__doc__)
     parser.add_argument('--studio', type=Path, required=True)
     parser.add_argument('--run', required=True)
-    parser.add_argument('--out', required=True)
-    parser.add_argument('--preview-chars', type=int, help='Optional display-only text limit; default shows complete text and attachments are always complete')
+    parser.add_argument('--out', required=True,
+                        help='Directory under reviews/. Full reports require a new path; candidate images reuse an identical complete export.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--candidate',
+                      help='Export only this captured image candidate with verified format extensions and technical metadata; exclude prompts, criteria and review history.')
+    mode.add_argument('--preview-chars', type=int, help='Optional full-report text preview limit; attachments remain complete')
     args = parser.parse_args()
     try:
-        result = export(args.studio, args.run, args.out, preview_chars=args.preview_chars)
+        result = (export_candidate_image(args.studio, args.run, args.candidate, args.out)
+                  if args.candidate is not None else
+                  export(args.studio, args.run, args.out, preview_chars=args.preview_chars))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (ValueError, OSError, KeyError, TypeError) as exc:

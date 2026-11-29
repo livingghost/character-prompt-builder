@@ -400,7 +400,10 @@ The equivalent basis value is:
 ```
 
 `retain` accepts `identity`, `source-authority`, `depiction`, `rendition`,
-`finish`, `target`, `controls`, `references` and `recording`. Retaining `finish`
+`finish`, `target`, `controls`, `references` and `recording`. It fixes the compared
+values of that owner. Revising prompt or negative wording changes `rendition`;
+carry retained scene meaning through the current depiction and source scope.
+Retaining `finish`
 preserves the rendering declaration while permitting numeric parameter edits.
 Retaining `controls` also preserves that declaration. The changed owners select
 the following knowledge; combined edits receive the union of complete sections.
@@ -1066,12 +1069,13 @@ candidate and retains the requirements the current request relies on.
 
 Both operations seed the draft with the selected candidate's meaningful authored
 content, editable documents and current source applications. `amend` starts from
-the actual selected baseline and retains its identity source boundary and the
-choices outside the declared change. `compose` owns a fresh current source
-selection, with the previous candidate available for comparison. The
-request determines which relationships to retain or reconsider; a property name
-does not determine the operation. Follow [Authoring work](authoring-work.md) for
-the candidate and its exact change contract. Resolve the proposed construction
+the actual selected baseline, keeps its identity source boundary and preserves
+the scene choices retained by the current request. Update the rendition for
+that depiction; the baseline supplies the earlier input for comparison.
+`compose` owns a fresh current source selection.
+The request determines which relationships to retain or reconsider; a property
+name does not determine the operation. Follow [Authoring work](authoring-work.md)
+for the candidate and its change contract. Resolve the proposed construction
 within delegated authority and ask only for necessary authorial decisions.
 
 The same boundary applies while opening a draft. If constructor choices such

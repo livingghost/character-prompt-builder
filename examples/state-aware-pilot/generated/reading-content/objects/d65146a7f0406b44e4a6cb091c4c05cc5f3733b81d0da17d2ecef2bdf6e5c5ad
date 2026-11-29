@@ -8,7 +8,11 @@ python scripts/render_contract.py compile --model MODEL_ID --service SERVICE_ID 
   --reference-count 0 --out render-contract.json --text
 ```
 
-Keep native execution settings in the selected interface's declared request fields.
+Place resolution, output format, image count, quality and other native
+execution settings in the selected interface's declared request fields when
+those fields exist. Repeating their values in the prompt does not set those
+controls. Keep necessary descriptions of the visible finish in the depiction;
+a visual quality term and an execution parameter have different roles.
 The output distinguishes explicit values, model recommendations, unselected features,
 dispatch-required controls, non-applicable controls, and backend-managed controls.
 Each decision includes its reason. The plan retains both authored and effective parameters.
@@ -27,9 +31,12 @@ Transport adapters do not fill absent sampling, rendering, or output parameters 
 Request-schema, reference, studio, cost and authority checks apply as well.
 
 The dispatcher preview prints the rendering choice before the complete request.
-Read the final positive and negative transport and all applied values from that preview.
-Review how the finish contributes to the whole depiction, with its required
-identity detail and scoped exclusions, before approving the exact request.
+Read the final positive and negative transport and all applied values from that
+preview. The text should carry the depiction, necessary premises and actual
+media uses. Keep revision reasons, failed attempts, internal identifiers and
+review comments in the authoring records. Review how the finish contributes to
+the whole depiction, with its required identity detail and scoped exclusions,
+before approving the exact request.
 A prompt-only answer preserves any selected rendering constraints and uses model guidance when a target is named,
 but does not need a submission authorization or an invented model when none was requested.
 

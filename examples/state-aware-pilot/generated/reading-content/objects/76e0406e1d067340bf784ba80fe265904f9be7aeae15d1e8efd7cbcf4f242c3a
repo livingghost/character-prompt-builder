@@ -1,6 +1,15 @@
 ## Selection and authority
 
-Retrieve applicable production knowledge and inspect each selected source before preparing it. Decide what the source may control, what it must leave alone, and why this request needs it. Choose only task-relevant sources rather than filling an arbitrary count. A model's observed attachment limit is an execution constraint, unlike a fixed aesthetic reference quota.
+Retrieve applicable production knowledge and inspect each selected source
+before preparing it. Choose images with the identity, clothing, physique,
+finish or other evidence the current request actually needs. Decide what each
+source may control, what it must leave alone, and why this request needs it.
+A rejected result or an earlier difference image remains comparison evidence
+unless its useful contribution is deliberately selected for the next input.
+Recency alone supplies neither suitability nor a reason to discard a valid
+source. Keep competing states out of the same assigned influence unless their
+scopes resolve the difference. A model's observed attachment limit constrains
+execution; the task determines which sources are useful.
 
 A character sheet is a document containing views of its assigned subject.
 Use relevant views within the source's declared scope; panel selection need not
@@ -18,7 +27,9 @@ Each value must be one of the supported capability strings returned by
 that choice with the actual artifact's technical capabilities. For example,
 `pose-camera` can contribute pose, camera framing or silhouette relationships
 independently. Choosing pose alone leaves camera and crop with the depiction's
-owner. The short `RECORD_ID=INFLUENCE` form selects the whole influence.
+owner. The short `RECORD_ID=INFLUENCE` form selects the whole influence; use it
+when that entire contribution is intended. The available capability list is
+not a checklist to expand into every reference role.
 
 `control_expressions` optionally maps a selected capability to the target's
 actual wording. The selected capability remains the authority boundary; its

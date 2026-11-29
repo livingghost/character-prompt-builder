@@ -173,37 +173,69 @@ preparation derive.
 ## Resolve the intended change
 
 Read the selected source at its original resolution. For an accepted Studio
-image, retain its acceptance and any selected adoption evidence through the prepared reference
-set; the draft above selects it that way. Inspect accepted design references
-when identity, anatomy or scale matters. Select references that answer the
-current edit. A source pose, outfit or background remains scene state unless
-its declared scope gives it authority. The scene reference's `subject_uses`
-are that scope: add the uses that the edit keeps from the source image, such as
-`pose-camera`, and assign each to its Production
-Specification subject.
+image, retain its acceptance and any selected adoption evidence through the
+prepared reference set. Inspect accepted design references when identity,
+anatomy or scale matters. Select references that answer the current edit. A
+source pose, outfit or background remains scene state unless its declared scope
+gives it authority. The scene reference's `subject_uses` are that scope: add the
+uses the edit keeps from the source, such as `pose-camera`, and assign each to
+its Production Specification subject.
 
-Declare the changed target and the properties that must remain fixed. Write
-them in the edit plan: `edit.target` is the depicted part that changes,
-`edit.change` the change it receives, and `edit.preserve` the properties that
-must stay as the source shows them (an empty array states that none is fixed).
-Give them separate review criteria and list their IDs in `review_criteria`. A
-background change does not implicitly authorize changes to anatomy, clothing or
-rendering. When a garment exposes previously covered anatomy, use the relevant
-design view and review that region explicitly.
+Declare the changed target and the required preservation in the edit plan:
+`edit.target` is the depicted part that changes, `edit.change` the result it
+should show, and `edit.preserve` the properties to retain from the source
+(an empty array states that none is fixed). Keep requested changes and
+consequential preservation obligations independently assessable in the task
+criteria, and list their IDs in `review_criteria`. A background change does not
+implicitly authorize changes to anatomy, clothing or rendering. When a garment
+exposes previously covered anatomy, use the relevant design view and review
+that region explicitly.
+
+For a descriptive local edit, begin the model-facing instruction with the
+changed visible result, state preservation of the selected baseline as a whole,
+and assign the roles of the images actually delivered. One sentence for each
+can suffice. Keep finer detail when the request, an applicable adopted definition
+or an observed defect needs it. The edit plan and review criteria can distinguish
+several obligations without turning every body part, garment fold or background
+object into a separate prompt clause. Combine overlapping preservation wording
+at its controlling scope; necessary distinctions remain explicit.
+
+Synthetic example: the user asks to change only the left person's gaze in the
+supplied Image 1:
+
+```text
+Edit Image 1 so the person on the left looks into the eyes of the person on the right. Preserve the rest of the source scene.
+```
+
+Use the actual subject descriptions and attachment positions. Add a separate
+identity or outfit reference only when the edit needs information it supplies,
+and state that contribution. This is a starting form, not a sentence limit or
+a requirement to restate every property already carried by the source.
+
+Preservation wording expresses the intended result. Ordinary reference-based
+editing does not establish an exact pixel or contour lock. Claim a fixed boundary
+only when the selected mask or deterministic operation actually provides it;
+[model and transport selection](#select-the-model-and-transport) owns that
+capability evidence. Inspect the returned image for both the requested change
+and preservation before reporting success.
 
 Identify the visible region that could prove each requested change. A detail
 outside the frame or behind an obstruction remains unverifiable. A wider view
 is a separate composition choice and must fit the authorized edit scope.
 
-Assign a role and precise scope to each reference in the shared image input.
-The selected source has the `scene` role. `use_for` names positive influence;
+Assign each reference a role and the scope this edit actually uses. The selected
+source has the `scene` role. `use_for` names positive influence;
 `do_not_transfer` names properties it must not control. `subject_uses` limits
 an influence to named Production Specification subjects and records priority
 within each subject and use. It does not expand the source's authority.
 
-Choose the source for every trial explicitly. Return to the accepted original
-when a rejected output contains defects outside the next edit's scope. A user
-may instead authorize an edit of an existing candidate.
+Choose each trial's source explicitly. When a rejected output has defects
+outside the next edit's scope, return to the accepted original or the last
+suitable supplied baseline. An existing candidate can be the edit source when
+the request authorizes that use; supplying it does not adopt its defects or
+make it canonical. Retain rejected results as comparison evidence. Follow the
+[repair procedure](production-direction.md#observe-and-repair) to rebuild the
+instruction and distinguish a source correction from a prompt-only comparison.
 
 ## Answer the draft and prepare
 
@@ -213,8 +245,9 @@ Work through every reported entry in the draft directory:
    `actions.continue`. Use `actions.index` to inspect source scope or select
    exact sections. Completion is a non-null `reading`; set
    `reading.reading_key` to its issued `reading.key`.
-2. Write the edit instruction in the draft's `prompt.txt`. Express each
-   source's assigned use against the images the target receives.
+2. Write the edit instruction in the draft's `prompt.txt` using the result,
+   baseline preservation and actual reference roles established above. Express
+   each source's selected use against the images the target receives.
 3. Fill `edit.target`, `edit.change`, `edit.preserve` and `review_criteria`
    in `edit-plan.json`.
 4. Set `authoring.task.direction.purpose` and `intended_effect`, and add the
@@ -280,7 +313,11 @@ describes, and a new draft selects the current image.
 
 A supplied image outside the Studio, or a complete task written by hand, uses
 the same two plans. Start with `templates/semantic-edit-plan.template.json` and
-`templates/image-input-plan.template.json`. Their authoring schemas are
+`templates/image-input-plan.template.json`. They illustrate a background change
+using one scene image. Add a design reference when the changed view needs its
+information, with its role, scope and actual request field; the
+[reference examples](reference-delivery.md#resolve-the-attributes-needed-by-this-image)
+show complementary sources. Their authoring schemas are
 `schemas/authoring/semantic-edit-plan.schema.json` and
 `schemas/authoring/image-input-plan.schema.json`. Paths are relative to Studio.
 
@@ -455,12 +492,14 @@ the current semantic plan, source scope and exact target input together.
 
 ## Review and transferable findings
 
-Assess every relevant criterion on the actual image. API acceptance does not
-establish identity or edit quality. Record incomplete changes, anatomy drift,
-pose drift and changes outside the requested scope separately. Assess every
-protected subject or region: one correct subject does not establish preservation
-of its neighbor. Record transferred clothing, shape, color or lighting as scope
-leakage where those properties were fixed.
+Compare the actual image with its source under
+[Production review](production-review.md#observe-before-interpreting), checking
+the requested change and consequential preservation separately. API acceptance
+and preservation wording establish no image-quality result. Record incomplete
+changes, anatomy drift, pose drift and changes outside the requested scope.
+Assess every protected subject or region: one correct subject does not establish
+preservation of its neighbor. Record transferred clothing, shape, color or
+lighting as scope leakage where those properties were fixed.
 
 If a detail is hidden or outside the frame, mark its criterion `indeterminate`
 with the visibility limit. Do not infer a pass from the prompt or another view.

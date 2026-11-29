@@ -258,6 +258,25 @@ Do not tell them which weakness is being investigated, which picture is expected
 or that they must demonstrate diversity. Retain the exact input and first response
 before supplying feedback; keep incomplete attempts and failures as results.
 
+For revision guidance, continue the same conversation through successive
+requests. Include a change to a detail chosen by the author before the
+requester adopts it, a scoped edit that preserves the rest of the selected
+baseline, a repeated instruction and a reversal of an earlier change. Retain
+each request and first completed response in sequence. An earlier user
+requirement that is later withdrawn tests requirement updating; keep that
+case distinct from revising an author's own choice. Preserve explicit fine
+details and requested exclusions when judging either case.
+
+Read the current request and completed input before the author's explanation.
+Assess the resulting scene, the changed meaning and the scope of preservation.
+A complete rewrite can retain the same mistaken interpretation; a single text
+replacement can express the right change. Detail count, negative-word count
+and matching text alone do not decide whether the revision serves the request.
+Keep evaluation notes and this trial setup outside the renderer's input and
+ordinary runtime prerequisites. Compare revisions using the same requests
+and available evidence, and distinguish a non-reproduced failure from a
+measured improvement. Generated-image claims require observed images.
+
 Separate purpose-directed tasks from open creation. For claims about an initial
 proposal from sparse input, supply only an ordinary topic or the user's actual
 short request. Do not add a desired expression, hand action, mood, medium,

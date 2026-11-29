@@ -97,6 +97,15 @@ access the relevant file, page, region or stream. Withhold the brief, prompt,
 expected portrayal, earlier failures and production history until that first
 observation is recorded. `workspace --phase observe --candidate CANDIDATE` supplies only the saved candidate bytes, their access paths and measured media information. Give that view alone to the first observer. The later `workspace --phase review --candidate CANDIDATE` supplies the assessment basis. Even the compact editing draft contains criterion identifiers, so keep it out of the first observer's input.
 
+For image candidates, the observation workspace's `candidate.image_export`
+and the candidate entry in `review_guide.automatic_evidence` expose an explicit
+image export action. These views create no image export; command diagnostics
+retain their existing logging behavior. The action returns
+verified format-extension files and candidate/technical metadata without the
+assessment context. Use its returned paths with an image viewer or supported
+image links under [Present a verified candidate image](evidence-review.md#present-a-verified-candidate-image).
+Export preserves the saved evidence and supplies no review or selection decision.
+
 Then compare the observed depiction with the commissioned result and applicable
 source or reference evidence. Use the prepared criteria and allowed variation
 within that authority. Additional inspection may answer a
@@ -155,9 +164,20 @@ request. A valid prompt and a rejected candidate can coexist. A different
 composition may pass when it preserves the same anchors and allowed variation.
 
 For close reconstruction or a scoped transfer, compare the original and the
-candidate as complete constructions at comparable viewing sizes. Assess the
-commission's allowed changes separately from departures in the relationships
-that carry the source. General appeal, readable copy or a usable object cannot
+candidate as complete constructions under comparable display conditions and
+viewing sizes. Keep orientation, relative scale and available image quality
+consistent enough for the claimed comparison; record material differences in
+those conditions. Inspect the whole composition and its relevant relationships.
+For an edit of depicted characters, assess the whole pose, support and contact
+where they matter, then compare each protected character's physique and
+silhouette with enough surrounding context to judge them. A successful local
+change does not establish preservation of the rest. A detailed crop and a
+whole-image view answer different questions; use each when its evidence is
+needed, without widening the required output frame. Record unobservable
+features with their actual visibility limits.
+
+Assess the commission's allowed changes separately from departures in the
+relationships that carry the source. General appeal, readable copy or a usable object cannot
 compensate for losing a required organization of the picture. Conversely, a
 source's incidental weakness is not an improvement requirement unless the
 commission assigns it one. Keep fidelity to supplied prompt text distinct
@@ -346,8 +366,13 @@ do not decide selection eligibility. An advisory failure or an inconclusive
 advisory observation can coexist with supported passes on every hard criterion.
 Keep the limitation and any optional repair visible rather than changing its
 verdict to obtain a preferred aggregate label. The owner's explicit acceptance
-can permit selection of assessed departures or uncertainties under the rules
-below; the candidate keeps its actual evaluation.
+can permit selection of assessed departures or uncertainties under the existing
+selection rules; the candidate keeps its actual evaluation. Record that choice
+as an owner allowance, with the observed difference and uncertainty intact.
+A review supplies observations and a recommendation, not independent authority
+to select or adopt the image. Apply the owner's actual decision and any existing
+delegation through the owning selection and adoption procedures; this distinction
+adds no confirmation step to work already authorized.
 
 Disposition is a separate axis: `pending`, `not_selected`, or `selected`, from the candidate's latest decision event.
 A disposition file allows `pending` and `not_selected`; only `select` establishes `selected`.
@@ -390,8 +415,12 @@ operation. [Production direction](production-direction.md#observe-and-repair)
 connects the criterion, construction, presentation and rendition. A wrong
 temporal phase or spatial relationship can require rebuilding the scene; an
 incidental facial or garment edit cannot establish an event the view cannot
-show. Use a local correction when the mismatch is local, and retain uncertainty
-when the evidence does not isolate a cause.
+show. Use a local correction when the mismatch is local. One candidate can
+establish a visible mismatch without identifying the responsible wording,
+reference or model behavior. Retain that causal uncertainty, and use the
+[repair procedure](production-direction.md#observe-and-repair) to reconstruct
+the input before adding constraints. Keep changes of source or settings distinct
+from a controlled comparison of prompt wording.
 
 For a saved authored artifact, follow
 [Edit and save](production-authored-storage.md#edit-and-save): open

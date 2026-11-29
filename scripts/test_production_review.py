@@ -6,6 +6,7 @@ import copy
 import json
 from pathlib import Path
 import sqlite3
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import execution_contract as c
+import artifact_review
 import production_case_fixtures as fixtures
 import production_execution as execution
 import production_fixtures as fixture
@@ -317,10 +319,12 @@ class ReviewTests(ReviewCase):
     @fixtures.cold_case
     def test_observation_workspace_has_only_saved_candidate_and_technical_context(self):
         before = store.event_rows(self.root, self.run)
+        before_files = {path.relative_to(self.root).as_posix(): path.read_bytes()
+                        for path in self.root.rglob('*') if path.is_file()}
         view = workspace.workspace(self.root, self.run, phase='observe', candidate=self.candidate)
         self.assertEqual(set(view), {'phase', 'run', 'candidate', 'instruction'})
         actual = view['candidate']
-        self.assertEqual(set(actual), {'id', 'evidence_id', 'files', 'media'})
+        self.assertEqual(set(actual), {'id', 'evidence_id', 'files', 'media', 'image_export'})
         self.assertEqual(actual['id'], self.candidate)
         self.assertEqual(actual['evidence_id'], 'candidate')
         self.assertEqual((actual['media']['width'], actual['media']['height']), (32, 32))
@@ -328,7 +332,118 @@ class ReviewTests(ReviewCase):
             raw = Path(item['path']).read_bytes()
             self.assertEqual(c.digest(raw), item['sha256'])
             self.assertEqual(len(raw), item['size'])
+        guide = workflow.review_authoring_guide(self.root, self.run, self.candidate)
+        evidence = next(item for item in guide['automatic_evidence'] if item['id'] == 'candidate')
+        self.assertEqual(actual['image_export'], evidence['image_export'])
+        self.assertFalse(actual['image_export']['requires_author_input'])
         self.assertEqual(store.event_rows(self.root, self.run), before)
+        self.assertEqual({path.relative_to(self.root).as_posix(): path.read_bytes()
+                          for path in self.root.rglob('*') if path.is_file()}, before_files)
+
+    def test_candidate_image_export_preserves_saved_pixels_and_excludes_assessment(self):
+        loaded = workflow.read_run(self.root, self.run)
+        captured = workflow.find(loaded.rows, 'candidate', self.candidate)
+        source = captured['data']['files'][0]
+        raw = loaded.evidence.read(source['sha256'])
+        # The acquired provider file is no longer the retained evidence owner.
+        c.local(self.root, source['path']).write_bytes(b'Changed provider file after capture.')
+        before = store.event_rows(self.root, self.run)
+        result = artifact_review.export_candidate_image(
+            self.root, self.run, self.candidate, 'reviews/candidate-only')
+        self.assertEqual(set(result), {'ok', 'run', 'candidate', 'images', 'output', 'mutates_canon'})
+        self.assertEqual(len(result['images']), 1)
+        image = result['images'][0]
+        self.assertEqual(Path(image['path']).suffix, '.png')
+        self.assertEqual(Path(image['path']).read_bytes(), raw)
+        self.assertEqual((image['media_type'], image['sha256']), ('image/png', c.digest(raw)))
+        manifest = c.load(Path(result['output']) / 'images.json')
+        self.assertEqual(set(manifest), {'run', 'candidate', 'images'})
+        self.assertEqual(set(manifest['images'][0]), {'path', 'sha256', 'size', 'media_type', 'media'})
+        self.assertEqual(store.event_rows(self.root, self.run), before)
+        self.assertEqual(loaded.evidence.read(source['sha256']), raw)
+
+    def test_public_candidate_image_action_repeats_without_changing_the_export(self):
+        view = workspace.workspace(self.root, self.run, phase='observe', candidate=self.candidate)
+        command = view['candidate']['image_export']['argv']
+        before = store.event_rows(self.root, self.run)
+        first = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        result = json.loads(first.stdout)
+        target = Path(result['output'])
+        snapshots = {path.relative_to(target).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+                     for path in target.rglob('*') if path.is_file()}
+        second = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertEqual(json.loads(second.stdout), result)
+        self.assertEqual({path.relative_to(target).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+                          for path in target.rglob('*') if path.is_file()}, snapshots)
+        self.assertEqual(store.event_rows(self.root, self.run), before)
+
+    def test_candidate_image_export_reuses_only_the_complete_identical_file_set(self):
+        for damage in ('changed', 'missing', 'extra-file', 'extra-directory'):
+            with self.subTest(damage=damage):
+                out = 'reviews/' + damage
+                result = artifact_review.export_candidate_image(self.root, self.run, self.candidate, out)
+                target, image = Path(result['output']), Path(result['images'][0]['path'])
+                if damage == 'changed':
+                    image.write_bytes(b'Different output bytes.')
+                elif damage == 'missing':
+                    image.unlink()
+                elif damage == 'extra-file':
+                    (target / 'unexpected.txt').write_text('Unowned file.', encoding='utf-8')
+                else:
+                    (target / 'unexpected').mkdir()
+                before = {path.relative_to(target).as_posix(): path.read_bytes() if path.is_file() else None
+                          for path in target.rglob('*')}
+                with self.assertRaisesRegex(ValueError, 'choose a different --out'):
+                    artifact_review.export_candidate_image(self.root, self.run, self.candidate, out)
+                self.assertEqual({path.relative_to(target).as_posix(): path.read_bytes() if path.is_file() else None
+                                  for path in target.rglob('*')}, before)
+
+    def test_concurrent_candidate_image_publication_reuses_verified_identical_output(self):
+        publish = c.publish_directory
+        conflicts = []
+
+        def publish_after_other_writer(staging, target):
+            shutil.copytree(staging, target)
+            try:
+                publish(staging, target)
+            except ProductionError as exc:
+                conflicts.append(exc.diagnostic.code)
+                raise
+
+        with patch.object(c, 'publish_directory', publish_after_other_writer):
+            result = artifact_review.export_candidate_image(
+                self.root, self.run, self.candidate, 'reviews/concurrent-image')
+        self.assertEqual(conflicts, ['OUTPUT_ALREADY_EXISTS'])
+        for image in result['images']:
+            self.assertEqual(c.sha256_file(Path(image['path'])), image['sha256'])
+
+    def test_candidate_image_export_recovers_after_a_published_directory_flush_failure(self):
+        out = 'reviews/flush-recovery'
+        target = self.root / out
+        flush = c.fsync_dir
+
+        def fail_parent(path):
+            if path == target.parent:
+                raise OSError('Synthetic parent directory flush failure.')
+            return flush(path)
+
+        with patch.object(c, 'fsync_dir', fail_parent), self.assertRaises(ProductionError) as caught:
+            artifact_review.export_candidate_image(self.root, self.run, self.candidate, out)
+        self.assertTrue(caught.exception.diagnostic.details['published'])
+        self.assertTrue((target / 'images.json').is_file())
+        result = artifact_review.export_candidate_image(self.root, self.run, self.candidate, out)
+        self.assertEqual(result['output'], str(target))
+
+    def test_corrupt_retained_candidate_is_not_exported_as_an_image(self):
+        loaded = workflow.read_run(self.root, self.run)
+        captured = workflow.find(loaded.rows, 'candidate', self.candidate)
+        (loaded.directory / 'objects' / captured['data']['files'][0]['sha256']).write_bytes(b'Corrupt saved image.')
+        with self.assertRaises(ValueError):
+            artifact_review.export_candidate_image(
+                self.root, self.run, self.candidate, 'reviews/corrupt-image')
+        self.assertFalse((self.root / 'reviews/corrupt-image').exists())
 
     def test_assessment_workspace_uses_frozen_sources_and_distinct_answers(self):
         view = workspace.workspace(self.root, self.run, phase='review', candidate=self.candidate)

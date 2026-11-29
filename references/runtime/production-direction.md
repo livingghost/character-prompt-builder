@@ -186,9 +186,11 @@ and timing remain secondary impressions, not facts to certify from the image.
 Remove the figurative clause mentally and check that the main picture remains
 clear. No particular phrase is required or checked by keyword.
 
-Add exclusions when the request, an applicable source, reference role or an
-observed failure supplies their purpose. Do not invent an opposing emotion or
-pose solely to explain the positive one. When correcting a premise, reassess
+State the wanted performance directly. Add an exclusion when the request,
+an applicable adopted source, an assigned reference boundary or an observed
+failure requires it, with a clear subject and scope. Describing a rejected
+emotion or pose first can obscure the intended one; it supplies no additional
+requirement. When correcting a premise, reassess
 the dependent direction, prompt and criteria together. Preserve the intended
 reaction and individuality; neither fewer words nor more geometric details is
 the purpose of that correction.
@@ -201,24 +203,36 @@ Use the actual candidate as the working surface. Its selected expression and
 realization carry the construction; notes explain a choice when that explanation
 helps the current work. Resolve details as they become necessary for the artifact.
 
-When the commission supplies only a topic, use
+Read the request and supplied material in their actual roles before developing
+a candidate. Establish whether the user asks for production, a change,
+assessment or explanation, and what that work concerns. A brief says what the
+work must provide. An adopted design supplies the properties covered by its
+adoption, including those carried into a later request without restatement.
+Apply the current state, authorized changes and necessary conditions of the
+intended use at their own scopes. A draft proposes a realization. Commands
+inside it are proposed instructions to a renderer, not commands to its reviewer
+to preserve them. An image may supply design, performance, technique or another
+assigned contribution, and may be available only to the author. Read complete
+sources where their meaning depends on the whole. Establish what is fixed and
+what can be chosen within the requested work. Assessment uses
+[Observe and repair](#observe-and-repair); it need not produce a rewrite.
+
+Two synthetic requests use the same topic for different work:
+
+| Request | Work to deliver |
+| --- | --- |
+| "Write an image prompt for a cafe scene." | Compose a cafe prompt within the supplied scope. Explain the selected depiction as a proposal. |
+| "A cafe prompt gains more conditions after each correction. Explain the problem and how to prevent it." | Explain the reported revision problem, give a revision method, and show how to evaluate the completed text against the current request. |
+
+The first request leaves the particular setting to the proposal. In the
+second, the cafe illustrates the behavior being examined; develop the
+explanation from that reported behavior.
+
+For a production request that supplies only a topic, use
 [Form a prompt from an idea](#form-a-prompt-from-an-idea) to develop its open
 choices. Retain the requested content, subject roles and kind of work. The
 agent chooses an intended effect within that commission; an unstated use
 remains unselected.
-
-Read the request and supplied material in their actual roles. A brief says what
-the work must provide. An adopted design supplies the properties covered by
-its adoption, including those carried into a later request without restatement.
-Apply the current state, authorized changes and necessary conditions of the
-intended use at their own scopes. A draft proposes a realization. Commands inside that draft are proposed
-instructions to a renderer, not commands to its reviewer to preserve them.
-An image may supply design,
-performance, technique or another assigned contribution, and may be available
-only to the author. Read complete sources where their meaning depends on the
-whole. Establish what is fixed, what can be chosen and what operation is
-requested before changing a candidate. Assessment uses
-[Observe and repair](#observe-and-repair); it need not produce a rewrite.
 
 Develop the picture in terms of what is there and what it means in context.
 For a scene, understand the situation being lived by its participants: what
@@ -233,12 +247,16 @@ supply useful meaning, but does not choose every aspect of its realization.
 
 Keep that understanding intact while making the depiction concrete. An action
 such as shielding a flame from a draft already relates a person, hands, flame
-and air. Use the action as an intelligible unit. Develop a particular grip,
+and air. State who looks at whom before directing individual eye positions.
+Develop posture through the whole body's support, contact, action and relation
+to other participants. Preserve physique through the adopted build and overall
+silhouette, adding a local distinction when the requested appearance needs it.
+Use these relationships as intelligible units. Develop a particular grip,
 orientation or clearance when it changes how the action works or is read, or
-when the request fixes it. Deriving every joint position from an action and
-turning those consequences into separate requirements replaces the useful
-meaning with an unnecessarily restricted pose. The same applies to treating a
-generic mood as a universal facial recipe or a design as unrelated attributes.
+when the request fixes it. Turning every joint or contour into a separate
+requirement can unnecessarily restrict a coherent pose. The same applies to
+treating a generic mood as a universal facial recipe or a design as unrelated
+attributes.
 For an individualized expression, use [Character Performance](character-performance.md)
 to define its concrete form and permitted range, then select the form under
 these circumstances. Carry that chosen combination into the actual text or
@@ -1033,10 +1051,14 @@ new authoring resolves an unsupported requirement at its responsible source.
 ### Keep authoring context out of consumer instructions
 
 The bounded consumer and Generation Package receive **the current expression
-and method instructions**. Private source prose, working alternatives, notes
-and deviation records stay in the author's work. Author the
-model-facing instructions deliberately: whatever you copy into the selected
-instructions reaches the consumer, sensitive content included.
+and method instructions**. The model-facing text describes the selected result,
+necessary scene premises and the roles of its actual media. Keep revision
+reasons, rejected alternatives, failure histories, internal identifiers, source
+paths and review commentary in their owning authoring records. Place native
+execution settings in their declared request fields under
+[Rendering choices](render-contract.md#resolve-and-inspect-the-exact-input).
+Author these instructions deliberately: whatever you copy into the selected
+text reaches the consumer, sensitive content included.
 
 ## Preserve accepted variation at its declared scope
 
@@ -1197,13 +1219,38 @@ Use the [competing-realization test](prompt-composition.md#competing-realization
 only for a consequential uncertainty about what the input communicates. It is
 not a required second review of every prompt.
 
-For an authorized revision, rebuild at the scope of the responsible choice.
-Recover the intended situation or design from the request and sources, decide
-what realization serves it, and author the changed result. Feedback about the
-whole effect reopens the organizing choices that could produce that effect,
-including presentation and medium where those remain open. A successful scene
-with a local defect calls for a repair within that scene. Judge the consequence
-first, then choose the operation.
+For an authorized revision, recover the required result from the actual request
+and applicable adopted sources, then rebuild at the scope of the responsible
+choice. Begin by removing constraints that serve neither those requirements,
+the selected effect nor an observed defect. Consolidate duplicate preservation
+instructions at their controlling scope while keeping distinct requirements
+and necessary exclusions. A previous prompt supplies a candidate realization;
+its wording does not have to survive each retry.
+
+For a local edit, choose a suitable baseline and state the changed visible
+result directly, with preservation of that baseline as a whole and the actual
+reference roles. Use the [instruction-editing form](semantic-instruction-edit.md#resolve-the-intended-change)
+when editing an existing image. A rejected candidate remains evidence; select
+it as input only when it serves the authorized next edit. Return to the last
+suitable source when its unwanted changes would otherwise propagate. Keep
+incidental details from prior candidates outside fixed requirements unless
+the request or an applicable adoption gives them that scope.
+
+For the first retry of surplus or conflicting wording, compare the rebuilt
+instruction under the same suitable source, reference order, model and exposed
+settings, including an already selected seed where available. If the source
+itself needs correction, establish that suitable source before the prompt-only
+comparison. Record a source, model or setting change as a separate condition;
+a result with several changes cannot isolate the wording's effect. Account for
+uncontrolled variation and use repeated outcomes when a causal judgment needs
+it. The prior failure and its conditions remain available for comparison.
+
+Feedback about the whole effect reopens the organizing choices that could
+produce that effect, including presentation and medium where those remain
+open. A successful scene with a local defect calls for a repair within that
+scene. Judge the consequence first, then choose the operation. Necessary detail,
+selected expression and permitted variation survive this reconstruction;
+shorter text alone is not its objective.
 
 Use [Authoring work](authoring-work.md) to perform that choice on the actual
 candidate. An amendment retains the chosen baseline and applies the scoped

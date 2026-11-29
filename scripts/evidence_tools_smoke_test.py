@@ -2,17 +2,60 @@
 """Executable, explicitly synthetic integration checks for evidence tools."""
 from __future__ import annotations
 import copy
+import io
 import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import artifact_review as ar
 import evaluation_evidence as ev
 import execution_contract as c
+import production_evidence as media
 import production_fixtures
 import production_operations as w
 import production_workflow_smoke_test as fixtures
+
+
+class ImagePresentationTests(unittest.TestCase):
+    def test_decoded_formats_supply_their_real_extensions_and_media_types(self):
+        from PIL import Image
+        for image_format, suffix, media_type in (
+                ('PNG', '.png', 'image/png'), ('JPEG', '.jpg', 'image/jpeg'),
+                ('WEBP', '.webp', 'image/webp'), ('GIF', '.gif', 'image/gif'),
+                ('TIFF', '.tiff', 'image/tiff')):
+            with self.subTest(image_format=image_format):
+                buffer = io.BytesIO()
+                Image.new('RGB', (7, 5), (60, 90, 120)).save(buffer, format=image_format)
+                raw = buffer.getvalue()
+                result = media.image_presentation(raw)
+                self.assertEqual((result['suffix'], result['media_type']), (suffix, media_type))
+                self.assertEqual((result['media']['format'], result['media']['width'],
+                                  result['media']['height']), (image_format, 7, 5))
+                self.assertEqual(ar.attachment(raw), (suffix, 'image'))
+
+    def test_image_headers_and_truncated_images_are_not_image_previews(self):
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGB', (7, 5), (60, 90, 120)).save(buffer, format='PNG')
+        for raw in (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'RIFF\x00\x00\x00\x00WEBP',
+                    buffer.getvalue()[:45]):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    media.image_presentation(raw)
+                self.assertNotEqual(ar.attachment(raw)[1], 'image')
+
+    def test_export_action_pins_an_absolute_studio_without_creating_output(self):
+        from contextlib import chdir
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'studio'
+            root.mkdir()
+            with chdir(folder):
+                action = ar.candidate_image_action(Path('studio'), 'synthetic-run', 'a' * 64)
+            self.assertEqual(action['argv'][action['argv'].index('--studio') + 1], str(root.resolve()))
+            self.assertEqual(list(root.iterdir()), [])
+            self.assertFalse(action['requires_author_input'])
 
 
 class EvidenceToolsTests(unittest.TestCase):
@@ -213,6 +256,12 @@ class EvidenceToolsTests(unittest.TestCase):
         ar.export(self.root, run, 'reviews/snapshot')
         with self.assertRaises(ValueError):
             ar.export(self.root, run, 'reviews/snapshot')
+
+    def test_candidate_image_export_requires_a_declared_image(self):
+        run, candidate = self.captured()
+        with self.assertRaisesRegex(ValueError, 'captured image candidate'):
+            ar.export_candidate_image(self.root, run, candidate['sha256'], 'reviews/text-as-image')
+        self.assertFalse((self.root / 'reviews/text-as-image').exists())
 
     def test_export_path_escape_and_canon_target(self):
         run, _ = self.captured()
