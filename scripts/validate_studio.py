@@ -222,7 +222,8 @@ def unshown_candidates(root: Path, characters: set[str], shown: set[tuple[str, s
     return errors
 
 
-def validate(root: Path) -> list[str]:
+def validate(root: Path, *, prepared_input: bool = False) -> list[str]:
+    """Validate the Studio structure and work trail, including artwork for a full audit."""
     errors: list[str] = []
     if not root.exists():
         return [f"the directory {root} does not exist"]
@@ -269,6 +270,17 @@ def validate(root: Path) -> list[str]:
     for character in on_disk:
         if character not in listed:
             errors.append(f"characters/{character} is on disk and not listed in {studio.MANIFEST}")
+    if not prepared_input:
+        errors.extend(_artwork_errors(root, listed, on_disk))
+    try:
+        errors.extend(work_ledger.check(root))
+    except (ValueError, OSError) as exc:
+        errors.append(f"work trail: {exc}")
+    return errors
+
+
+def _artwork_errors(root: Path, listed: list[str], on_disk: list[str]) -> list[str]:
+    errors: list[str] = []
     shown: set[tuple[str, str]] = set()
     for character in on_disk:
         home = root / "characters" / character
@@ -356,10 +368,6 @@ def validate(root: Path) -> list[str]:
     stale = studio.gallery_stale(root)
     if stale:
         errors.append(f"gallery: {stale}; python scripts/studio.py gallery rewrites it")
-    try:
-        errors.extend(work_ledger.check(root))
-    except (ValueError, OSError) as exc:
-        errors.append(f"work trail: {exc}")
     return errors
 
 

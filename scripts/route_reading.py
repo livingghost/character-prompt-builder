@@ -763,19 +763,20 @@ class _ReadingLedger:
     rows: tuple[dict, ...]
 
 
-def _read_ledger(path: Path) -> _ReadingLedger:
-    """Read current bytes on every call, including after acquiring a writer lock."""
-    if not path.exists():
-        return _ReadingLedger(b'', ())
-    raw = c.read(path)
+def _parse_ledger(raw: bytes, source: Path | str) -> _ReadingLedger:
     if raw and not raw.endswith(b'\n'):
-        raise ValueError(f'incomplete reading ledger: {path}')
+        raise ValueError(f'incomplete reading ledger: {source}')
     rows = []
     for line in raw.splitlines():
         if not line.strip():
-            raise ValueError(f'empty reading ledger row: {path}')
+            raise ValueError(f'empty reading ledger row: {source}')
         rows.append(_checked_ledger_row(line))
     return _ReadingLedger(raw, tuple(rows))
+
+
+def _read_ledger(path: Path) -> _ReadingLedger:
+    """Read current bytes on every call, including after acquiring a writer lock."""
+    return _parse_ledger(c.read(path) if path.exists() else b'', path)
 
 
 def ledger_rows(path: Path) -> list[dict[str, Any]]:
@@ -1215,13 +1216,11 @@ def issue(route: str, features: list[str] | None = None, *, execution: str, root
     return issued
 
 
-def _find_row(record: dict, ledgers: list[Path]) -> dict:
+def _find_row(record: dict, ledgers: list[Path], *, issuance: bytes | None = None) -> dict:
     key_hash = c.digest(_hex(record.get('reading_key'), 32, 'reading key').encode('ascii'))
-    matching = []
-    for path in dict.fromkeys(ledgers):
-        for row in _read_ledger(path).rows:
-            if row['key_sha256'] == key_hash:
-                matching.append(row)
+    acquired = ((_parse_ledger(issuance, 'saved reads.jsonl'),) if issuance is not None
+                else (_read_ledger(path) for path in dict.fromkeys(ledgers)))
+    matching = [row for ledger in acquired for row in ledger.rows if row['key_sha256'] == key_hash]
     if not matching:
         raise ValueError('reading key has no issuance row in the selected ledgers')
     if any(not same_manifest(row, record) for row in matching):
@@ -1240,6 +1239,7 @@ def validate_record_content(record: Any) -> None:
 
 def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path] | None = None,
                           studio: Path | None = None, package_root: Path | None = None,
+                          issuance: bytes | None = None,
                           routes: set[str] | None = None, features: list[str] | None = None,
                           operation: str | None = None, execution: str | None = None,
                           scope: str | None = None, source_kind: str | None = None,
@@ -1257,7 +1257,8 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
     validate_record_content(record)
     if routes is not None and record['route'] not in routes:
         raise ValueError('reading route must be one of: ' + ', '.join(sorted(routes)))
-    row = _find_row(record, ledgers if ledgers is not None else ledger_candidates(studio=studio, package_root=package_root))
+    row = _find_row(record, ledgers if ledgers is not None else ledger_candidates(studio=studio, package_root=package_root),
+                    issuance=issuance)
     selected_features = features if features is not None else record['features']
     read_source = _read_once(root, read_source)
     documents = DocumentReader(read_source)

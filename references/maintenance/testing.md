@@ -46,6 +46,21 @@ includes all of its tests under that concurrent workload. Selected-case profiles
 identify call owners separately and do not replace complete-suite timings or
 measure another operating system's I/O latency.
 
+To reproduce one unittest case, name its module, class and method.
+
+```bash
+python scripts/run_checks.py --case test_production_variation.VariationTests.test_parameter_variant_needs_no_candidate_or_claim
+```
+
+The log names the method and reports its result, including a failure for a
+missing method. The case uses a private source tree and pack runtime. Its
+interpreter compiles only the source it imports. Use `--only SUBSTRING` for
+a complete matching suite and the default invocation for the full check.
+
+The Windows session-hook tests try Bash on PATH and the Bash distributed with
+the selected Git installation. They check that the shell can read a Windows
+fixture path before running the generated hook with its test environment.
+
 ### Keep the tested revision reproducible
 
 Regenerate host guides, manifests and implementation indexes from their declared
@@ -90,9 +105,10 @@ to acquire a particular global lock. A shared prepared test template is
 immutable; each test owns a copied Studio and restores its mutable runtime
 settings before use.
 
-Build a completed precondition once at class scope when the tests exercise the
-operations that follow it. `production_case_fixtures.CaseTemplate` copies the
-Studio and mutable metadata for each case. The template retains its original
+Build a completed precondition on the first test that needs a copy and keep
+it for the class. A selection of cold cases builds only its private Studios.
+`production_case_fixtures.CaseTemplate` copies the Studio and mutable metadata
+for each case that uses the template. The template retains its original
 pack paths; cases that modify those packs or their runtime state use
 `cold_case` to construct a private runtime. Keep complete construction in the
 tests that verify that boundary. Create absolute media bindings after copying,
@@ -234,7 +250,7 @@ state and an empty cache. Tests of product concurrency still share their selecte
 Studio or runtime inside the owning command.
 
 The runner compiles the copied Python sources once into checked-hash import
-caches inside that disposable tree. Commands use `PYTHONDONTWRITEBYTECODE=1`
+caches inside that disposable tree for suite runs. Commands use `PYTHONDONTWRITEBYTECODE=1`
 and the default cache location, so they can read those caches without creating
 new ones. Existing standard-library caches remain available. An edited source
 is compiled again even if its size and modification time did not change.

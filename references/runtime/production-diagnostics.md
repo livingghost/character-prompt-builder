@@ -247,12 +247,12 @@ The compiler reports problems of the continuity record in the `visual-continuity
 | `CHANGES_UNKNOWN_FIELD` | A changed field is not declared mutable. |
 | `CHANGES_TYPE_INVALID` | A changed value breaks the field's schema. `expected` gives that schema; its references resolve under `schemas/`. Task-owned fields use the current complete task schema. Correct the value in `--changes-file` and rerun `variant`. |
 | `CHANGES_NO_OP` | A changed value equals the current one; use `repeat` for another run. |
-| `CHANGES_CONFLICT` | The changes set both a complete specification and its execution-mode field. |
+| `CHANGES_CONFLICT` | Select one owner for a specification and its execution mode. For a literal prompt edit, select a nonempty passage that occurs exactly once in the source run's delivery. |
 | `CHANGES_PATH_INVALID` | A `{"path": ...}` value names a missing or unreadable document. |
 | `TARGET_CHANGE_REQUIRED` | A change names a model, service or target, or a specification with another `target_model`; the action names `retarget`. |
 | `CANDIDATE_NOT_FOUND` | A `--candidate` names no candidate of the source run. |
 | `VARIANT_NOT_APPLICABLE` | The source run has no compiled model request. |
-| `REPEAT_INPUT_MISMATCH` | A repeated preparation did not keep the authored input: the task, a source or a reference differs from what the run pinned. Restore that content, or declare the difference with `variant`. |
+| `REPEAT_INPUT_MISMATCH` | The compiled authored input or semantic request differs from the selected run. Compare the two digests in `expected` and `actual`. Declare an intended difference with `variant`. |
 | `RETARGET_NOT_APPLICABLE` | The source run or the new input has no exact prepared dispatcher or external image request. |
 | `RETARGET_NO_OP` | Neither the target nor the pack runtime changed. |
 | `RETARGET_SCOPE_MISMATCH` | The new task changes the work task or the production series. |

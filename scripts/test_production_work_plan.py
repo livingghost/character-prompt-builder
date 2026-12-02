@@ -142,10 +142,17 @@ class WorkPlanTests(unittest.TestCase):
         self.assertEqual(store.event_rows(self.root, self.run), events)
 
     def test_prepare_only_finishes_without_selection_or_new_submission(self):
+        import validate_studio
         path = self.plan('prepared-input')
         before = store.event_rows(self.root, self.run)
+        import studio_workspace
+        studio_workspace.add_character(self.root, 'other', 'general')
+        (self.root / 'characters/other/sheet/sheet-data.json').unlink()
+        self.assertTrue(any('characters/other: sheet/sheet-data.json' in error
+                            for error in validate_studio.validate(self.root)))
         report = plans.advance(self.root, path)
         self.assertEqual(report['state'], 'complete', report)
+        self.assertEqual(report['verification'], {'ok': True, 'scope': 'prepared-input'})
         self.assertEqual(before, store.event_rows(self.root, self.run))
 
     def test_plan_operations_detect_saved_publication_edits_between_calls(self):

@@ -131,7 +131,7 @@ use the saved plan action. Given its plan file, `plan` inspects historical resul
 or refreshes changed pending judgments. Phase commands below inspect and repair
 their specific owners.
 
-For retained input edits, use `--from-run RUN --operation amend`, the actual
+For broader retained edits, use `--from-run RUN --operation amend`, the actual
 request and repeatable `--retain OWNER --change SCOPE`. The plan initializes
 `work-basis.json.change_scope` as the declaration owner. The runtime unions it
 with actual editable differences, selects complete amendment sections and
@@ -243,7 +243,7 @@ and execution plan together. Actual author authorization supplies decisions for
 `draft-execution` and `execute`. Execution verifies authority, claims the
 operation, performs the handoff and records media. `resume` recovers the same
 interrupted operation; `status` exposes submission, media and next command.
-`variant` prepares changed input; `repeat` prepares another run of the same input.
+`variant` prepares field changes or `--replace-text OLD NEW`. `repeat` prepares the same input.
 Offering-attributed parameter contracts constrain requests before sending.
 To change model or service, reopen with `draft-inputs --from-run --operation amend --model --service`
 under [Change the target](references/runtime/production-variation.md#change-the-target-explicitly).

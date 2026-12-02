@@ -158,6 +158,29 @@ class Runner(unittest.TestCase):
         (pack / "records" / "record.json").write_text("{broken synthetic record", encoding="utf-8")
         return source, pack
 
+    def test_one_named_case_runs_in_the_private_tree_and_reports_a_missing_method(self):
+        source = self.runner_source()
+        (source / "scripts/test_focused.py").write_text(
+            "import os, unittest\nfrom pathlib import Path\n"
+            "class Focus(unittest.TestCase):\n"
+            "    def test_selected(self):\n"
+            "        self.assertTrue((Path(os.environ['CPB_HOME']) / 'pack-state.json').is_file())\n"
+            "        self.assertTrue((Path.cwd().parent / 'MANIFEST.json').is_file())\n"
+            "    def test_sibling(self):\n        self.fail('unselected sibling ran')\n",
+            encoding="utf-8")
+        with mock.patch.object(run_checks, "ROOT", source), \
+                mock.patch.object(run_checks, "SCRIPTS", source / "scripts"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for method, expected in (("test_selected", 0), ("test_absent", 1)):
+                with self.subTest(method=method):
+                    name = "test_focused.Focus." + method
+                    out = self.out / method
+                    self.assertEqual(run_checks.main(["--case", name, "--out", str(out)]), expected)
+                    summary = json.loads((out / "summary.json").read_bytes())
+                    self.assertEqual(summary["bytecode_files"], 0)
+                    self.assertEqual([(row["label"], row["exit"]) for row in summary["commands"]], [(name, expected)])
+                    self.assertIn("Ran 1 test", Path(summary["commands"][0]["log"]).read_text(encoding="utf-8"))
+
     def test_commands_run_at_the_same_time(self):
         folder = self.work / "barrier"
         folder.mkdir()
@@ -598,6 +621,14 @@ class Inventory(unittest.TestCase):
         self.assertTrue(lines[1].startswith("python scripts/default_release_smoke_test.py ."))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             run_checks.main(["--list", "--only", "no command has this text"])
+
+    def test_case_selection_names_a_method_in_one_of_the_listed_test_modules(self):
+        name = "run_checks_smoke_test.Inventory.test_list_prints_every_command_without_running_one"
+        self.assertEqual(["cd scripts && python -m unittest -v " + name], self.list_output("--case", name))
+        for options in (["--case", "test_missing.Tests.test_work"], ["--case", "run_checks_smoke_test.Inventory"],
+                        ["--case", name, "--only", "smoke"]):
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run_checks.main(["--list", *options])
 
     def test_default_output_is_created_inside_the_repository(self):
         with tempfile.TemporaryDirectory(prefix="runner-default-output-") as temporary:

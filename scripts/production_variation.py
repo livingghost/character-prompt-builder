@@ -115,7 +115,9 @@ def _basis(rows: list[dict], run: str, candidates: Sequence[str]) -> list[dict]:
 
 
 def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bool = False,
-           candidates: Sequence[str] = ()) -> dict:
+           candidates: Sequence[str] = (), replace_text: Sequence[str] | None = None,
+           reason: str | None = None, task_id: str | None = None, reading_key: str | None = None,
+           reading_options: dict | None = None, settings=None) -> dict:
     import production_operations as workflow
     import production_compiler as compiler
     import runtime_snapshot
@@ -128,18 +130,43 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         raise ProductionError('VARIANT_NOT_APPLICABLE', 'Input derivation needs a compiled model request.', phase='variation',
             required_action='Derive a variant or repeat from a dispatcher run. Revise this run through draft-inputs --from-run, '
                             'then follow inspect-inputs for that draft.')
-    runtime_inputs=runtime_snapshot.compilation_inputs(root,mode='variant' if changes_file is not None else 'repeat',
-        parent=prepared['runtime_snapshot'],run=run)
+    variant = changes_file is not None or replace_text is not None
     basis = _basis(rows, run, candidates)
     plan = loaded.artifacts['execution-plan.json']
     task = copy.deepcopy(prepared['task'])
     task.pop('execution_decisions', None)
+    import work_ledger
+    current_task = work_ledger.require_open(root) if prepare or task_id is not None else None
+    if task_id is not None and task_id != current_task['task_id']:
+        raise ProductionError('TASK_CHANGED', 'The selected destination task is not the open work task.',
+            phase='variation', run=run, expected=current_task['task_id'], actual=task_id,
+            required_action='Inspect work_ledger.py show and select the intended open task with --task-id.')
+    if task_id is not None and task_id != task['task_id']:
+        task['task_id'] = task_id
+        task['authority'] = None
     prior_work = c.decode(_captured(loaded, task['work_basis']))
     fields = plan['mutable_fields']
     changes = {}
-    reason = 'Intentional additional run of the same fixed input.'
     request = None
-    if changes_file is not None:
+    if replace_text is not None:
+        if changes_file is not None or len(replace_text) != 2 or not (isinstance(reason, str) and reason.strip()):
+            raise ValueError('Supply one OLD and NEW passage with --replace-text and its --reason.')
+        old, new = replace_text
+        if 'prompt' not in fields:
+            raise ProductionError('CHANGES_UNKNOWN_FIELD', 'This input has no mutable prompt.', phase='variation',
+                run=run, expected=sorted(fields), required_action='Select a run with a mutable prompt or change one of its declared fields.')
+        prompt = _captured(loaded, task['delivery']['path']).decode('utf-8')
+        from production_change_scope import replace_prompt_passage
+        try:
+            changes = {'prompt': replace_prompt_passage(prompt, old, new)}
+        except ValueError as exc:
+            raise ProductionError('CHANGES_CONFLICT', str(exc),
+                phase='variation', run=run, file=task['delivery']['path'],
+                required_action='Read the source run\'s delivery.txt and supply one unique, nonempty OLD passage, including enough surrounding text to locate it.') from exc
+        request = c.encoded({'replace_text': {'old': old, 'new': new}, 'reason': reason}).decode('utf-8')
+    elif reason is not None:
+        raise ValueError('--reason belongs to --replace-text. Supply the reason for a changes file in that file.')
+    elif changes_file is not None:
         try:
             request_raw = c.read_input_bytes(changes_file, root=root)
             selected = c.decode(request_raw)
@@ -149,6 +176,8 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
             raise ProductionError('INPUT_SCHEMA_INVALID', str(exc), phase='variation', file=str(changes_file),
                 required_action='Supply {"changes": {FIELD_ID: value}, "reason": text} as UTF-8 JSON.') from exc
         changes, reason = selected['changes'], selected['reason']
+    else:
+        reason = 'Intentional additional run of the same fixed input.'
     generation = task.get('generation')
     parameters = c.decode(_captured(loaded, generation['parameters'])) if (generation or {}).get('parameters') else {}
     spec = c.decode(_captured(loaded, generation['production_spec'])) if (generation or {}).get('production_spec') else {}
@@ -329,15 +358,22 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         path = materialize_file(task, derived, prefix, field=field, filename=file, raw=raw)
         _redirect_source(task, before, path, acquired=prior_work['sources'])
     task_path = prefix + '/task.json'
+    if reading_key is not None:
+        if not variant or 'route-reading' in changes:
+            raise ValueError('Use one reading selector for a variant: --reading-key or a route-reading field.')
+        import route_reading
+        issued = route_reading.resolve_issuance(reading_key, studio=root)
+        replaced.add(task['route_reading'])
+        derived['route-reading.json'] = c.encoded(route_reading.draft_record(issued))
+        task['route_reading'] = prefix + '/route-reading.json'
     derived['task.json'] = c.encoded(task)
-    if changes_file is not None:
+    if variant:
         derived['requested-changes.json'] = c.encoded({'changes': changes, 'reason': reason})
     parent = {'run': run, 'input_sha256': prepared['input_sha256'], 'request_sha256': plan['request_sha256'],
-              'kind': 'variant' if changes_file is not None else 'repeat', 'reason': reason, 'changes': difference,
+              'kind': 'variant' if variant else 'repeat', 'reason': reason, 'changes': difference,
               'basis': basis}
     # Select each unchanged input owner from the captured parent revision.
     # Explicit replacements acquire their own current source graphs.
-    import work_ledger
     import shutil
     from production_saved_inputs import CapturedInputs
     current_fields = {TASK_FIELDS.get(field, DOCUMENT_FIELDS.get(field, field)) for field in changes}
@@ -345,7 +381,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         current_fields.add('delivery')
     retained = CapturedInputs(root, loaded).selected(task, current_paths=replaced,
                                                    current_fields=current_fields, inherit_task_inputs=True)
-    if changes_file is not None:
+    if variant:
         import production_authoring_work
 
         def read_current(path):
@@ -360,28 +396,67 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
             return {'task': copy.deepcopy(selected_task),
                     'delivery': read(selected_task['delivery']['path']).decode('utf-8'), 'documents': documents}
 
-        before = content(prepared['task'], lambda path: _captured(loaded, path))
+        def read_parent(path):
+            return _captured(loaded, path)
+
+        change_scope = None
+        if replace_text is not None:
+            from production_reading_scope import task_selection
+            before = task_selection(root, prepared['task'], read_parent, compare_amend=True)
+            change_scope = {'change': ['rendition'], 'retain': []}
+        else:
+            before = content(prepared['task'], read_parent)
         current = content(task, read_current)
         task, work_files = production_authoring_work.amend_task(prior_work, task=task,
             baseline=before, request=request, delivery=current['delivery'], documents=current['documents'],
-            read_source=read_current, out_dir=prefix)
+            read_source=read_current, out_dir=prefix, change_scope=change_scope)
         derived.update(work_files)
         derived['task.json'] = c.encoded(task)
         retained.task = task
         retained.current_fields.add('work_basis')
-    current_task = work_ledger.require_open(root) if prepare else None
+    runtime_inputs = runtime_snapshot.compilation_inputs(root, mode='variant' if variant else 'repeat',
+        parent=prepared['runtime_snapshot'], run=run, settings=settings)
     compiled = compiler.compile_task(root, task_path, persist=prepare, identity=identity,
                                      runtime_inputs=runtime_inputs, derived=derived, retained_inputs=retained)
     if not compiled.report['publishable']:
+        if variant and any(row['code'] == 'READING_SOURCES_CHANGED' for row in compiled.report['diagnostics']):
+            import io
+            import secrets
+            import route_reading
+            from production_reading_scope import from_task
+            pack = runtime_inputs.runtime.settings
+            options = reading_options or {}
+            runtime = {'state_file': str(pack.state_file), 'cache_dir': str(pack.cache_dir),
+                       'managed_root': str(pack.managed_root), 'extra_roots': [str(path) for path in pack.roots]}
+            with runtime_inputs.runtime.using():
+                selection = from_task(root, task, read_source=read_current)
+                index = route_reading.read_page(route=task['route'], features=task['features'], studio=root,
+                    operation='prepare', execution=task['execution'], model=plan['model'], service=plan['service'],
+                    authoring_scope=selection, runtime=runtime, navigation=True,
+                    reading_context=options.get('reading_context') or secrets.token_hex(16),
+                    page_bytes=options.get('page_bytes') or route_reading.DEFAULT_PAGE_BYTES,
+                    host_page_bytes=options.get('host_page_bytes'), stream=io.StringIO())
+            action = index['actions']['all']
+            action['argv'].extend(['--view', 'text'])
+            compiled.report['next_action'] = action
+            for row in compiled.report['diagnostics']:
+                if row['code'] == 'READING_SOURCES_CHANGED':
+                    row['required_action'] = ('Follow next_action through the complete reading, then repeat this variant '
+                                              'with --reading-key and the returned reading.key.')
         raise CompilationError(compiled.report)
     try:
         notices = _implementation_notices(run, loaded.implementation_dependencies, compiled.implementation_dependencies)
-        if changes_file is None and (compiler.authored_input_digest(compiled.prepared, compiled.consumer)
-                                     != compiler.authored_input_digest(prepared, loaded.consumer)):
-            raise ProductionError('REPEAT_INPUT_MISMATCH',
-                'Repeated preparation did not retain the authored input.', phase='variation',
-                required_action='Inspect the reported input and current compilation requirements. Use variant or '
-                                'draft-inputs --from-run to declare an intended change to the retained input.')
+        if not variant:
+            original = prepared if task_id is None else {**prepared, 'task': {**prepared['task'], 'task_id': task_id}}
+            expected = {'authored_input_sha256': compiler.authored_input_digest(original, loaded.consumer),
+                        'request_sha256': plan['request_sha256']}
+            actual = {'authored_input_sha256': compiler.authored_input_digest(compiled.prepared, compiled.consumer),
+                      'request_sha256': compiled.execution_plan['request_sha256']}
+            if actual != expected:
+                raise ProductionError('REPEAT_INPUT_MISMATCH',
+                    'Repeated preparation differs from the saved input or semantic request.', phase='variation',
+                    run=run, expected=expected, actual=actual, required_action='Compare the reported input and request '
+                    'digests. Declare an intended change with variant or draft-inputs --from-run.')
         if prepare:
             result = compiler.publish_compilation(root, compiled, parent=parent, current_task=current_task)
         else:
@@ -505,5 +580,11 @@ def retarget(root: Path, run: str, task_file: str | None = None, *, choices: str
 def command(args, parser):
     if args.command == 'retarget':
         return retarget(args.root, args.source_run, args.task, choices=args.choices, reason=args.reason, prepare=args.prepare)
+    from pack_runtime_cli import has_pack_runtime_arguments, resolve_pack_runtime
+    settings = resolve_pack_runtime(parser, args).settings if has_pack_runtime_arguments(args) else None
+    from route_reading import resolve_context_options
     return derive(args.root, args.source_run, changes_file=getattr(args, 'changes_file', None), prepare=args.prepare,
-                  candidates=getattr(args, 'candidate', []))
+                  candidates=getattr(args, 'candidate', []), replace_text=getattr(args, 'replace_text', None),
+                  reason=getattr(args, 'reason', None), task_id=args.task_id,
+                  reading_key=getattr(args, 'reading_key', None), reading_options=resolve_context_options(args),
+                  settings=settings)

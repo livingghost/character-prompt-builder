@@ -22,6 +22,10 @@ view refresh and work completion through their existing owners.
 
 ## Begin and continue
 
+For an intentional repeat or a literal edit to a prepared dispatcher prompt,
+use the [variant and repeat commands](production-variation.md#input-variants-and-intentional-repeats).
+They can prepare a new run directly from the saved input.
+
 Run these commands in the locked Skill environment. `STUDIO` is an initialized
 Studio. Select one source and its result directly; the runtime writes the plan
 request and its bindings. For new authored work:
@@ -602,8 +606,12 @@ Each ready item can progress while another awaits a judgment or external result.
 ## Finish and recover work
 
 Formal result records satisfy their explicitly bound work steps. After the
-commissioned results exist, the plan refreshes derived Studio views, validates
-them and records the verified completion of its owning task.
+commissioned results exist, the plan records the verification scope. A plan
+whose items all request `prepared-input` verifies each saved publication, the
+Studio structure, work trail and activity timeline. Its verification scope is
+`prepared-input`. Other result scopes refresh the Studio views and run the
+full audit with verification scope `studio`. The whole-Studio audit remains
+available with `python scripts/validate_studio.py STUDIO`.
 Completion checks the selected draft, actual run and recorded destination
 before applying those milestones. A suspended plan can complete its own work
 without closing another active task. Open questions and failed view validation

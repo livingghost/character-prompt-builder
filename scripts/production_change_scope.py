@@ -7,6 +7,7 @@ The declaration supplies neither source authority nor permission to publish.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import execution_contract as c
@@ -415,6 +416,28 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     }
 
 
+def replace_prompt_passage(prompt: str, old: str, new: str) -> str:
+    start = prompt.find(old)
+    if not old or start < 0 or prompt.find(old, start + 1) >= 0:
+        raise ValueError('The selected passage must occur exactly once in the saved prompt.')
+    return prompt[:start] + new + prompt[start + len(old):]
+
+
+def _matches_requested_passage(request: str | None, before: dict, after: dict) -> bool:
+    """Compare the declared literal replacement and every other rendition field."""
+    try:
+        declaration = json.loads(request or '')
+        if not isinstance(declaration, dict) or set(declaration) != {'replace_text', 'reason'}:
+            return False
+        passage = declaration['replace_text']
+        if not isinstance(passage, dict) or set(passage) != {'old', 'new'}:
+            return False
+        text = replace_prompt_passage(before['delivery'], passage['old'], passage['new'])
+        return {**before, 'delivery': text} == after
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
 def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=None) -> dict:
     declaration = basis.get('change_scope')
     if declaration is None:
@@ -437,6 +460,9 @@ def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=
             previous = _snapshot(root, baseline, previous_task, basis=basis, read_source=read_source, retained=True)
             current = _snapshot(root, choices, task, basis=basis, read_source=read_source)
             observed.update(key for key in current if current[key] != previous[key])
+            if (observed == {'rendition'} and declaration['change'] == ['rendition']
+                    and _matches_requested_passage(basis['request'], previous['rendition'], current['rendition'])):
+                observed = {'rendition.passage'}
     except (ValueError, OSError, TypeError, KeyError, AttributeError, IndexError) as exc:
         # Unknown sources cannot be treated as proof of unchanged content.
         observed.add('unknown')

@@ -272,6 +272,28 @@ def _protected(task: dict, protected: set[str]) -> tuple[list, list, set[str]]:
             allowances, selected)
 
 
+def _retain_cited_brief(task: dict, basis: dict, request: str | None, applications: dict) -> None:
+    """A new commission can retain decisions that cite the previous brief as evidence."""
+    if basis['request'] is None or basis['request'] == request:
+        return
+    ident = 'request:' + c.digest(basis['request'].encode('utf-8'))
+    if not any(row['id'] == ident and row['disposition'] == 'applied' for row in task['sources']):
+        return
+    cited = set()
+    for decision in task['direction']['decisions']:
+        cited.update(decision['basis'])
+        cited.add(decision['realization']['capability_source'])
+        cited.update(row['source'] for row in decision['deviations'])
+    for allowance in task['direction']['source_allowances']:
+        cited.add(allowance['source'])
+        cited.add(allowance['scope'].get('source'))
+    for criterion in task['criteria']:
+        cited.add((criterion.get('origin') or {}).get('source'))
+        cited.update(row['source'] for row in criterion.get('identity_bindings', []))
+    if ident in cited and all(row['source'] != ident for row in applications.values()):
+        applications[ident] = {'source': ident, 'pointer': ''}
+
+
 def begin(choices: dict, *, task: dict, operation: str, request: str | None,
           read_source, prior_basis: dict | None = None, applied_sources: list[str] | None = None,
           protected_criteria: set[str] = frozenset(), route: str | None = None,
@@ -328,6 +350,8 @@ def begin(choices: dict, *, task: dict, operation: str, request: str | None,
         selected_requirements.extend(more_requirements)
         for ident, rows in more_subjects.items():
             subjects[ident] = list(dict.fromkeys([*subjects.get(ident, []), *rows]))
+        if operation == 'amend':
+            _retain_cited_brief(current_task, prior_basis, request, applications)
     if request is not None:
         raw = request.encode('utf-8')
         ident = 'request:' + c.digest(raw)
@@ -399,7 +423,8 @@ def project(basis: dict, choices: dict, out_dir: str) -> tuple[dict, dict[str, b
         path = (Path(out_dir) / name).as_posix()
         files[name] = raw
         source = copy.deepcopy(original) if original is not None else {
-            'id': ident, 'role': 'definition' if selection['subjects'] else 'reference',
+            'id': ident, 'role': 'brief' if origin.get('kind') == 'current-request'
+                else 'definition' if selection['subjects'] else 'reference',
             'disposition': 'applied', 'locator': 'whole source',
             'reason': 'Current authoring application of the acquired source.'}
         source.update(id=ident, path=path, disposition='applied')
@@ -538,7 +563,8 @@ def projection_diagnostics(basis: dict, choices: dict, *, projected: dict | None
 
 
 def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
-               delivery: str, documents: dict, read_source, out_dir: str) -> tuple[dict, dict[str, bytes]]:
+               delivery: str, documents: dict, read_source, out_dir: str,
+               change_scope: dict | None = None) -> tuple[dict, dict[str, bytes]]:
     """Acquire a bounded task edit through the same current-application owner.
 
     The task carries the explicitly edited source selections. Prior acquired
@@ -571,6 +597,7 @@ def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
         if row['disposition'] == 'applied':
             selected.add(ident)
     applications, subjects, requirements = _applications(selected_records, selected)
+    _retain_cited_brief(task, basis, request, applications)
     for ident in basis['requirements']:
         application = basis['applications'][ident]
         if (sources[application['source']].get('origin') or {}).get('kind') == 'protected-requirements':
@@ -582,6 +609,8 @@ def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
     work = authoring_work.begin_work(operation='amend', request=request, sources=sources,
         applications=applications, subjects=subjects, requirements=list(dict.fromkeys(requirements)),
         baseline=baseline, focus=basis['focus'])
+    if change_scope is not None:
+        work['basis']['change_scope'] = change_scope
     work = authoring_work.replace_content(work, {'task': copy.deepcopy(task),
         'delivery': delivery, 'documents': copy.deepcopy(documents)})
     choices = {'authoring': {'task': copy.deepcopy(task), 'documents': copy.deepcopy(documents),

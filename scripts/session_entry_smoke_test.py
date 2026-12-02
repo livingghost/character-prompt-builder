@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import cache
 from pathlib import Path
 from unittest import mock
 
@@ -55,6 +56,33 @@ def snapshot(root: Path) -> dict:
             ("directory", path.stat().st_mtime_ns) if path.is_dir() else
             ("file", path.stat().st_mtime_ns, hashlib.sha256(path.read_bytes()).hexdigest())
             for path in root.rglob("*")}
+
+
+@cache
+def windows_hook_shell() -> Path | None:
+    """Find a Bash that can read the Windows paths passed to the host hook."""
+    git = shutil.which("git")
+    on_path = shutil.which("bash")
+    candidates = []
+    if on_path:
+        candidates.append(Path(on_path))
+    if git:
+        candidates.append(Path(git).parent.parent / "bin/bash.exe")
+    tried = []
+    for shell in dict.fromkeys(candidates):
+        if shell.is_file():
+            tried.append(str(shell))
+            try:
+                probe = subprocess.run([str(shell), "--noprofile", "--norc", "-c",
+                                        'test -r "$1"', "hook-shell", Path(__file__).resolve().as_posix()],
+                                       capture_output=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if probe.returncode == 0:
+                return shell
+    if tried:
+        raise RuntimeError("No Bash could read the Windows hook fixture. Checked " + ", ".join(tried))
+    return None
 
 
 class SessionEntry(unittest.TestCase):
@@ -352,7 +380,7 @@ class SessionEntry(unittest.TestCase):
     def invoke_hook(self, command: str, **kwargs):
         if os.name == "posix":
             return subprocess.run(command, shell=True, **kwargs)
-        bash = shutil.which("bash")
+        bash = windows_hook_shell()
         if bash is None:
             self.skipTest("the host hook needs a POSIX shell")
         return subprocess.run([bash, "-c", command], **kwargs)

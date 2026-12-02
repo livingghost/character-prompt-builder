@@ -318,7 +318,7 @@ def from_choices(root: Path, path: str, *, selected_stage: str | None = None,
     return (*result, choices) if include_choices else result
 
 
-def _task_selection(root: Path, task: dict, read_source, *, compare_amend: bool = False) -> dict:
+def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool = False) -> dict:
     """Read a completed task's actual selectors, without a reading receipt."""
     from production_authoring import DOCUMENTS, TEXT_DOCUMENTS, GENERATED_TASK_FIELDS
     from production_target import extract
@@ -390,7 +390,7 @@ def from_task(root: Path, task: dict, *, read_source=None) -> dict:
     """
     read_source = read_source or (lambda path: c.read(c.local(root, path)))
     basis = c.decode(read_source(task['work_basis']))
-    choices = _task_selection(root, task, read_source, compare_amend=basis.get('change_scope') is not None)
+    choices = task_selection(root, task, read_source, compare_amend=basis.get('change_scope') is not None)
     context = None
     baseline = basis.get('baseline') or {}
     previous_task = (baseline.get('authoring') or {}).get('task') or baseline.get('task')
@@ -400,7 +400,7 @@ def from_task(root: Path, task: dict, *, read_source=None) -> dict:
                 previous = _selected_target_identity(root, baseline.get('target') or {}, previous_task,
                                                      baseline.get('external') or {}, read_source=read_source)
             else:
-                prior = _task_selection(root, previous_task, read_source)
+                prior = task_selection(root, previous_task, read_source)
                 previous = _selected_target_identity(root, prior.get('target') or {}, previous_task,
                                                      prior.get('external') or {}, read_source=read_source)
             context = {'derived_from': {'source_run': {'target_identity': previous}}}

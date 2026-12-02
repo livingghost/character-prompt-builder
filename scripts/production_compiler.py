@@ -407,7 +407,8 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
                      file=task_path, pointer='$.recording')
     import route_reading
     checks.check('route-reading', lambda: route_reading.require_task_reading(
-        c.decode(captured[task['route_reading']]), studio=root, task=task, read_input=cached),
+        c.decode(captured[task['route_reading']]), studio=root, task=task, read_input=cached,
+        issuance=retained_inputs.reading_issuance(task['route_reading']) if retained_inputs is not None else None),
         requires=[dependency('$.route_reading'),'task-contract'] + (['runtime-resolution'] if dispatcher else []),
         file=files.get('$.route_reading'), pointer='$.route_reading',
         required_action='Read the complete contract for this operation and selected target, then use its issued reading.')
@@ -1157,6 +1158,10 @@ def compile_task(root: Path, task_path: str, *, persist: bool=False, identity: s
                     raise ValueError('authoring source changed during compilation: ' + path)
                 prepared['dependencies'].append(dependency(dependency_space(path),path,raw))
                 blobs[c.digest(raw)]=raw
+            if retained_inputs is not None and runtime_inputs is not None and runtime_inputs.mode == 'repeat':
+                for row, raw in retained_inputs.repeat_dependencies(prepared['dependencies']):
+                    prepared['dependencies'].append(row)
+                    blobs[row['sha256']] = raw
             prepared['dependencies']=list({(row['space'],row['path']):row for row in prepared['dependencies']}.values())
             checks.record('source-validation','passed')
             prepared['runtime_snapshot']=None

@@ -11,19 +11,21 @@ Use English prompts/retrieval and the user's language. Preserve meaning, modifie
 
 ## Mandatory execution environment
 
-`<skill-root>` is this installed `SKILL.md`'s absolute directory. Run scripts in its complete locked environment:
+`<skill-root>` is the absolute directory of the installed `SKILL.md`. Check its locked environment:
 
 ```bash
 uv run --project <skill-root> --locked python <skill-root>/scripts/check_dependencies.py
 ```
 
-Explicit runtime commands synchronize packages; session startup only reports readiness. Add `--capability sheet` for fonts or `--capability temporal-media` for FFprobe. Resolve requirements under [Dependencies](DEPENDENCIES.md).
+Runtime commands synchronize packages. Session startup reports readiness. Check fonts with `--capability sheet`, FFprobe with `--capability temporal-media`. See [Dependencies](DEPENDENCIES.md).
 
-Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> --locked python <skill-root>/scripts/<name>.py ...`. Start in an existing directory; after Studio initialization, use its directory. `--project` selects only the environment. Execute returned `argv` as given.
+Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> --locked python <skill-root>/scripts/<name>.py ...`. Start in an existing directory; after Studio initialization, use its directory. `--project` selects the environment. Execute returned `argv` as given.
 
 ## Start the current work
 
-Work: [plans](references/runtime/production-work-plan.md). Use `python scripts/production_workflow.py plan --root STUDIO --fresh-context` with `--request-file FILE`. Text uses `--route prompt-only --scope save`; host images use `--route generation --execution external --scope delivery-only`. Use named `items` for separate images; `--run RUN` selects retained results. Follow reads, answer files and `advance`. [Current stage](references/runtime/production-workflow.md#read-the-current-stage) supplies required sources. After compaction reread work. Conversation reads applicable originals.
+For [prepared dispatcher runs](references/runtime/production-variation.md), use `repeat` or `variant --replace-text OLD NEW --reason TEXT` with `--root STUDIO --from RUN --prepare`. Broader revisions use `compose` or `amend` with `--retain` / `--change`.
+
+[Plans](references/runtime/production-work-plan.md) use `production_workflow.py plan --root STUDIO --fresh-context --request-file FILE`. Text uses `--route prompt-only --scope save`, host images `--route generation --execution external --scope delivery-only`, separate images named `items`, retained results `--run RUN`. Follow [stage reads](references/runtime/production-workflow.md#read-the-current-stage), answer files and `advance`. Reread after compaction. Conversation reads applicable originals.
 
 ## Core contract
 
@@ -54,8 +56,7 @@ Use complete selected-model `prompt_input`, use-case guidance and author prefere
 An authored rendering declaration binds its prompt span in `render_intent`. Use the selected Production Specification when it owns that intent; an ordinary editable delivery can own the span directly.
 A Generation Package uses `generation-package` (automatic for dispatcher), with its exact interface profile and mode-valid controls. Record unlisted targets under [Image Generation](references/runtime/image-generation.md#choose-execution). `image_input` binds references and exact external requests; edits add [Semantic instruction editing](references/runtime/semantic-instruction-edit.md). [Model evidence](references/runtime/model-evidence.md) owns schemas, trials, profiles, suitability and failure diagnosis.
 Put execution values in declared controls, not prompt prose. Image shape and framing remain depiction choices. Resolve required scalar recommendations with provenance; choose within ranges. Display unavailable controls without sending them.
-Display the rendering choice and complete verified request before submission. Use its named provider; never substitute engines.
-For saved [revisions](references/runtime/production-variation.md), select `compose` or `amend`; declare retained edits with `--retain` / `--change`.
+Show the rendering choice and complete verified request before submission to its named provider.
 
 ## Knowledge use and retrieval records
 

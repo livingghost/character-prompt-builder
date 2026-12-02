@@ -395,6 +395,21 @@ class RetainedSelection:
         self.used[path] = raw
         return raw
 
+    def repeat_dependencies(self, recorded: list[dict]):
+        """Keep the complete selected revision, including its editable assembly sources."""
+        existing = {row['path'] for row in recorded if row['space'] in {'studio', 'task-source'}}
+        for path, row in self.captured.paths.items():
+            if path != self.captured.prepared['task_path'] and path not in existing:
+                yield dict(row), self.read(path)
+
+    def reading_issuance(self, path: str) -> bytes | None:
+        """Read the parent's manifest-verified issuance for its unchanged reading selection."""
+        if path != self.captured.prepared['task'].get('route_reading') or not self.selected_path(path):
+            return None
+        from publication_artifacts import ArtifactSet
+        loaded = self.captured.loaded
+        return ArtifactSet(loaded.directory, loaded.manifest['files']).read('reads.jsonl')
+
     @contextmanager
     def staging(self):
         """Own temporary paths; materialize only what a selected domain reads."""

@@ -10,11 +10,48 @@ python scripts/production_workflow.py variant --root STUDIO --from RUN --changes
 python scripts/production_workflow.py repeat --root STUDIO --from RUN --prepare
 ```
 
+For one wording change, select the exact old passage in the saved authored
+prompt and supply its replacement and reason:
+
+```bash
+python scripts/production_workflow.py variant --root STUDIO --from RUN --replace-text "a yellow scarf" "a blue scarf" --reason "Use the approved costume color." --prepare
+```
+
+The example changes one unique passage. The command reads the original
+delivery from the selected run and checks the resulting complete prompt,
+including its source uses, criteria, rendering constraints and any selected
+retrieval record. For a single verified passage change, the reader selects the complete model
+card, wording guidance, applicable source contracts and request inspection
+sections. It verifies the baseline, the exact substitution and the other
+structured owners before narrowing procedural reading. Additional changes
+use the ordinary amendment scope. If those owners also need revision, use a changes file or
+reopen the editable draft. For another generation of the same prompt, use
+`repeat`. Both summaries display the complete request preview and the selected model, service and controls.
+The full report retains field-by-field changes and validation details.
+
+A reading gap returns a reading action for this amendment. Follow its pages
+until it issues a reading key, then rerun the same variant with
+`--reading-key KEY`. The compiler checks that reading against the resulting
+task, target and current sources. In the same live model context, pass its
+`--reading-context ID` to reuse sections already delivered there. Choose
+`--page-bytes auto --host-page-bytes N` when the host has a known output
+capacity. Start a new context after a handoff or compaction. Subsequent variants can use an
+applicable reading from their prepared parent.
+
+Both commands use the source run's work task by default. To prepare the
+result for a different open task, select it explicitly with `--task-id ID`.
+The new task supplies its own authority. Task-specific source allowances
+still have to cover the destination. To select another prepared pack runtime,
+supply `--state-file`, `--cache-dir` and `--managed-root` together, with any
+needed `--pack-root` options. The same target and request checks apply.
+
 `variant` starts from a prepared input; it needs no captured candidate or completed trial.
 `--changes-file -` reads the changes from standard input.
 A change made after looking at an image names each candidate it answers with `--candidate`.
 The new run records those candidates and their latest reviews as `parent.basis`.
-Without `--prepare`, the result is a check with `run: null`, and it leaves no file behind.
+Without `--prepare`, the result is a check with `run: null`. Its summary
+links to a complete report under `work/reports/`. Use `--view full` to
+print that report directly. A reading repair also retains the selected scope.
 
 The changes file follows `schemas/authoring/production-changes.schema.json`:
 
@@ -108,6 +145,11 @@ acquisitions and current applications.
 
 `repeat` creates another run for the same input and semantic request, with its own future execution claim.
 It retains the same authoring basis and current request.
+The repeat retains the saved editable source bytes, including the choices and
+assembly files used in the original preparation. A retained reading uses its
+published issuance and is checked against the applicable current documents.
+An explicit destination changes work ownership; the repeat still compares
+the complete authored input under that ownership and the semantic request.
 It compares the authored input, the task with its sources and references, before registration and publishes nothing on a mismatch.
 The installation and the packs are not part of that comparison; each run pins its own.
 It never borrows its parent's exact execution decisions; `resume` instead recovers the parent's execution.

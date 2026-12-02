@@ -8,6 +8,9 @@ CI runs it once per operating system, and a contributor runs it the same way:
     python scripts/run_checks.py --only pack   the commands whose label or command contains "pack"
     python scripts/run_checks.py --list        print the commands without running them
 
+Select one unittest method with --case MODULE.CLASS.test_METHOD. Its private
+source copy compiles imported modules on demand.
+
 The commands are:
 
 - every ``scripts/*_test.py`` suite, found by name;
@@ -384,7 +387,8 @@ def tail(path: str, count: int = TAIL_LINES) -> list[str]:
     return text.splitlines()[-count:]
 
 
-def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Path) -> int:
+def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Path,
+        precompile: bool = True) -> int:
     """Run against one isolated source tree and report elapsed setup through cleanup."""
     started = time.monotonic()
     environment = temporary_environment(out)
@@ -393,7 +397,7 @@ def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Pat
     os.environ.update(environment)
     tempfile.tempdir = environment["TMPDIR"]
     try:
-        return _run_in_directory(selected, jobs=jobs, out=out, started=started)
+        return _run_in_directory(selected, jobs=jobs, out=out, started=started, precompile=precompile)
     finally:
         tempfile.tempdir = previous_temporary
         for name, value in previous_environment.items():
@@ -404,7 +408,7 @@ def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Pat
 
 
 def _run_in_directory(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None,
-                      out: Path, started: float) -> int:
+                      out: Path, started: float, precompile: bool) -> int:
     context = execution_context(jobs)
     print_context(context)
     out.mkdir(parents=True, exist_ok=True)
@@ -415,7 +419,7 @@ def _run_in_directory(selected: Sequence[tuple[str, list[str]]], *, jobs: int | 
         print(f"source: {source['release']}; runner {source['runner_sha256'][:12]}; "
               f"inventory {source['inventory_sha256'][:12]}", flush=True)
         copy_finished = time.monotonic()
-        compiled = prepare_bytecode(root)
+        compiled = prepare_bytecode(root) if precompile else 0
         bytecode_finished = time.monotonic()
         results = _run(selected, jobs=context["jobs"], child_workers=context["child_command_workers"], out=out, root=root)
         commands_finished = time.monotonic()
@@ -503,21 +507,32 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help=f"commands run at once (default: available CPU count, capped at {AUTOMATIC_JOB_LIMIT}; an explicit value overrides the cap)")
     parser.add_argument("--out", type=Path,
                         help="folder for logs, summary.json and temporary files (default: a new .validation-checks-* folder in the repository)")
-    parser.add_argument("--only", metavar="SUBSTRING",
-                        help="run the commands whose label or command contains SUBSTRING")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--only", metavar="SUBSTRING",
+                           help="run the suites or commands whose label or command contains SUBSTRING")
+    selection.add_argument("--case", metavar="MODULE.CLASS.test_METHOD",
+                           help="run one unittest method from scripts/ in a private source copy, compiling imports on demand")
     parser.add_argument("--list", action="store_true", help="print the commands without running them")
     args = parser.parse_args(argv)
     if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs must be at least 1")
-    selected = select(commands(), args.only)
-    if not selected:
-        parser.error(f"no command contains {args.only!r}")
+    if args.case is not None:
+        parts = args.case.split(".")
+        if len(parts) != 3 or not all(part.isidentifier() for part in parts) or not parts[2].startswith("test"):
+            parser.error("--case requires MODULE.CLASS.test_METHOD from a test module in scripts/")
+        if parts[0] not in {path.stem for path in (*unittest_modules(), *suite_files())}:
+            parser.error(f"no test module named {parts[0]!r} in scripts/")
+        selected = [(args.case, _python("-m", "unittest", "-v", args.case))]
+    else:
+        selected = select(commands(), args.only)
+        if not selected:
+            parser.error(f"no command contains {args.only!r}")
     if args.list:
         for _, command in selected:
             print(display(command))
         return 0
     out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix=".validation-checks-", dir=ROOT))
-    return run(selected, jobs=args.jobs, out=out)
+    return run(selected, jobs=args.jobs, out=out, precompile=args.case is None)
 
 
 if __name__ == "__main__":

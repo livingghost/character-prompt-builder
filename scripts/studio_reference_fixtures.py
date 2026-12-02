@@ -7,7 +7,6 @@ from __future__ import annotations
 import copy
 import base64
 from dataclasses import dataclass
-import os
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
@@ -72,31 +71,18 @@ class AdoptionTemplate:
                           for character, identity in self.companions]
             return reviewed, {'companions': companions}
 
-        if class_scope:
-            self.template = fixture.CaseTemplate.for_class(owner, build)
-        else:
-            temporary = tempfile.TemporaryDirectory()
-            owner.addCleanup(temporary.cleanup)
-            base = Path(temporary.name)
-            fixture._case_scope(owner, base)
-            case, metadata = build(base)
-            self.template = fixture.CaseTemplate(base, case, metadata)
+        cleanup = owner.addClassCleanup if class_scope else owner.addCleanup
+        self.template = fixture.CaseTemplate(cleanup, build)
 
     @classmethod
     def for_class(cls, owner, *, companions=()):
         return cls(owner, class_scope=True, companions=companions)
 
     def copy(self, owner):
-        from catalog_retrieval import runtime
         temporary = tempfile.TemporaryDirectory()
         owner.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        fixture._case_scope(owner, base)
-        case = copy.deepcopy(self.template.case)
-        runtime.configure_pack_runtime(case['settings'])
-        case['root'] = fixture.copy_studio(self.template.case['root'], base / 'studio')
-        os.environ['CPB_READS_LEDGER'] = str(case['root'] / 'work/reads.jsonl')
-        return AdoptionCase.from_case(case), copy.deepcopy(self.template.metadata['companions'])
+        case, metadata = self.template.copy(owner, Path(temporary.name))
+        return AdoptionCase.from_case(case), metadata['companions']
 
 
 def adopted_case(test, *, work_id: str = 'C01', template: AdoptionTemplate | None = None):

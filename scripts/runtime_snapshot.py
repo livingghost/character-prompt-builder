@@ -219,21 +219,23 @@ class CompileInputs:
     diagnostics: tuple = ()
 
 
-def compilation_inputs(root:Path,*,mode:str='prepare',parent:dict|None=None,run:str|None=None) -> CompileInputs:
+def compilation_inputs(root:Path,*,mode:str='prepare',parent:dict|None=None,run:str|None=None,settings=None) -> CompileInputs:
     """Acquire current preparation inputs, or a derivation's fixed parent edition."""
     if mode not in {'prepare','repeat','variant','retarget'}:
         raise ValueError('unknown compilation input operation')
     if (parent is None)!=(mode in {'prepare','retarget'}):
         raise ValueError('repeat and variant require their parent runtime')
+    from catalog_retrieval.runtime import selected_pack_settings
+    if settings is None:
+        settings = settings_from(parent['settings']) if parent is not None else selected_pack_settings()
     diagnostics=[]
     if parent is not None:
         # A derivation compiles against the current packs. Where they differ
         # from what its parent bound, the new run is told and fixes its own
         # runtime from what it used.
-        diagnostics=_current_diagnostics(root,parent,acquire_runtime(path(root,parent),parent),run,notice='derivation')
-    from catalog_retrieval.runtime import selected_pack_settings
+        diagnostics=_current_diagnostics(root,parent,acquire_runtime(path(root,parent),parent),run,
+                                         notice='derivation',settings=settings)
     from pack_cache import load_runtime_catalog
-    settings=settings_from(parent['settings']) if parent is not None else selected_pack_settings()
     if not settings.state_file.is_file():
         raise ProductionError('PACK_RUNTIME_REQUIRED','Pack state has not been initialized.',phase='runtime-resolution',
                               required_action='Initialize the selected pack runtime before compiling.')
@@ -912,7 +914,7 @@ def _guidance(row:dict,*,root:Path,run:str|None,command:str,notice:str|None=None
     return ('Restore the pinned content, or retarget from this run to adopt the edited pack content.',[restore,retarget])
 
 
-def _current_diagnostics(root:Path,descriptor:dict,read:FixedRuntimeRead,run:str|None,*,notice:str|None=None)->list[dict]:
+def _current_diagnostics(root:Path,descriptor:dict,read:FixedRuntimeRead,run:str|None,*,notice:str|None=None,settings=None)->list[dict]:
     """Compare current selected sources with the already acquired fixed input.
 
     A compilation needs what it just bound unchanged until it is published,
@@ -923,7 +925,8 @@ def _current_diagnostics(root:Path,descriptor:dict,read:FixedRuntimeRead,run:str
     """
     from pack_manager import pack_cli_command
     root=Path(root)
-    settings=settings_from(descriptor['settings'])
+    if settings is None:
+        settings=settings_from(descriptor['settings'])
     rows=_compare(root,read.payload,descriptor['binding'],settings)
     if rows:
         bindings=_run_bindings(root)

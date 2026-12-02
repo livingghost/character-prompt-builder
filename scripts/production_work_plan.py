@@ -1104,17 +1104,21 @@ def _finish(root: Path, state: dict, definition: dict) -> None:
     work_ledger.record_plan_stage(root, state['task_id'], 'results', state['plan_id'],
         {name: value['evidence'] for name, value in state['items'].items()})
     import studio_activity
-    projection = studio_activity.refresh(root)
-    errors = validate_studio.validate(root)
+    prepared_only = all(spec['result']['scope'] == 'prepared-input' for spec in definition['items'])
+    scope = 'prepared-input' if prepared_only else 'studio'
+    projection = studio_activity.refresh(root, views={'activity-timeline'} if prepared_only else None)
+    errors = validate_studio.validate(root, prepared_input=prepared_only)
+    for item in (projection.get('timeline') or {}).get('diagnostics', []):
+        errors.append(f"activity timeline: {item['path']}: {item['message']}")
     if errors or not projection.get('ok', True):
-        state['verification'] = {'ok': False, 'errors': errors, 'projection': projection,
+        state['verification'] = {'ok': False, 'scope': scope, 'errors': errors, 'projection': projection,
             'required_action': 'Repair the named Studio validation or projection diagnostics, '
                 'then follow next_action to retry verification of this same plan. Its formal results are retained.',
             'next_action': action(root, _task(root, state['task_id'])['production_plan'],
                 reason='Retry derived views and Studio validation after repairing their reported inputs.')}
         state['status'] = 'verification-required'
         return
-    state['verification'] = {'ok': True}
+    state['verification'] = {'ok': True, 'scope': scope}
     work_ledger.record_plan_stage(root, state['task_id'], 'verified', state['plan_id'], state['verification'])
     work = _task(root, state['task_id'])
     remaining = [step for step in work['steps'] if not step.get('done_at')]

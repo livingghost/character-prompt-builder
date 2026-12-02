@@ -825,6 +825,12 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
             result['unresolved'] = diagnostics(report['unresolved'])
         if 'execution_plan' in report:
             result['execution_plan'] = _plan(report['execution_plan'])
+        if command in {'variant', 'repeat'} and 'derivation' in report:
+            result.update(fields(report, ('request_preview', 'required_checks', 'revalidated_checks',
+                                         'authorization_inherited', 'candidate_required')))
+            parent = report['derivation']
+            result['derivation'] = fields(parent, ('kind', 'run', 'input_sha256', 'request_sha256', 'reason', 'basis'))
+            result['derivation']['changed_fields'] = [row['field'] for row in parent['changes']]
         if 'readiness' in report:
             result['readiness'] = _readiness(report['readiness'])
         if 'authorization_requirements' in report:
@@ -849,7 +855,7 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         if not result['next_action']['alternatives_summary']['omitted']:
             result['next_action'].pop('alternatives_summary')
     identifier = run or report.get('run')
-    if result['next_action'] is None and identifier and command in {'prepare', 'check'} and report.get('ok', True):
+    if result['next_action'] is None and identifier and command in {'prepare', 'check', 'variant', 'repeat'} and report.get('ok', True):
         result['next_action'] = action(root, 'status', ['--run', identifier],
             'Inspect this saved run and follow its next operation; preparation grants no execution authority.')
     if choices is not None:

@@ -7,6 +7,7 @@ artistic decision on behalf of the user.
 from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 import copy
 import io
 import json
@@ -508,18 +509,20 @@ def cold_case(test):
     return test
 
 
-def _case_scope(owner, base: Path, *, class_scope: bool = False) -> None:
-    """Keep fixture globals, operation logs and synthetic responses in their owner."""
+@contextmanager
+def _case_environment(base: Path):
+    """Give construction and each test private logs, pack selection and responses."""
     from unittest.mock import patch
     from catalog_retrieval import runtime
     import transport_synthetic
-    enter = owner.enterClassContext if class_scope else owner.enterContext
-    cleanup = owner.addClassCleanup if class_scope else owner.addCleanup
-    enter(production_fixtures.scratch_home(base / 'home'))
-    enter(patch.dict(os.environ, {'CPB_READS_LEDGER': str(base / 'home/reads.jsonl')}))
-    enter(patch.dict(transport_synthetic._ANSWERED, clear=True))
-    enter(patch.dict(transport_synthetic._DELETIONS, clear=True))
-    cleanup(runtime.configure_pack_runtime, None)
+    with (
+        production_fixtures.scratch_home(base / 'home'),
+        patch.dict(os.environ, {'CPB_READS_LEDGER': str(base / 'home/reads.jsonl')}),
+        patch.dict(transport_synthetic._ANSWERED, clear=True),
+        patch.dict(transport_synthetic._DELETIONS, clear=True),
+        runtime.using_pack_runtime(None),
+    ):
+        yield
 
 
 class CaseTemplate:
@@ -531,36 +534,43 @@ class CaseTemplate:
     files and metadata are copied; the pack runtime is never copied or rebased.
     """
 
-    def __init__(self, base: Path, case: dict, metadata: dict):
-        self.case = case
-        self.metadata = metadata
-        self.studio = case['root'].relative_to(base.resolve())
+    def __init__(self, add_cleanup, build):
+        import tempfile
+        temporary = tempfile.TemporaryDirectory()
+        add_cleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.build = build
 
     @classmethod
     def for_class(cls, owner, build):
-        import tempfile
-        temporary = tempfile.TemporaryDirectory()
-        owner.addClassCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        _case_scope(owner, base, class_scope=True)
-        case, metadata = build(base)
-        return cls(base, case, metadata)
+        return cls(owner.addClassCleanup, build)
+
+    @cached_property
+    def prepared(self):
+        """Build the shared precondition when a test first needs a copy."""
+        with _case_environment(self.base):
+            return self.build(self.base)
+
+    def copy(self, owner, base):
+        from catalog_retrieval import runtime
+        source, metadata = self.prepared
+        owner.enterContext(_case_environment(base))
+        runtime.configure_pack_runtime(source['settings'])
+        case = copy.deepcopy(source)
+        case['root'] = copy_studio(source['root'], base / source['root'].relative_to(self.base))
+        os.environ['CPB_READS_LEDGER'] = str(case['root'] / 'work/reads.jsonl')
+        return case, copy.deepcopy(metadata)
 
     @staticmethod
     def for_test(owner, base: Path, build, template=None):
         """Return a private case; direct setUp reuse without class setup is cold."""
-        from catalog_retrieval import runtime
-        _case_scope(owner, base)
         method = getattr(owner, owner._testMethodName)
-        if template is None or getattr(method, 'cold_case', False):
-            from reading_fixtures import cold_reading_content
-            owner.enterContext(cold_reading_content())
-            return build(base)
-        runtime.configure_pack_runtime(template.case['settings'])
-        case = copy.deepcopy(template.case)
-        case['root'] = copy_studio(template.case['root'], base / template.studio)
-        os.environ['CPB_READS_LEDGER'] = str(case['root'] / 'work/reads.jsonl')
-        return case, copy.deepcopy(template.metadata)
+        if template is not None and not getattr(method, 'cold_case', False):
+            return template.copy(owner, base)
+        from reading_fixtures import cold_reading_content
+        owner.enterContext(_case_environment(base))
+        owner.enterContext(cold_reading_content())
+        return build(base)
 
 
 def alternate_task(root: Path, *, steps: int = 22) -> str:

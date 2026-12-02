@@ -147,6 +147,14 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
         raise ValueError('the route manifest has no scoped reading owner for ' + operation)
     managed = profile['documents'] if profile is not None else {}
     deferred = profile.get('deferred_documents', {}) if profile is not None else {}
+    if (profile_name == 'amendment' and route == 'generation' and execution == 'dispatcher'
+            and authoring_scope.get('observed_changes') == ['rendition.passage']
+            and authoring_scope['profiles'] == ['amend-rendition']
+            and not set(authoring_scope['conditions']).intersection({'unknown-sources', 'target-change'})):
+        # Fixed locators and controls still pass the ordinary publication checks.
+        # Only the procedural sections for constructing those owners change here.
+        passage = manifest['reading_scopes']['prompt-passage']
+        managed = {**managed, **passage['documents']}
     documents, document_records, owners, section_owners = [], {}, {}, {}
     # Curation declares its source owners independently of the route defaults.
     # Other operations refine only documents the actual route/features selected;
@@ -242,7 +250,7 @@ def validate(root: Path = ROOT) -> dict[str, Any]:
         if set(context['executions']) != set(EXECUTIONS):
             errors.append(f'{operation}: reading execution scopes do not cover the current contract')
     for operation, profile in d.get('reading_scopes', {}).items():
-        if operation not in (*OPERATIONS, 'authoring', 'amendment'):
+        if operation not in (*OPERATIONS, 'authoring', 'amendment', 'prompt-passage'):
             errors.append('unknown reading profile operation: ' + operation)
         deferred = profile.get('deferred_documents', {})
         if not isinstance(deferred, dict):

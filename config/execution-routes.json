@@ -4756,6 +4756,97 @@
           }
         ]
       }
+    },
+    "prompt-passage": {
+      "documents": {
+        "references/runtime/authoring-work": [
+          {
+            "sections": [
+              "apply-sources-to-this-candidate",
+              "compose-or-amend-actual-content",
+              "inspect-and-deliver"
+            ],
+            "reason": "Compare the selected passage and its intended meaning with the retained original and its source applications."
+          }
+        ],
+        "references/runtime/production-authoring": [
+          {
+            "sections": [
+              "declare-a-retained-amendment",
+              "rebuild-knowledge-in-a-fresh-context",
+              "use-the-delivered-knowledge",
+              "preserve-authored-authority"
+            ],
+            "reason": "An exact saved-text amendment retains its source choices. Read its scope, current knowledge and authority."
+          }
+        ],
+        "references/runtime/production-workflow": [
+          {
+            "sections": [
+              "change-direction-without-losing-prior-work",
+              "continue-according-to-the-actual-result"
+            ],
+            "reason": "The verified baseline and its one text change determine how to continue the same work."
+          }
+        ],
+        "references/runtime/production-preparation": [
+          {
+            "sections": [
+              "what-the-saved-content-establishes",
+              "unpublished-staging-and-interrupted-publication"
+            ],
+            "reason": "Compilation rechecks the inherited owners. Inspect the new saved input and recover its publication if interrupted."
+          }
+        ],
+        "references/runtime/generation-package": [
+          {
+            "sections": [
+              "preview-a-prepared-request",
+              "failure-policy"
+            ],
+            "reason": "Inspect the complete request after substitution, with the same delivery controls and source carriers."
+          }
+        ],
+        "references/runtime/image-generation": [
+          {
+            "sections": [
+              "prompt-rendition-gate",
+              "model-and-negative-transport",
+              "delivery-geometry",
+              "explicit-rendering-and-controls"
+            ],
+            "reason": "Apply the existing target, prompt grammar, geometry and rendering constraints to the revised text."
+          }
+        ],
+        "references/runtime/production-permissions": [
+          {
+            "sections": [
+              "protected-criteria-across-runs",
+              "stored-decisions-and-current-authority"
+            ],
+            "reason": "Keep protected criteria and verify the scope of any later execution decision."
+          }
+        ],
+        "references/runtime/studio": [
+          {
+            "sections": [
+              "validation",
+              "what-leaves-a-studio"
+            ],
+            "reason": "Prepare within the selected Studio and inspect the local result and its effect boundary."
+          }
+        ],
+        "references/runtime/reference-delivery": [
+          {
+            "sections": [
+              "selection-and-authority",
+              "author-the-consumed-reference-direction",
+              "retain-source-and-carrier-evidence"
+            ],
+            "reason": "Check every existing reference use in the changed wording and retain its original carrier and authority."
+          }
+        ]
+      }
     }
   }
 }

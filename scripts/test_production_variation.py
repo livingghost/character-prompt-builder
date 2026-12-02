@@ -6,6 +6,7 @@ import copy
 from contextlib import redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -18,6 +19,48 @@ import production_operations as workflow
 import production_execution as execution
 import production_store as store
 from production_diagnostics import ProductionError, CompilationError
+
+
+class CasePreparationTests(unittest.TestCase):
+    def test_cold_only_selection_builds_once_and_copies_share_their_own_precondition(self):
+        import os
+        from catalog_retrieval import runtime
+        built = []
+
+        def build(base):
+            root = base / 'studio'
+            root.mkdir()
+            built.append((base, Path(os.environ['CPB_HOME'])))
+            (root / 'origin.txt').write_text(str(base), encoding='utf-8')
+            return {'root': root, 'settings': None}, {'origin': str(base)}
+
+        class Owner(unittest.TestCase):
+            @fixtures.cold_case
+            def cold(self):
+                pass
+
+            def warm(self):
+                pass
+
+        template = fixtures.CaseTemplate.for_class(Owner, build)
+        self.addCleanup(Owner.doClassCleanups)
+        settings = runtime.selected_pack_settings()
+        for method in ('cold', 'warm', 'warm'):
+            with tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary).resolve()
+                owner = Owner(method)
+                try:
+                    case, metadata = fixtures.CaseTemplate.for_test(owner, base, build, template)
+                    source = base if method == 'cold' else template.base
+                    self.assertEqual(built[-1], (source, source / 'home'))
+                    self.assertEqual(len(built), 1 if method == 'cold' else 2)
+                    self.assertEqual(case['root'], base / 'studio')
+                    self.assertEqual((case['root'] / 'origin.txt').read_text(encoding='utf-8'), str(source))
+                    self.assertEqual(metadata, {'origin': str(source)})
+                    self.assertEqual(Path(os.environ['CPB_HOME']), base / 'home')
+                finally:
+                    owner.doCleanups()
+                self.assertEqual(runtime.selected_pack_settings(), settings)
 
 
 class VariationTests(unittest.TestCase):
@@ -92,15 +135,16 @@ class VariationTests(unittest.TestCase):
         import os
         import transport_synthetic
         template = self._case_template
-        prompt = (template.case['root'] / 'prompt.txt').read_bytes()
-        criterion = copy.deepcopy(template.case['task']['criteria'][0])
+        source, _ = template.prepared
+        prompt = (source['root'] / 'prompt.txt').read_bytes()
+        criterion = copy.deepcopy(source['task']['criteria'][0])
         for index in range(2):
             owner = unittest.FunctionTestCase(lambda: None)
             with tempfile.TemporaryDirectory() as temporary:
                 try:
                     case, metadata = fixtures.CaseTemplate.for_test(
                         owner, Path(temporary), self.build, template)
-                    self.assertEqual(case['pack'], template.case['pack'])
+                    self.assertEqual(case['pack'], source['pack'])
                     self.assertEqual(case['task']['criteria'][0], criterion)
                     self.assertEqual((case['root'] / 'prompt.txt').read_bytes(), prompt)
                     self.assertEqual(os.environ['CPB_READS_LEDGER'], str(case['root'] / 'work/reads.jsonl'))
@@ -114,8 +158,8 @@ class VariationTests(unittest.TestCase):
                         transport_synthetic._DELETIONS['private'] = {'deleted': True}
                 finally:
                     owner.doCleanups()
-        self.assertEqual((template.case['root'] / 'prompt.txt').read_bytes(), prompt)
-        self.assertEqual(template.case['task']['criteria'][0], criterion)
+        self.assertEqual((source['root'] / 'prompt.txt').read_bytes(), prompt)
+        self.assertEqual(source['task']['criteria'][0], criterion)
 
     def test_declared_input_without_a_pinned_snapshot_stops_derivation_and_names_its_continuation(self):
         import types
@@ -164,6 +208,70 @@ class VariationTests(unittest.TestCase):
         fixtures.write(self.root / 'reassessed-retrieval.json', record)
         child = self.change({'prompt': prompt, 'retrieval-record': {'path': 'reassessed-retrieval.json'}})
         self.assertEqual(child['request_preview']['prompt'], prompt)
+
+    def test_literal_edit_retains_the_brief_cited_by_the_saved_decision(self):
+        import route_reading
+        task = c.load(self.root / 'task.json')
+        task['generation'].pop('retrieval_record')
+        task['generation'].pop('plot')
+        specification = c.load(self.root / 'spec.json')
+        specification['render_intent']['prompt_expression'] = 'flat graphic portrait'
+        fixtures.write(self.root / 'spec.json', specification)
+        authoring_fixtures.bind_work_basis(self.root, task, request='Keep the synthetic portrait and its background.')
+        brief = next(row for row in task['sources'] if row['role'] == 'brief' and not row['applications'])
+        task['direction']['decisions'][0]['basis'] = [brief['id']]
+        fixtures.write(self.root / 'literal-task.json', task)
+        parent = workflow.prepare(self.root, 'literal-task.json')
+        arguments = {'replace_text': ('plain background', 'matte background'), 'reason': 'Use the specified surface.'}
+        with self.assertRaises(CompilationError) as gap:
+            variation.derive(self.root, parent['run'], **arguments)
+        action = gap.exception.report['next_action']['argv']
+        snapshot = action[action.index('--snapshot') + 1]
+        context = action[action.index('--reading-context') + 1]
+        reading = route_reading.read_page(studio=self.root, snapshot_id=snapshot, reading_context=context,
+            page_bytes=1000000, stream=io.StringIO())
+        self.assertEqual(reading['issued']['row']['authoring_scope']['observed_changes'], ['rendition.passage'])
+        child = variation.derive(self.root, parent['run'], **arguments,
+                                 reading_key=reading['issued']['reading_key'], prepare=True)
+        self.assertEqual(child['request_preview']['prompt'], fixtures.PROMPT.replace('plain background', 'matte background'))
+        saved = workflow.read_run(self.root, child['run'])
+        cited = next(row for row in saved.prepared['task']['sources'] if row['id'] == brief['id'])
+        self.assertEqual(variation._captured(saved, cited['path']), (self.root / brief['path']).read_bytes())
+        self.assertEqual(saved.prepared['task']['direction']['decisions'][0]['basis'], [brief['id']])
+        self.assertEqual(store.event_rows(self.root, child['run']), [])
+
+    def test_literal_edit_requires_a_unique_saved_passage_and_keeps_retrieval_validation(self):
+        for passage in ('portrait missing from the source', 'a', ''):
+            with self.subTest(passage=passage), self.assertRaises(ProductionError) as caught:
+                variation.derive(self.root, self.run, replace_text=(passage, 'replacement'), reason='Adjust one word.')
+            self.assertEqual(caught.exception.diagnostic.code, 'CHANGES_CONFLICT')
+        with self.assertRaises(CompilationError) as caught:
+            variation.derive(self.root, self.run, replace_text=('plain background', 'matte background'),
+                             reason='Use the specified surface.')
+        self.assertIn('retrieval', str(caught.exception.report['diagnostics']).lower())
+        self.assertEqual(len(store.runs(self.root)), 1)
+
+    def test_repeat_in_new_task_retains_editable_inputs_and_its_verified_reading(self):
+        import production_compiler as compiler
+        import work_ledger
+        source = 'work/fixture-editable.txt'
+        original = b'The selected editable input.'
+        (self.root / source).write_bytes(original)
+        compiled = compiler.compile_task(self.root, 'task.json', source_inputs={source: original}, persist=True)
+        parent = compiler.publish_compilation(self.root, compiled)
+        (self.root / source).unlink()
+        (self.root / 'work/reads.jsonl').unlink()
+        work_ledger.suspend(self.root, reason='Continue the fixture in a separate work task.')
+        task = work_ledger.begin(self.root, 'Prepare the same input.', ['Verify the saved request.'])
+        child = variation.derive(self.root, parent['run'], task_id=task['task_id'], prepare=True)
+        grandchild = variation.derive(self.root, child['run'], prepare=True)
+        for result in (child, grandchild):
+            saved = workflow.read_run(self.root, result['run'])
+            self.assertEqual(saved.prepared['task']['task_id'], task['task_id'])
+            self.assertIsNone(saved.prepared['task']['authority'])
+            self.assertEqual(variation._captured(saved, source), original)
+            self.assertEqual(result['execution_plan']['request_sha256'], parent['execution_plan']['request_sha256'])
+            self.assertEqual(store.event_rows(self.root, result['run']), [])
 
     def test_declared_task_fields_allow_reassessment_without_an_image(self):
         fields = self.parent['execution_plan']['mutable_fields']
@@ -727,6 +835,8 @@ class RetainedUpscaleTests(unittest.TestCase):
     def test_repeat_keeps_upscale_source_and_validation_after_original_removal(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
+            self.enterContext(patch.dict(os.environ, {
+                'CPB_READS_LEDGER': str(base / 'studio/work/reads.jsonl')}))
             root = fixtures.create(base / 'studio', base / 'runtime', with_upscale=True)['root']
             parent = workflow.prepare(root, fixtures.upscale_task(root))
             loaded = workflow.read_run(root, parent['run'])
@@ -758,6 +868,8 @@ class HierarchicalParameterTests(unittest.TestCase):
             fixtures.write(path/'records/models.json',document);pack_manager.write_lock(path)
             return result
         with tempfile.TemporaryDirectory() as temporary,patch.object(fixtures,'create_pack',side_effect=nested):
+            self.enterContext(patch.dict(os.environ, {
+                'CPB_READS_LEDGER': str(Path(temporary) / 'studio/work/reads.jsonl')}))
             base=Path(temporary);root=fixtures.create(base/'studio',base/'runtime')['root']
             params=c.load(root/'parameters.json');params['settings']={'guidance':2};fixtures.write(root/'parameters.json',params)
             parent=workflow.prepare(root,'task.json')

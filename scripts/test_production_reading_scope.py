@@ -84,6 +84,24 @@ class AmendmentScopeTests(unittest.TestCase):
         self.assertFalse(report['structural_ready'])
         self.assertIn('work-basis.json', report['unresolved'][0]['required_action'])
 
+    def test_literal_edit_scope_compares_the_entire_rendition_and_other_owners(self):
+        request = json.dumps({'replace_text': {'old': 'figure', 'new': 'statue'}, 'reason': 'Correct one noun.'})
+        basis = authoring_work.begin_work(operation='amend', request=request, baseline=self.before)['basis']
+        basis['change_scope'] = {'retain': [], 'change': ['rendition']}
+        current = copy.deepcopy(self.before)
+        authored = current['authoring']
+        authored['delivery']['content'] = 'Synthetic statue.'
+        def observed():
+            return reading_scope.selection(self.root, current, authored['task'], basis=basis)['observed_changes']
+        self.assertEqual(observed(), ['rendition.passage'])
+        authored['delivery']['content'] += ' Extra.'
+        self.assertEqual(observed(), ['rendition'])
+        authored['delivery']['content'] = 'Synthetic statue.'
+        authored['delivery']['translation_notes'] = 'Revised translation.'
+        self.assertEqual(observed(), ['rendition'])
+        authored['generation']['seed'] = 42
+        self.assertEqual(observed(), ['controls.parameters', 'rendition'])
+
     def test_parameter_file_bytes_select_only_control_knowledge(self):
         (self.root / 'parameters.json').write_bytes(c.encoded({'steps': 30}))
         def edit(current):

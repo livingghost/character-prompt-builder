@@ -16,7 +16,7 @@ from production_cli_arguments import (INPUT_COMMANDS, CRAFT_COMMANDS, add_input_
 
 COMMAND_HELP = {
     'plan': 'Create a saved production plan, inspect its results or refresh changed current judgments.',
-    'advance': 'Continue the saved plan, record mechanical transitions and return only the next required judgment.',
+    'advance': 'Continue the saved plan and return its next judgment. Input-only completion verifies the selected publications, Studio structure, work trail and activity timeline.',
     'check': 'Check a task and show its request preview and execution plan without creating a run.',
     'prepare': 'Check a task and publish it as a prepared run with its exact request and execution plan.',
     'save': 'Save an authored revision from its editable choices, retaining unresolved input when --draft is selected.',
@@ -170,7 +170,7 @@ FILE_ARGUMENTS = STDIN_INPUTS + ('task', 'choices', 'artifact', 'artifacts', 're
 SUMMARY_COMMANDS = frozenset({'status', 'check', 'prepare', 'save', 'authority-import', 'draft-execution',
     'execute', 'resume', 'draft-inputs', 'stage-inputs', 'inspect-inputs', 'build-inputs', 'acquire-source', 'edit-choices',
     'draft-principal-approval', 'draft-authority-update', 'draft-acceptance', 'draft-adoption',
-    'workspace', 'draft-review'})
+    'workspace', 'draft-review', 'variant', 'repeat'})
 
 
 def build_parser():

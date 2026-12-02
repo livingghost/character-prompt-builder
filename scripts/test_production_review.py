@@ -191,12 +191,13 @@ class ReviewTests(ReviewCase):
 
     def test_executed_case_copies_isolate_candidate_events_media_and_metadata(self):
         template = self._case_template
-        run = template.metadata['run']
-        candidate = template.metadata['candidates'][0]
-        original_rows = store.event_rows(template.case['root'], run)
+        source, saved = template.prepared
+        run = saved['run']
+        candidate = saved['candidates'][0]
+        original_rows = store.event_rows(source['root'], run)
         captured = workflow.find(original_rows, 'candidate', candidate)
         relative = Path('production/runs') / run / 'objects' / captured['data']['files'][0]['sha256']
-        original_media = (template.case['root'] / relative).read_bytes()
+        original_media = (source['root'] / relative).read_bytes()
         for index in range(2):
             owner = unittest.FunctionTestCase(lambda: None)
             with tempfile.TemporaryDirectory() as temporary:
@@ -217,9 +218,9 @@ class ReviewTests(ReviewCase):
                         metadata['candidates'].append('private-candidate')
                 finally:
                     owner.doCleanups()
-        self.assertEqual(store.event_rows(template.case['root'], run), original_rows)
-        self.assertEqual((template.case['root'] / relative).read_bytes(), original_media)
-        self.assertEqual(template.metadata['candidates'], [candidate])
+        self.assertEqual(store.event_rows(source['root'], run), original_rows)
+        self.assertEqual((source['root'] / relative).read_bytes(), original_media)
+        self.assertEqual(saved['candidates'], [candidate])
 
     def test_current_status_rechecks_changed_run_without_a_dirty_receipt(self):
         import production_compiler

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.02.1
+
+- Prepare direct repeats and declared variants from retained dispatcher inputs, including an exact unique prompt-passage replacement with its own reason, task selection, current reading evidence and complete request preview.
+- Retain editable source revisions and reading issuance across derived runs, compare repeat content and semantic requests, and distinguish target and runtime changes.
+- Keep an earlier brief cited by retained decisions available when a new amendment acquires its current request.
+- Verify prepared-input-only plans through selected publications, Studio structure, work trail and activity timeline without requiring unrelated artwork history to pass a full audit.
+- Select one unittest method through `run_checks.py --case` and construct shared production fixtures only when a selected test needs them, preserving private Studios, runtime state and mutable evidence.
+- Restore test-local reading-ledger selections after direct variation and upscale cases so they cannot redirect later CLI examples.
+- Improve summary reports, recovery actions and the Windows test environment's Bash discovery.
+
 ## 2026.11.29.3
 
 - Give each validation command and its children a private runtime, copying a
