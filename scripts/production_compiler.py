@@ -802,10 +802,9 @@ def _external_reference_evidence(prepared: dict, consumer: dict, directory: Path
     if sources:
         from studio_reference import archive_source
         companion = directory / 'image-input.references'
-        archived = ArtifactSet(companion)
+        archived = StagedArtifacts(companion)
         for source in sources.values():
-            for item in archive_source(source, companion):
-                archived.add_record(item)
+            archive_source(source, companion, artifacts=archived)
         for item in archived.files():
             raw = archived.read(item['path'])
             relative = companion.name + '/' + item['path']

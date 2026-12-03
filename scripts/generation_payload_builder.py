@@ -1135,13 +1135,11 @@ def materialize_cli_reference_bundle(
     sources = [row['source'] for row in selected]
     if validated['reference_use_plan'] is not None:
         sources.extend(item['source'] for item in validated['reference_use_plan']['reference_items'])
+    source_files = artifacts if artifacts is not None else ArtifactSet(staging_root)
     for source in sources:
         if source.get('kind') in {'studio-artifact', 'studio-accepted-image'}:
             from studio_reference import archive_source
-            archived = archive_source(source, staging_root / companion_name)
-            if artifacts is not None:
-                for item in archived:
-                    artifacts.add_record({**item, 'path': companion_name + '/' + item['path']})
+            archive_source(source, staging_root / companion_name, artifacts=source_files)
         import execution_contract as execution
         from generation_references import _ReferenceContext
         source_path = _ReferenceContext(True, source_archive).path(source, 'reference source')
@@ -1149,13 +1147,7 @@ def materialize_cli_reference_bundle(
         if execution.digest(raw) != source['sha256']:
             raise ValueError('reference source changed while recording its snapshot')
         destination = staging_root / companion_name / 'sources' / source['sha256']
-        if destination.exists():
-            if execution.read(destination) != raw:
-                raise ValueError('recorded source collision')
-        else:
-            execution.atomic(destination, raw)
-        if artifacts is not None:
-            artifacts.add(destination, raw)
+        source_files.ensure(destination, raw, collision='recorded source collision')
     for index, row in enumerate(selected):
         transport = row["transport"]
         transport["resolved_path"] = _copy_reference_carrier(

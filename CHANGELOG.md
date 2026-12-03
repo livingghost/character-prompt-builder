@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.03.1
+
+- Construct each revision from the resulting visible frame before choosing replacement wording. Deliver that guidance to amendments, retained compose operations with a comparison baseline, and direct authoring from a baseline.
+- Add `controls|WORDS` reference wording markers to bind an authored visible contribution to its stable reference use while preserving selected controls, attachment order, source positions and final-text verification.
+- Reuse an exact repeat's published reading issuance across editorial guide changes while requiring current guidance for variants. Detect retained JSON changes without conflating Boolean and numeric values.
+- Share the public JSON parsing, hashing and writing helpers with state artifacts. Collect Studio reference evidence through the existing acceptance verifier and register identical archived bytes idempotently.
+- Cache key-specific reading-ledger lookups only for unchanged bytes, while rechecking current resource paths and unrelated-row corruption. Construct external-text fixtures only when needed and acquire a fresh Studio event baseline after reference-only reads.
+
 ## 2026.12.02.1
 
 - Prepare direct repeats and declared variants from retained dispatcher inputs, including an exact unique prompt-passage replacement with its own reason, task selection, current reading evidence and complete request preview.

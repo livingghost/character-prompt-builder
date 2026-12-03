@@ -15,6 +15,7 @@ import threading
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -38,9 +39,20 @@ class ProductionTests(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        case, metadata = case_fixtures.CaseTemplate.for_test(self, Path(self.temp.name),
+        self.scratch = Path(self.temp.name)
+
+    @cached_property
+    def _inputs(self):
+        return case_fixtures.CaseTemplate.for_test(self, self.scratch,
             case_fixtures.external_text_inputs, self._text_template)
-        self.root = case['root']; self.spec = metadata['spec']
+
+    @property
+    def root(self):
+        return self._inputs[0]['root']
+
+    @property
+    def spec(self):
+        return self._inputs[1]['spec']
 
     write = case_fixtures.ExternalTextCase.write
     save_spec = case_fixtures.ExternalTextCase.save_spec
@@ -249,7 +261,7 @@ class ProductionTests(unittest.TestCase):
     def test_idempotent_capture(self):
         run,ca=self.candidate(); self.assertEqual(ca,w.capture(self.root,run,'output.txt','Synthetic fixture'))
     def test_publish_directory_retries_a_transient_refusal(self):
-        staging=self.root/'.pending-x'; staging.mkdir(); target=self.root/'published'
+        staging=self.scratch/'.pending-x'; staging.mkdir(); target=self.scratch/'published'
         original=c._rename_exclusive; calls=[]
         def flaky(path,destination):
             calls.append(1)
@@ -258,7 +270,7 @@ class ProductionTests(unittest.TestCase):
         with patch.object(c,'_rename_exclusive',flaky): c.publish_directory(staging,target)
         self.assertTrue(target.is_dir()); self.assertFalse(staging.exists()); self.assertEqual(len(calls),2)
     def test_publish_directory_raises_a_persistent_refusal(self):
-        staging=self.root/'.pending-y'; staging.mkdir(); target=self.root/'never'
+        staging=self.scratch/'.pending-y'; staging.mkdir(); target=self.scratch/'never'
         def refused(path,destination): raise PermissionError(13,'Permission denied')
         with patch.object(c,'_rename_exclusive',refused):
             with self.assertRaisesRegex(ValueError, 'ARTIFACT_PUBLISH_FAILED'): c.publish_directory(staging,target,patience=0.3)
@@ -521,7 +533,7 @@ class ProductionTests(unittest.TestCase):
         if os.name=='nt': return patch.object(c.os,'link',side_effect=OSError(None,'Incorrect function',None,1))
         return patch.object(c.os,'link',side_effect=PermissionError(errno.EPERM,'Operation not permitted'))
     def published(self):
-        folder=self.root/'published'; folder.mkdir(exist_ok=True); return folder
+        folder=self.scratch/'published'; folder.mkdir(exist_ok=True); return folder
     def test_exclusive_write_publishes_a_new_name_whole_without_hard_links(self):
         folder=self.published()
         with self.no_hard_links(): c.atomic(folder/'record.json',b'{"a":1}\n')

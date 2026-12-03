@@ -1,9 +1,9 @@
 {
   "package": "character-prompt-builder",
-  "version": "2026.12.02.1",
+  "version": "2026.12.03.1",
   "version_scheme": "YYYY.MM.DD.N",
   "release_timezone": "UTC",
-  "generated_at": "2026-12-02",
+  "generated_at": "2026-12-03",
   "license": "GPL-3.0-only",
   "language": "English project content and canonical English retrieval; user-language interpretation belongs to the calling agent",
   "purpose": "state-aware expansion of character ideas into coherent model-aware image prompts",
@@ -82,7 +82,7 @@
     "included_in_archive": false
   },
   "file_count_excluding_manifest": 1483,
-  "total_bytes_excluding_manifest": 27657234,
+  "total_bytes_excluding_manifest": 27657005,
   "files": [
     {
       "path": ".agents/plugins/marketplace.json",
@@ -97,12 +97,12 @@
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 513,
-      "sha256": "71c7b9ceaa0322a5c633f529bf520d669db2d1b160d0932084ed7633d29c4c36"
+      "sha256": "0b00f4ee80ff6e06dbe3a20ec89ae6fb2accd56f377d40eaa2f846c9534502f1"
     },
     {
       "path": ".codex-plugin/plugin.json",
       "bytes": 564,
-      "sha256": "f7f47d56439af9e52b388b87bbf8b67fe8281a6e89e0df4fcf9a5aa5d86b3634"
+      "sha256": "4955bd95d7e5eb8f5d5a795ed1e095af53a96536a39c0d8ba7d96ef5d0619d30"
     },
     {
       "path": ".python-version",
@@ -116,8 +116,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 169316,
-      "sha256": "afb389fd10cbf0014a6303882f551c7ce2f1c2d1b3359d7f42fd10b728381df9"
+      "bytes": 170456,
+      "sha256": "b3e9bed4f00613ac63a8be95c45ca5330f7764702c78ec0ac620f3b02b44040a"
     },
     {
       "path": "CLAUDE.md",
@@ -172,7 +172,7 @@
     {
       "path": "config/implementation-files.json",
       "bytes": 38444,
-      "sha256": "69e1b133db5830183bb078ac524930d39b61e2ce30bba5b88ec0df2e868243ff"
+      "sha256": "1e8a86d44646c3740cb3fa47b847a96157a6e64cad077e9ad8795e054633eabb"
     },
     {
       "path": "config/integration-capabilities.json",
@@ -2932,7 +2932,7 @@
     {
       "path": "package-manifest.toml",
       "bytes": 2145,
-      "sha256": "d23981d710b2927ece98ca171f171d3c9a42585428a49626d98e4871a478a447"
+      "sha256": "708eda94f433840cc0876244c126504b521a0f388ed00bad841ddc45c81482be"
     },
     {
       "path": "packs/commons/pack.json",
@@ -3777,7 +3777,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 824,
-      "sha256": "3a714ae7e5729f99e0c92dd6c555b086dfcf95c831ce88314e9f19da1c03f045"
+      "sha256": "e6a1dd381f82cdac63f5ce7952a6d14e5896e2c0b9281abebfc3276a343ddc2f"
     },
     {
       "path": "references/adapters/gpt-image.md",
@@ -5276,8 +5276,8 @@
     },
     {
       "path": "scripts/generation_payload_builder.py",
-      "bytes": 69366,
-      "sha256": "e757de313c70325cddf1d97b94caeb6ba7599d0543a2c6141304800ab9c01250"
+      "bytes": 69092,
+      "sha256": "d3ea17d70af25a864b5534e661abb9cbf2fc960fb5b7e8b00dfe33f2ffe1ecb4"
     },
     {
       "path": "scripts/generation_payload_smoke_test.py",
@@ -5706,8 +5706,8 @@
     },
     {
       "path": "scripts/production_change_scope.py",
-      "bytes": 29579,
-      "sha256": "7e858c1beaeb88ef969b94a554ff2c2a8fa6631859e48d110e6427c9ff6cf85f"
+      "bytes": 29646,
+      "sha256": "ae64b6e336dcdeb274c42c6b741d7003f1bcbbda24018cae81d7c59988f245ec"
     },
     {
       "path": "scripts/production_choice_edits.py",
@@ -5726,8 +5726,8 @@
     },
     {
       "path": "scripts/production_compiler.py",
-      "bytes": 131660,
-      "sha256": "95334a33e1c96f703a7e7a30523537eed85be7820b344ff6c8e822660fb3cd58"
+      "bytes": 131629,
+      "sha256": "a50df7f47e25481e205e7baf6b6f220e52e06e4091ebce518404a60050558b32"
     },
     {
       "path": "scripts/production_curation.py",
@@ -5966,8 +5966,8 @@
     },
     {
       "path": "scripts/production_workflow_smoke_test.py",
-      "bytes": 67311,
-      "sha256": "06478953d772efbee0c673999dcfe3de692a7c4c98e5db0a9236c5d5750f0653"
+      "bytes": 67520,
+      "sha256": "36eead9acc09de46f7b1562edb16b3d7eea66194f1ba81c550d56f598060b083"
     },
     {
       "path": "scripts/production_workspace.py",
@@ -6071,8 +6071,8 @@
     },
     {
       "path": "scripts/publication_artifacts.py",
-      "bytes": 11237,
-      "sha256": "f9990c848e79a812c1d052248dcaa5bf92ba60ad49126b6b315ff0e551bdea8f"
+      "bytes": 11745,
+      "sha256": "63faa9d01790b9ffcadf8879a66a8e8d58a62764c437b7298564fe024845b0a4"
     },
     {
       "path": "scripts/read_context.py",
@@ -6251,8 +6251,8 @@
     },
     {
       "path": "scripts/route_reading.py",
-      "bytes": 137706,
-      "sha256": "81fbfa76728b61efc9fac15471aeae461c32ee7ac22f47e67ed7d41c160df235"
+      "bytes": 138875,
+      "sha256": "5be4ae2dc442efa0c5be08486146b01d7469f59b057eff53f499fd88e8a2abe6"
     },
     {
       "path": "scripts/route_reading_output.py",
@@ -6261,8 +6261,8 @@
     },
     {
       "path": "scripts/route_reading_smoke_test.py",
-      "bytes": 247963,
-      "sha256": "17c4aeac2c2431070e95dfe9f1a36585333639c4faa02a62c4be15cb6cb1e073"
+      "bytes": 249333,
+      "sha256": "76b0db0f8669686beb241bdd3cf1fc2d3be59c1dc8df9049d4f467e56d7a1f39"
     },
     {
       "path": "scripts/run_checks.py",
@@ -6531,8 +6531,8 @@
     },
     {
       "path": "scripts/state_protocol.py",
-      "bytes": 152464,
-      "sha256": "c778099e83f65858ca45f6fb7d612f767dfeee8c79a00d603b8f9f011847bba6"
+      "bytes": 148547,
+      "sha256": "af65938bbcd7e363b80ed860275346e8b1a0adc3a25483fa175008a90a0afa6a"
     },
     {
       "path": "scripts/stdio_encoding_smoke_test.py",
@@ -6636,8 +6636,8 @@
     },
     {
       "path": "scripts/studio_reference.py",
-      "bytes": 34609,
-      "sha256": "d0d369c2428739d3d1e14d6ad4be3381c8077082044d730fd1a76d950e272bb6"
+      "bytes": 32709,
+      "sha256": "2bf3c50f1551ac5a0df8eb556ff91880a3ef3ae41e53b1e0a4bf1936431a5115"
     },
     {
       "path": "scripts/studio_reference_board_smoke_test.py",
@@ -6671,8 +6671,8 @@
     },
     {
       "path": "scripts/studio_workspace.py",
-      "bytes": 92144,
-      "sha256": "7b56e88481657cb9ea0c0dffa94db5f365ab99751e832c95d99f020366480363"
+      "bytes": 92489,
+      "sha256": "6ed6ca48bca420f03b86a90f8cda3319c100026c72ffb02d81456e49ea2c5843"
     },
     {
       "path": "scripts/style_family_audit.py",
@@ -6926,8 +6926,8 @@
     },
     {
       "path": "scripts/test_production_reading_scope.py",
-      "bytes": 56187,
-      "sha256": "9d0fe9a4dc919ebaaac40f06ff5c7203a44c5111ec42c018377d9e6f2370c992"
+      "bytes": 56689,
+      "sha256": "34fb0f80a7ade64f51e919951e441474f5027694e14364369951b28fe9a621b9"
     },
     {
       "path": "scripts/test_production_reading_selection.py",
@@ -7016,8 +7016,8 @@
     },
     {
       "path": "scripts/test_reference_read_model.py",
-      "bytes": 18650,
-      "sha256": "39d3cef712588b5c5cf7305af863ca95ddd782c047614f06537061e427af025d"
+      "bytes": 19233,
+      "sha256": "3295f8852648a64747a585256fce69d427fc73d210c95a059b02da53d2ab6f7c"
     },
     {
       "path": "scripts/test_runtime_snapshot.py",
@@ -7497,7 +7497,7 @@
     {
       "path": "uv.lock",
       "bytes": 113757,
-      "sha256": "6b05cf8fb8995d129e13b3f0feecfed883a5c9f622e68baa7cebb2e3db34c096"
+      "sha256": "32c71b9acfc8b10cf83872b291e672fc4e9eb468e529cbf3dfc89ad4e82cab1f"
     }
   ]
 }

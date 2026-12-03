@@ -21,6 +21,7 @@ import execution_contract as c
 from owned_json import mutable
 
 if TYPE_CHECKING:
+    from publication_artifacts import ArtifactSet
     from studio_workspace import StudioRead
 
 SOURCE_FIELDS = frozenset({'kind', 'studio_root', 'studio_id', 'character', 'sheet', 'slot',
@@ -61,7 +62,7 @@ class ReferenceReads:
             phase = scope[key]
         held = self._studios.get(identity)
         if held is None or held[0] is not phase:
-            held = phase, studio.StudioRead(root)
+            held = phase, studio.StudioRead(root, track_activity=False)
             self._studios[identity] = held
         return held[1]
 
@@ -289,26 +290,6 @@ def _validate_accepted_source(source: Mapping[str, Any], *, active: bool,
     return proof
 
 
-def _archive_accepted_source(source: dict, companion: Path, *, read=None) -> list[dict]:
-    from publication_artifacts import ArtifactSet
-    proof = validate_source(source, read=read)
-    raw = c.read(Path(source['resolved_path']))
-    if c.digest(raw) != source['sha256']:
-        raise ValueError('accepted Studio image changed while recording its proof')
-    artifacts = ArtifactSet(companion)
-    for relative, content in [('studio/' + source['proof_sha256'] + '/proof.json', c.encoded(proof)),
-                              ('sources/' + source['sha256'], raw)]:
-        path = c.local(companion, relative, exists=False)
-        try:
-            c.atomic(path, content)
-        except FileExistsError:
-            if c.read(path) != content:
-                raise ValueError('accepted Studio proof archive collision') from None
-        artifacts.add(path, content)
-    validate_source(source, active=False, source_archive=companion / 'sources')
-    return artifacts.files()
-
-
 def _decision(accepted: dict, sheet_root: Path, owner_sheet: str, slot: str, *, cache=None) -> dict:
     import sheet_artifacts as fills
     value = fills.verify_acceptance(accepted, sheet_root, slot, cache=cache)
@@ -452,65 +433,43 @@ def validate_source(source: Any, *, active: bool = True, source_archive: Path | 
     return proof
 
 
-def _artifact_files(artifact: dict, root: Path, result: dict[str, bytes], seen: set[str]) -> None:
-    import sheet_artifacts as fills
-    ident = artifact['artifact_id']
-    if ident in seen:
-        return
-    seen.add(ident)
-    for key in ('image', 'provenance'):
-        item = artifact[key]
-        path = fills._file(root, item['path'], item['sha256'])
-        result[item['path']] = c.read(path)
-    provenance = c.decode(result[artifact['provenance']['path']])
-    folder = PurePosixPath(artifact['provenance']['path']).parent
-    for relative, sha in provenance['files'].items():
-        stored = (folder / relative).as_posix()
-        result[stored] = c.read(fills._file(root, stored, sha))
-    for parent in provenance['sources']:
-        _artifact_files(parent, root, result, seen)
-
-
 @read_context.operation
-def archive_source(source: dict, companion: Path, *, read=None) -> list[dict]:
-    """Copy exact approval and transitive artwork evidence into one portable companion."""
-    import sheet_artifacts as fills
-    import studio_workspace as studio
+def archive_source(source: dict, companion: Path, *, read=None, artifacts: ArtifactSet | None = None) -> list[dict]:
+    """Archive the verified acceptance and its transitive evidence in the companion."""
     from publication_artifacts import ArtifactSet
-    if source.get('kind') == 'studio-accepted-image':
-        return _archive_accepted_source(source, companion, read=read)
-    artifacts = ArtifactSet(companion)
-    root = studio.require_studio(Path(source['studio_root']))
-    with read_context.public_call():
-        read = read or reference_reads().studio(root)
-        proof = validate_source(source, read=read)
+    import sheet_artifacts as fills
+
+    writer = artifacts if artifacts is not None else ArtifactSet(companion)
+    proof = validate_source(source, read=read)
+    prefix = 'studio/' + source['proof_sha256'] + '/'
+    accepted_image = source['kind'] == 'studio-accepted-image'
+    files = {}
+    if accepted_image:
+        raw = c.read(Path(source['resolved_path']))
+        if c.digest(raw) != source['sha256']:
+            raise ValueError('accepted Studio image changed while recording its proof')
+        files['sources/' + source['sha256']] = raw
+    else:
         sheet_root = Path(source['studio_root']) / PurePosixPath(source['sheet']).parent
-        files: dict[str, bytes] = {}
-        accepted = proof['acceptance']
-        _artifact_files(accepted['artifact'], sheet_root, files, set())
-        approval = accepted['approval']
-        for key, digest in (('decision_path', None), ('evidence_path', approval['evidence_sha256'])):
-            path = approval[key]
-            files[path] = c.read(fills._file(sheet_root, path, digest))
-        target = companion / 'studio' / source['proof_sha256']
-        for relative, raw in files.items():
-            destination = c.local(target / 'sheet', relative, exists=False)
-            if destination.exists():
-                if c.read(destination) != raw:
-                    raise ValueError('Studio reference evidence archive collision')
-            else:
-                c.atomic(destination, raw)
-            artifacts.add(destination, raw)
-        proof_path = target / 'proof.json'
-        raw = c.encoded(proof)
-        if proof_path.exists():
-            if c.read(proof_path) != raw:
-                raise ValueError('Studio reference proof archive collision')
-        else:
-            c.atomic(proof_path, raw)
-        artifacts.add(proof_path, raw)
-        validate_source(source, active=False, source_archive=companion / 'sources')
-        return artifacts.files()
+
+        def capture(root, name, load):
+            relative = prefix + 'sheet/' + (root / name).relative_to(sheet_root).as_posix()
+            if relative not in files:
+                files[relative] = load()
+            return files[relative]
+
+        fills.verify_acceptance(proof['acceptance'], sheet_root, source['slot'], read_source=capture)
+
+    files[prefix + 'proof.json'] = c.encoded(proof)
+    records = []
+    for name, raw in sorted(files.items()):
+        collision = ('accepted Studio proof archive collision' if accepted_image else
+                     'Studio reference proof archive collision' if name == prefix + 'proof.json' else
+                     'Studio reference evidence archive collision')
+        row = writer.ensure(companion / name, raw, collision=collision)
+        records.append({**row, 'path': name})
+    validate_source(source, active=False, source_archive=companion / 'sources')
+    return records
 
 
 def identity_source(source: dict, *, root: Path, character_id: str | None, read=None,

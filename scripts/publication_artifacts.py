@@ -101,6 +101,18 @@ class ArtifactSet:
         self._write(c.local(self.root, relative, exists=False), raw, replace=replace and known is not None)
         return self.add_record(row, replace=replace)
 
+    def ensure(self, path: Path, raw: bytes, *, collision: str) -> dict:
+        """Create or verify shared reference evidence and register its exact bytes."""
+        destination = c.local(self.root, self._relative(path), exists=False)
+        if not destination.exists():
+            try:
+                return self.write(path, raw)
+            except FileExistsError:
+                pass
+        if c.read(destination) != raw:
+            raise ValueError(collision)
+        return self.add(path, raw)
+
     def _write(self, path: Path, raw: bytes, *, replace: bool) -> None:
         c.atomic(path, raw, replace=replace)
 

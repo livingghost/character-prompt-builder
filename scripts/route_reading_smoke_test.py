@@ -268,6 +268,24 @@ class ReadingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     r.ledger_rows(self.ledger)
 
+    def test_key_lookup_rechecks_changed_bytes_in_an_unrelated_row(self):
+        from read_context import public_call
+        selected = self.issued()
+        another = r.issue('generation', None, root=self.root, ledger=self.ledger,
+                          key='2' * 32, stream=io.StringIO(), execution='dispatcher')
+        record = r.draft_record(selected)
+        raw = self.ledger.read_bytes()
+        before = self.ledger.stat()
+        with public_call(), patch.object(r, '_checked_ledger_row', wraps=r._checked_ledger_row) as check:
+            issued = r.resolve_issuance(selected['reading_key'], ledgers=[self.ledger])
+            self.assertEqual(r._find_row(record, [self.ledger]), issued['row'])
+            self.assertEqual(check.call_count, 2)
+            key = another['row']['key_sha256'].encode('ascii')
+            self.ledger.write_bytes(raw.replace(key, b'z' * len(key)))
+            os.utime(self.ledger, ns=(before.st_atime_ns, before.st_mtime_ns))
+            with self.assertRaisesRegex(ValueError, 'invalid SHA-256'):
+                r.resolve_issuance(selected['reading_key'], ledgers=[self.ledger])
+
     @unittest.skipUnless(hasattr(os, 'fork'), 'requires POSIX fork')
     def test_child_does_not_inherit_a_held_ledger_cache_lock(self):
         import select
@@ -306,6 +324,7 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(r.ledger_rows(self.ledger), expected)
 
     def test_warm_ledger_rechecks_current_resource_path_ancestry(self):
+        from read_context import public_call
         row = self.issued()['row']
         row['features'] = ['prompt-dialect']
         row['resources'] = {}
@@ -323,8 +342,9 @@ class ReadingTests(unittest.TestCase):
                 'reused_from': None, 'source_body': None})
         self.ledger.write_bytes(c.encoded(row))
         raw = self.ledger.read_bytes()
-        with patch.object(r, 'ROOT', self.root):
+        with public_call(), patch.object(r, 'ROOT', self.root):
             r.ledger_rows(self.ledger)
+            r.resolve_issuance('1' * 32, ledgers=[self.ledger])
             assets.rename(self.root / 'retained-assets')
             try:
                 assets.symlink_to(self.root / 'retained-assets', target_is_directory=True)
@@ -333,6 +353,8 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(self.ledger.read_bytes(), raw)
             with self.assertRaises(ValueError):
                 r.ledger_rows(self.ledger)
+            with self.assertRaises(ValueError):
+                r.resolve_issuance('1' * 32, ledgers=[self.ledger])
 
     def test_issuance_appends_to_the_exact_locked_ledger_bytes(self):
         issued = self.issued()

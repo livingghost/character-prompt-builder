@@ -15,10 +15,7 @@ import argparse
 import copy
 import contextlib
 import contextvars
-import datetime as dt
-import hashlib
 import json
-import math
 import os
 import re
 from collections.abc import Mapping
@@ -27,6 +24,11 @@ from typing import Any, Callable, Iterable, Sequence
 
 from package_identity import PACKAGE_NAME
 import protocol_contract as public_contract
+from protocol_contract import (
+    SHA256_RE, UTC_RFC3339_RE, ZERO_SHA256, artifact_type, canonical_json,
+    find_non_finite_numbers, find_placeholder_hashes, is_concrete_sha256,
+    is_valid_utc_rfc3339, load_json, load_jsonl, parse_json, sha256_json, sha256_text,
+)
 from temporal_state import (
     array_index, decode_pointer, get_pointer, _parent_for_pointer, apply_change, entity_root, precondition_holds, _is_lifecycle_change, _state_path_key, validate_temporal_inputs, _approved_events_as_of, _change_is_active, _restartable_epochs, _process_operations, apply_event, resolve_world
 )
@@ -56,13 +58,6 @@ ARTIFACT_SCHEMA_FILES = {
     "semantic-region-map": "semantic-region-map.schema.json",
     "vectorization-result": "vectorization-result.schema.json",
 }
-
-ZERO_SHA256 = "0" * 64
-SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
-UTC_RFC3339_RE = re.compile(
-    r"^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])"
-    r"T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?Z$"
-)
 
 SELF_HASH_FIELDS = {
     "audit-extraction-set": "audit_extraction_set_sha256",
@@ -160,124 +155,10 @@ STATE_SECTION_NAMES = (
 )
 
 
-def canonical_json(value: Any) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-
-
-def find_non_finite_numbers(value: Any, path: str = "$") -> list[str]:
-    """Return paths containing floats that JSON cannot represent portably."""
-
-    findings: list[str] = []
-    if isinstance(value, dict):
-        for key, child in value.items():
-            findings.extend(find_non_finite_numbers(child, f"{path}.{key}"))
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            findings.extend(find_non_finite_numbers(child, f"{path}[{index}]"))
-    elif isinstance(value, float) and not math.isfinite(value):
-        findings.append(path)
-    return findings
-
-
-def is_valid_utc_rfc3339(value: Any) -> bool:
-    if not isinstance(value, str) or UTC_RFC3339_RE.fullmatch(value) is None:
-        return False
-    try:
-        dt.datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
-        return False
-    return True
-
-
-def _reject_json_constant(value: str) -> None:
-    raise ValueError(f"non-finite JSON number is not permitted: {value}")
-
-
-def parse_json(text: str) -> Any:
-    """Parse strict JSON, rejecting Python's non-standard NaN/Infinity tokens."""
-
-    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON object key: {key!r}")
-            result[key] = value
-        return result
-    return json.loads(text, parse_constant=_reject_json_constant, object_pairs_hook=unique_object)
-
-
-def sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def sha256_json(value: Any) -> str:
-    return sha256_text(canonical_json(value))
-
-
-def is_concrete_sha256(value: Any) -> bool:
-    return isinstance(value, str) and bool(SHA256_RE.fullmatch(value)) and value != ZERO_SHA256
-
-
-def find_placeholder_hashes(value: Any, path: str = "$") -> list[str]:
-    """Return hash-valued fields that use the all-zero placeholder digest."""
-    findings: list[str] = []
-    if isinstance(value, dict):
-        for key, child in value.items():
-            child_path = f"{path}.{key}"
-            if (key == "sha256" or key.endswith("_sha256")) and child == ZERO_SHA256:
-                findings.append(child_path)
-            findings.extend(find_placeholder_hashes(child, child_path))
-    elif isinstance(value, list):
-        for index, child in enumerate(value):
-            findings.extend(find_placeholder_hashes(child, f"{path}[{index}]"))
-    return findings
-
-
-def load_json(path: Path) -> dict[str, Any]:
-    data = parse_json(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"JSON artifact must be an object: {path}")
-    return data
-
-
-def load_jsonl(path: Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        try:
-            item = parse_json(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"invalid JSONL at {path}:{line_number}: {exc}") from exc
-        if not isinstance(item, dict):
-            raise ValueError(f"JSONL record must be an object at {path}:{line_number}")
-        records.append(item)
-    return records
-
-
 def write_json(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-
     from story_timeline import notify_state_write
+    public_contract.write_json(path, value)
     notify_state_write(path)
-
-def artifact_type(data: dict[str, Any]) -> str:
-    value = str(data.get("artifact_type") or "")
-    if not value:
-        raise ValueError("artifact_type is required")
-    return value
 
 
 def _structure_schema_check(value: Any, path: str) -> list[str]:

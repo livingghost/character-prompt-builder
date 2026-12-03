@@ -283,17 +283,18 @@ class StudioRead:
     object never serves retained data across public operations.
     """
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, track_activity: bool = True):
         self.root = root.resolve()
-        self.reload()
+        self.reload(track_activity=track_activity)
 
-    def reload(self) -> None:
+    def reload(self, *, track_activity: bool = True) -> None:
         """Acquire Studio inputs for a new operation or changed Studio phase."""
         self._scope = read_context.check_scope(self.root)
         phase_key = ('studio-read-phase', str(self.root))
         self._phase = (self._scope.setdefault(phase_key, object())
                        if self._scope is not None else None)
-        self._activity_events = frozenset((self.root / 'work/activity/events').glob('*/*.json'))
+        self._activity_events = (frozenset((self.root / 'work/activity/events').glob('*/*.json'))
+                                 if track_activity else None)
         self._manifest_identity = (self.root / MANIFEST).stat()
         self.document = {}
         self.characters = []
@@ -326,7 +327,9 @@ class StudioRead:
         if self._scope is None or scope is not self._scope or phase is not self._phase:
             self.reload()
             return
-        if not os.path.samestat(self._manifest_identity, (self.root / MANIFEST).stat()):
+        # An operation-local reference read acquires current sources directly.
+        # Its first display admission must establish a fresh event baseline.
+        if self._activity_events is None or not os.path.samestat(self._manifest_identity, (self.root / MANIFEST).stat()):
             read_context.invalidate_studio(self.root)
             self.reload()
             return

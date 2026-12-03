@@ -31,6 +31,18 @@ class ReferenceReadTests(unittest.TestCase):
         self.root = self.case.root
         self.rows = []
 
+    def test_first_display_refresh_acquires_changes_after_a_reference_read(self):
+        with read_context.public_call():
+            read = studio_reference.reference_reads().studio(self.root)
+            manifest = self.root / studio.MANIFEST
+            value = c.load(manifest)
+            original = value['title']
+            value['title'] = original + ' updated'
+            manifest.write_bytes(c.encoded(value))
+            self.assertEqual(read.document['title'], original)
+            read.refresh()
+            self.assertEqual(read.document['title'], value['title'])
+
     def accept(self, color='white', slot='canon.front'):
         row = self.case.iteration(color=color, slot=slot)
         self.case.adopt(row)

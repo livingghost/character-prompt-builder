@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import execution_contract as c
+from production_diagnostics import same_json
 
 RETAIN_SCOPES = ('identity', 'source-authority', 'depiction', 'rendition', 'finish',
                  'target', 'controls', 'references', 'recording')
@@ -433,7 +434,7 @@ def _matches_requested_passage(request: str | None, before: dict, after: dict) -
         if not isinstance(passage, dict) or set(passage) != {'old', 'new'}:
             return False
         text = replace_prompt_passage(before['delivery'], passage['old'], passage['new'])
-        return {**before, 'delivery': text} == after
+        return same_json({**before, 'delivery': text}, after)
     except (ValueError, TypeError, KeyError, AttributeError):
         return False
 
@@ -459,7 +460,7 @@ def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=
             previous_task = {**baseline['authoring']['task'], **(baseline.get('task_changes') or {})}
             previous = _snapshot(root, baseline, previous_task, basis=basis, read_source=read_source, retained=True)
             current = _snapshot(root, choices, task, basis=basis, read_source=read_source)
-            observed.update(key for key in current if current[key] != previous[key])
+            observed.update(key for key in current if not same_json(current[key], previous[key]))
             if (observed == {'rendition'} and declaration['change'] == ['rendition']
                     and _matches_requested_passage(basis['request'], previous['rendition'], current['rendition'])):
                 observed = {'rendition.passage'}

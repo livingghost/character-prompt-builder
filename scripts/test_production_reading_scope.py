@@ -63,6 +63,16 @@ class AmendmentScopeTests(unittest.TestCase):
         scope = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
         return scope, current, basis
 
+    def test_retained_controls_detect_a_json_type_change_inside_parameters(self):
+        self.before['authoring']['documents']['parameters'] = {'options': [False]}
+
+        def edit(current):
+            current['authoring']['documents']['parameters']['options'] = [0]
+
+        scope, _, _ = self.scope(change=['rendition'], retain=['controls'], edit=edit)
+        self.assertEqual(scope['observed_changes'], ['controls.parameters'])
+        self.assertEqual(scope['change_conflicts'], ['controls'])
+
     def test_view_change_preserves_definition_and_stage_does_not_expand_it(self):
         def edit(current):
             current['authoring']['documents']['production_spec']['subjects'][0]['pose_and_body_geometry'] = 'Side view.'

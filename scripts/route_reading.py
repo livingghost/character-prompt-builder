@@ -722,6 +722,10 @@ if hasattr(os, 'register_at_fork'):
     os.register_at_fork(after_in_child=_reset_ledger_cache_after_fork)
 
 
+def _present_resource_paths(row: dict):
+    return (item['path'] for item in row['resources'].values() if item['status'] == 'present')
+
+
 def _checked_ledger_row(raw: bytes) -> dict:
     """Share structural validation of exact bytes, retaining live path checks."""
     global _LEDGER_ROW_CACHE_BYTES
@@ -733,9 +737,8 @@ def _checked_ledger_row(raw: bytes) -> dict:
         # Resource path safety depends on the current installation and its
         # filesystem, not solely on the serialized row. Observe it again even
         # when the row's JSON and structural constraints are unchanged.
-        for item in cached['resources'].values():
-            if item['status'] == 'present':
-                c.local(ROOT, item['path'], exists=False)
+        for path in _present_resource_paths(cached):
+            c.local(ROOT, path, exists=False)
         return cached
     row = c.decode(raw, owned=True)
     c.exact(row, manifest_fields(row) | {'at', 'key_sha256', 'cwd', 'delivery'}, 'reading ledger row')
@@ -763,20 +766,55 @@ class _ReadingLedger:
     rows: tuple[dict, ...]
 
 
-def _parse_ledger(raw: bytes, source: Path | str) -> _ReadingLedger:
+def _checked_rows(raw: bytes, source: Path | str):
     if raw and not raw.endswith(b'\n'):
         raise ValueError(f'incomplete reading ledger: {source}')
-    rows = []
     for line in raw.splitlines():
         if not line.strip():
             raise ValueError(f'empty reading ledger row: {source}')
-        rows.append(_checked_ledger_row(line))
-    return _ReadingLedger(raw, tuple(rows))
+        yield _checked_ledger_row(line)
+
+
+def _ledger_bytes(path: Path) -> bytes:
+    return c.read(path) if path.exists() else b''
 
 
 def _read_ledger(path: Path) -> _ReadingLedger:
     """Read current bytes on every call, including after acquiring a writer lock."""
-    return _parse_ledger(c.read(path) if path.exists() else b'', path)
+    raw = _ledger_bytes(path)
+    return _ReadingLedger(raw, tuple(_checked_rows(raw, path)))
+
+
+@dataclass(frozen=True)
+class _LedgerLookup:
+    key_hash: str
+    raw: bytes
+    resources: tuple[str, ...]
+    matches: tuple[dict, ...]
+
+
+def _matching_rows(path: Path, key_hash: str) -> tuple[dict, ...]:
+    """Keep the last verified key lookup per ledger through one operation."""
+    from read_context import call_scope
+    raw = _ledger_bytes(path)
+    scope = call_scope()
+    identity = ('reading-ledger-lookup', path)
+    previous = scope.get(identity) if scope is not None else None
+    if previous is not None and previous.key_hash == key_hash and previous.raw == raw:
+        for resource in previous.resources:
+            c.local(ROOT, resource, exists=False)
+        return previous.matches
+    paths = {}
+    matches = []
+    for row in _checked_rows(raw, path):
+        for resource in _present_resource_paths(row):
+            paths[resource] = None
+        if row['key_sha256'] == key_hash:
+            matches.append(row)
+    result = tuple(matches)
+    if scope is not None:
+        scope[identity] = _LedgerLookup(key_hash, raw, tuple(paths), result)
+    return result
 
 
 def ledger_rows(path: Path) -> list[dict[str, Any]]:
@@ -1218,9 +1256,10 @@ def issue(route: str, features: list[str] | None = None, *, execution: str, root
 
 def _find_row(record: dict, ledgers: list[Path], *, issuance: bytes | None = None) -> dict:
     key_hash = c.digest(_hex(record.get('reading_key'), 32, 'reading key').encode('ascii'))
-    acquired = ((_parse_ledger(issuance, 'saved reads.jsonl'),) if issuance is not None
-                else (_read_ledger(path) for path in dict.fromkeys(ledgers)))
-    matching = [row for ledger in acquired for row in ledger.rows if row['key_sha256'] == key_hash]
+    if issuance is None:
+        matching = [row for path in dict.fromkeys(ledgers) for row in _matching_rows(path, key_hash)]
+    else:
+        matching = [row for row in _checked_rows(issuance, 'saved reads.jsonl') if row['key_sha256'] == key_hash]
     if not matching:
         raise ValueError('reading key has no issuance row in the selected ledgers')
     if any(not same_manifest(row, record) for row in matching):
@@ -1316,7 +1355,7 @@ def resolve_issuance(key: str, *, studio: Path | None = None,
     """Resolve a supplied key to one consistent locally issued document edition."""
     digest = c.digest(_hex(key, 32, 'reading key').encode('ascii'))
     matches = [row for path in dict.fromkeys(ledgers if ledgers is not None else ledger_candidates(studio=studio))
-               for row in _read_ledger(path).rows if row['key_sha256'] == digest]
+               for row in _matching_rows(path, digest)]
     if not matches:
         raise ValueError('reading key has no issuance row in the selected ledgers')
     if any(not same_manifest(row, matches[0]) or row['delivery'] != matches[0]['delivery'] for row in matches[1:]):
