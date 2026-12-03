@@ -456,6 +456,7 @@ def text_guide(choices: dict) -> dict:
     source view names their slots without fabricating those values or requiring
     incomplete drafts to resolve source bytes merely to read the editing guide.
     """
+    from model_rendition import reference_wording_marker
     from reference_contract import authority_for, control_capabilities
     selections = []
     ordinary = (choices.get('authoring') or {}).get('references')
@@ -505,6 +506,7 @@ def text_guide(choices: dict) -> dict:
                 fields.append('region')
             result.append({'owner': owner, 'reference_id': identifier,
                 'markers': {field: '{{reference:' + identifier + ':' + field + '}}' for field in fields},
+                'wording_marker': reference_wording_marker(identifier),
                 'selected_controls': copy.deepcopy(controls),
                 'controls_text': ', '.join(controls) if isinstance(controls, list) else None,
                 'available_controls': available,
@@ -514,8 +516,9 @@ def text_guide(choices: dict) -> dict:
             'slots': result,
             'preview': 'reference_delivery.py --prepared-set FILE --prompt-file SOURCE --out RESOLVED; '
                        'external plans use --image-input-plan FILE --studio STUDIO.',
-            'meaning': 'Current source choices and editable marker slots. Preparation derives actual image positions '
-                       'and board regions, expands the selected scopes, then checks the final model text.'}
+            'meaning': 'Replace WORDS in wording_marker with what to draw from that image in this frame. '
+                       'Use the controls marker for exact selected terms. Preparation resolves image positions '
+                       'and board regions and checks the delivered text.'}
 
 
 def _input_references(choices: dict, prepared: dict, *, publication_dir: str,

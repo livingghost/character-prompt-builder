@@ -155,6 +155,23 @@ class AmendmentScopeTests(unittest.TestCase):
             self.assertIn('feature:geometry', resolved['read_owners'][path])
         self.assertIn('references/runtime/image-generation', resolved['read_owners'])
 
+    def test_revision_authoring_is_read_for_actual_wording_work(self):
+        import execution_routes
+        from knowledge_documents import DocumentReader
+        reader = DocumentReader(lambda name: (execution_routes.ROOT / name).read_bytes())
+        for changes, observed, expected in ((['rendition'], ['rendition.passage'], True),
+                                             (['depiction'], [], True), (['recording.slot'], [], False),
+                                             (['controls.parameters'], [], False)):
+            with self.subTest(changes=changes):
+                scope, _, _ = self.scope(change=changes)
+                scope.update(stage='prepare', observed_changes=observed)
+                resolved = execution_routes.resolve('generation', execution='dispatcher',
+                    authoring_scope=scope, document_reader=reader)
+                authoring = next(row for row in resolved['reads']
+                                 if row['document_id'] == 'references/runtime/authoring-work')
+                ids = [row['section_id'] for row in authoring['sections']]
+                self.assertEqual('write-the-revised-image' in ids, expected)
+
     def test_execution_and_artifact_changes_belong_to_the_target_owner(self):
         for key, value in (('execution', 'external'), ('artifact', 'text')):
             with self.subTest(key=key):
@@ -545,6 +562,33 @@ class StageCliTests(unittest.TestCase):
                 self.assertLessEqual(sum(len(row['text'].encode('utf-8')) for row in page['body']),
                                      route_reading.DEFAULT_PAGE_BYTES)
                 self.assertEqual(page['metadata']['authoring_scope']['stage'], 'definition')
+
+    def test_rendition_delivers_revision_guidance_for_compose_from_run(self):
+        task = self.direct_task()
+        self.scoped_task_reading(task, 'prepare')
+        status, saved = self.direct_prepare()
+        self.assertEqual(status, 0, saved)
+        sources = {'fresh': ('--route', 'development', '--artifact', 'text', '--execution', 'authored'),
+                   'retained': ('--from-run', saved['run'])}
+        for kind, source in sources.items():
+            with self.subTest(kind=kind):
+                draft = self.command('draft-inputs', *source, '--operation', 'compose', '--stage', 'rendition',
+                    '--request-file', self.request, '--focus', 'supporting-setting', '--out-dir', 'work/' + kind)
+                index = self.follow([sys.executable, str(inputs.ROOT / 'scripts/execution_routes.py'), 'read',
+                    '--root', str(self.root), '--choices', draft['choices_file'], '--fresh-context',
+                    '--page-bytes', '1000000'])
+                scope = index['metadata']['authoring_scope']
+                self.assertEqual((scope['composition'], scope['stage']), ('compose', 'rendition'))
+                document = next(row for row in index['index']
+                                if row.get('document_id') == 'references/runtime/authoring-work')
+                section = next((row for row in document['sections']
+                                if row['section_id'] == 'write-the-revised-image'), None)
+                self.assertEqual(section is not None, kind == 'retained')
+                self.assertEqual('comparison-baseline' in scope['conditions'], kind == 'retained')
+                if section is not None:
+                    page = self.follow([*index['section_selection']['argv'], '--section', section['selector']])
+                    body = ''.join(item['text'] for item in page['body']).encode('utf-8')
+                    self.assertEqual(c.digest(body), section['content_sha256'])
 
     def test_inspection_finishes_the_required_scope_after_an_explicit_section(self):
         drafted = self.draft()

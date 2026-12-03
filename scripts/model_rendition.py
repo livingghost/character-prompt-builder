@@ -100,6 +100,10 @@ _REFERENCE_FIELDS = frozenset({'attachment_number', 'controls', 'must_not_contro
                               'region', 'x', 'y', 'width', 'height'})
 
 
+def reference_wording_marker(identifier: str) -> str:
+    return '{{reference:' + identifier + ':controls|WORDS}}'
+
+
 def reference_text_slots(bindings: list[dict]) -> list[dict]:
     """Expose editable source markers and their current model-facing values.
 
@@ -120,6 +124,7 @@ def reference_text_slots(bindings: list[dict]) -> list[dict]:
         slots.append({'reference_id': identifier,
                       'values': values,
                       'markers': {key: '{{reference:' + identifier + ':' + key + '}}' for key in values},
+                      'wording_marker': reference_wording_marker(identifier),
                       'required': ['attachment_number', 'controls'] + (['region'] if row.get('region_pixels') is not None else [])})
     return slots
 
@@ -127,10 +132,9 @@ def reference_text_slots(bindings: list[dict]) -> list[dict]:
 def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: bool = True) -> dict:
     """Consume actual reference directions from one authored text source.
 
-    This is exact token substitution, not semantic validation. A selected
-    scope changes the delivered bytes. Marker traces retain their use IDs and
-    source/final ranges, so reordering or board assembly needs no manual index
-    rewrite. Required scope consumption establishes delivery, not correctness.
+    The author can express a selected scope in context or insert its selected
+    terms verbatim. Retained traces bind authored wording to the actual use
+    and record its source and final positions after carrier assembly.
     """
     if not isinstance(text, str):
         raise ValueError('reference input must be authored text')
@@ -138,12 +142,23 @@ def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: b
     by_id = {row['reference_id']: row for row in slots}
     if len(by_id) != len(slots):
         raise ValueError('reference text requires distinct stable use ids')
+    bindings_by_id = {row['reference_id']: row for row in bindings}
     parts = []
     trace = []
     consumed: dict[str, set[str]] = {}
     source_end = target_end = 0
     for match in _REFERENCE_MARKER.finditer(text):
-        identifier, separator, field = match.group(1).rpartition(':')
+        token = match.group(1)
+        identifier, separator, field = token.rpartition(':')
+        wording = None
+        if identifier not in by_id or field not in _REFERENCE_FIELDS:
+            uses = [key for key in by_id if token.startswith(key + ':controls|')]
+            if uses:
+                identifier = max(uses, key=len)
+                separator, field = ':', 'controls'
+                wording = token[len(identifier + ':controls|'):]
+                if not wording.strip():
+                    raise ValueError('write the depicted contribution inside the reference wording marker')
         if not separator or field not in _REFERENCE_FIELDS:
             raise ValueError('reference marker requires a stable use id and supported field: ' + match.group(0))
         if identifier not in by_id:
@@ -153,12 +168,14 @@ def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: b
         unchanged = text[source_end:match.start()]
         parts.append(unchanged)
         target_end += len(unchanged)
-        replacement = by_id[identifier]['values'][field]
+        replacement = by_id[identifier]['values'][field] if wording is None else wording
         parts.append(replacement)
         trace.append({'reference_id': identifier, 'field': field,
                       'source_range': {'start': match.start(), 'end': match.end()},
                       'target_range': {'start': target_end, 'end': target_end + len(replacement)},
                       'text': replacement})
+        if wording is not None:
+            trace[-1]['binding_sha256'] = c.content_id(bindings_by_id[identifier])
         consumed.setdefault(identifier, set()).add(field)
         source_end = match.end()
         target_end += len(replacement)
@@ -180,8 +197,9 @@ def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: b
             raise ProductionError('REFERENCE_TEXT_UNRESOLVED',
                 'Selected reference contributions have no consumed input direction: ' + '; '.join(missing),
                 phase='reference-input', required_action='Write the current reference-use direction in the editable prompt using '
-                'the reference attachment_number and controls markers; include its region marker for a shared board. '
-                'Inspect reference_text_slots for actual fields and values. Native reference controls use their declared mapping instead.',
+                'the attachment_number marker and the wording_marker with WORDS replaced by the pictured contribution. '
+                'Use the controls marker to insert selected terms verbatim. Include the region for a shared board. '
+                'Inspect reference_text_slots for available fields. Native reference controls use their declared mapping.',
                 reference_text_slots=slots)
     return {'text': result, 'source_text': text, 'source_sha256': c.digest(text.encode('utf-8')),
             'sha256': c.digest(result.encode('utf-8')), 'trace': trace}

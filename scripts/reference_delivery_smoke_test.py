@@ -75,6 +75,7 @@ class ReferenceDeliveryTests(unittest.TestCase):
             {'id': 'keeper', 'role': 'identity', 'use_for': ['three cheek marks'], 'do_not_transfer': []}]}}})
         self.assertEqual(guide['slots'][0]['controls_text'], 'three cheek marks')
         self.assertEqual(guide['slots'][0]['markers']['controls'], '{{reference:keeper:controls}}')
+        self.assertEqual(guide['slots'][0]['wording_marker'], '{{reference:keeper:controls|WORDS}}')
         self.assertEqual(guide['slots'][0]['derived_locations'], ['attachment_number'])
         unresolved = text_guide({'authoring': {'references': {'reference_use_plan': {'items': [
             {'id': 'motion', 'intended_influence': 'pose-camera', 'technical_role': 'structural-line-tone'}]}}}})
@@ -144,6 +145,27 @@ class ReferenceDeliveryTests(unittest.TestCase):
         changed['channels']['integrated_prompt']['text'] = 'Image 1 supplies every feature.'
         with self.assertRaises(ValueError):
             validate_reference_channels(changed, rows, reference_mode='authored-rendition', negative_transport='integrated-critical')
+
+    def test_depicted_reference_words_bind_scope_and_follow_carrier_order(self):
+        from model_rendition import resolve_reference_channels, validate_reference_channels
+        self.rows[0]['reference_id'] = 'cast:keeper'
+        source = ('At the window, draw {{reference:cast:keeper:controls|the short muzzle}} of '
+                  'Image {{reference:cast:keeper:attachment_number}} beside the '
+                  '{{reference:space:controls|recessed arch}} of Image {{reference:space:attachment_number}}.')
+        rows = d.bindings('multi-image', self.rows[::-1])
+        mode = {'reference_mode': 'authored-rendition', 'negative_transport': 'integrated-critical'}
+        result = resolve_reference_channels({'integrated_prompt': source}, rows, **mode)
+        channel = result['channels']['integrated_prompt']
+        self.assertEqual(channel['text'], 'At the window, draw the short muzzle of Image 2 beside the recessed arch of Image 1.')
+        for span in channel['trace']:
+            positions = span['target_range']
+            self.assertEqual(channel['text'][positions['start']:positions['end']], span['text'])
+        validate_reference_channels(result, rows, **mode)
+        rows[1]['must_not_control'] = ['expression']
+        with self.assertRaises(ValueError):
+            validate_reference_channels(result, rows, **mode)
+        with self.assertRaisesRegex(ValueError, 'depicted contribution'):
+            resolve_reference_channels({'integrated_prompt': source.replace('|the short muzzle', '| ')}, rows, **mode)
 
     def test_native_mapping_requires_no_authored_prose_and_no_reference_text_stays_exact(self):
         from model_rendition import resolve_reference_channels

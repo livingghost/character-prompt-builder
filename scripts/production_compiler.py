@@ -342,7 +342,8 @@ class InputChecks:
 
 def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[str, bytes],
                          checks: InputChecks, *, runtime_ready: bool, directory: Path, artifacts: ArtifactSet,
-                         runtime_source=None,evidence=None,retained_inputs=None,render_presets=None) -> None:
+                         runtime_source=None,evidence=None,retained_inputs=None,render_presets=None,
+                         repeat: bool=False) -> None:
     """Use existing domain validators before package assembly, without short-circuiting peers.
 
     A task schema error blocks only the checks that need the whole task. Every
@@ -405,10 +406,16 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
     if dispatcher:
         checks.check('recording-validation', lambda: validate_recording(root, task, {}), requires=whole,
                      file=task_path, pointer='$.recording')
-    import route_reading
-    checks.check('route-reading', lambda: route_reading.require_task_reading(
-        c.decode(captured[task['route_reading']]), studio=root, task=task, read_input=cached,
-        issuance=retained_inputs.reading_issuance(task['route_reading']) if retained_inputs is not None else None),
+    def check_reading():
+        import route_reading
+        record = c.decode(captured[task['route_reading']])
+        if repeat:
+            if retained_inputs is None:
+                raise ValueError('A repeat requires the saved inputs of its source run.')
+            return retained_inputs.repeat_reading(task, record)
+        issuance = retained_inputs.reading_issuance(task['route_reading']) if retained_inputs is not None else None
+        return route_reading.require_task_reading(record, studio=root, task=task, read_input=cached, issuance=issuance)
+    checks.check('route-reading', check_reading,
         requires=[dependency('$.route_reading'),'task-contract'] + (['runtime-resolution'] if dispatcher else []),
         file=files.get('$.route_reading'), pointer='$.route_reading',
         required_action='Read the complete contract for this operation and selected target, then use its issued reading.')
@@ -1134,9 +1141,10 @@ def compile_task(root: Path, task_path: str, *, persist: bool=False, identity: s
             from render_contract_lib import RenderPresets
             render_presets = RenderPresets(
                 source=runtime_source.catalog.builder_inputs if runtime_source is not None else None)
+            repeat = isinstance(runtime_inputs, fixed_runtime.CompileInputs) and runtime_inputs.mode == 'repeat'
             inspect_dependencies(root,task,task_path,captured,checks,runtime_ready=runtime_ready,directory=directory,
                                  artifacts=artifacts,runtime_source=runtime_source,evidence=evidence,
-                                 retained_inputs=retained_inputs,render_presets=render_presets)
+                                 retained_inputs=retained_inputs,render_presets=render_presets,repeat=repeat)
             if any(d.get('severity','error')=='error' for d in diagnostics):
                 raise CompilationError(report)
             active_phase='source-validation'
@@ -1158,7 +1166,7 @@ def compile_task(root: Path, task_path: str, *, persist: bool=False, identity: s
                     raise ValueError('authoring source changed during compilation: ' + path)
                 prepared['dependencies'].append(dependency(dependency_space(path),path,raw))
                 blobs[c.digest(raw)]=raw
-            if retained_inputs is not None and runtime_inputs is not None and runtime_inputs.mode == 'repeat':
+            if repeat:
                 for row, raw in retained_inputs.repeat_dependencies(prepared['dependencies']):
                     prepared['dependencies'].append(row)
                     blobs[row['sha256']] = raw

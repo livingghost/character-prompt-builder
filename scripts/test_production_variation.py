@@ -273,6 +273,28 @@ class VariationTests(unittest.TestCase):
             self.assertEqual(result['execution_plan']['request_sha256'], parent['execution_plan']['request_sha256'])
             self.assertEqual(store.event_rows(self.root, result['run']), [])
 
+    def test_editorial_update_allows_exact_repeat_and_requires_current_variant_reading(self):
+        import route_reading
+        reading = route_reading.require_task_reading
+        def changed_document(path):
+            raw = (route_reading.ROOT / path).read_bytes()
+            if path == 'knowledge/references/runtime/authoring-work.json':
+                document = c.decode(raw)
+                for section in document['sections']:
+                    section['body'] += '\nUpdated editorial guidance.\n'
+                return c.encoded(document)
+            return raw
+        def current(record, **arguments):
+            return reading(record, read_source=changed_document, **arguments)
+        with patch.object(route_reading, 'require_task_reading', side_effect=current):
+            repeated = variation.derive(self.root, self.run, prepare=True)
+            self.assertEqual(repeated['execution_plan']['request_sha256'], self.parent['execution_plan']['request_sha256'])
+            self.assertEqual(workflow.read_run(self.root, repeated['run']).prepared['route_reading'],
+                             workflow.read_run(self.root, self.run).prepared['route_reading'])
+            with self.assertRaises(CompilationError) as gap:
+                variation.derive(self.root, self.run, replace_text=('portrait', 'study'), reason='Change the image.')
+            self.assertIn('READING_SOURCES_CHANGED', {row['code'] for row in gap.exception.report['diagnostics']})
+
     def test_declared_task_fields_allow_reassessment_without_an_image(self):
         fields = self.parent['execution_plan']['mutable_fields']
         self.assertTrue({'direction','criteria','source-materials','route-reading',

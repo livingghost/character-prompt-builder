@@ -10,8 +10,9 @@ python scripts/production_workflow.py variant --root STUDIO --from RUN --changes
 python scripts/production_workflow.py repeat --root STUDIO --from RUN --prepare
 ```
 
-For one wording change, select the exact old passage in the saved authored
-prompt and supply its replacement and reason:
+First [work out the resulting picture](authoring-work.md#write-the-revised-image).
+When one passage covers the change and its visible consequences, select the
+exact old passage in the saved prompt and supply its replacement and reason.
 
 ```bash
 python scripts/production_workflow.py variant --root STUDIO --from RUN --replace-text "a yellow scarf" "a blue scarf" --reason "Use the approved costume color." --prepare
@@ -146,8 +147,11 @@ acquisitions and current applications.
 `repeat` creates another run for the same input and semantic request, with its own future execution claim.
 It retains the same authoring basis and current request.
 The repeat retains the saved editable source bytes, including the choices and
-assembly files used in the original preparation. A retained reading uses its
-published issuance and is checked against the applicable current documents.
+assembly files used in the original preparation. The compiler verifies the original authoring reading against the issuance
+stored with that run. An identical-input retry reuses that decision across
+editorial guide changes. The current model, offering, controls, reference
+inputs and semantic request still pass their preparation checks. An amendment
+reads the current guidance for the change.
 An explicit destination changes work ownership; the repeat still compares
 the complete authored input under that ownership and the semantic request.
 It compares the authored input, the task with its sources and references, before registration and publishes nothing on a mismatch.
@@ -224,7 +228,11 @@ Use `draft-inputs --from-run RUN --operation compose|amend`, supplying a changed
 request with `--request-file FILE`. Through [Authoring work](authoring-work.md),
 `amend` applies the scoped change to an actual baseline and `compose` builds the
 current candidate from its requirements and source applications. Retain useful
-earlier inputs for comparison. Choose the operation through
+earlier inputs for comparison. For `compose` with a baseline in
+`work-basis.json`, the reader derives the `comparison-baseline` condition.
+At `depiction`, `rendition` and `prepare` it delivers
+[Write the revised image](authoring-work.md#write-the-revised-image).
+Choose the operation through
 [Production direction](production-direction.md#observe-and-repair), author the
 candidate, and follow `inspect-inputs` for that draft. Same-target `prepare`
 records the source run as its parent. A target change supplies the explicit

@@ -1237,6 +1237,12 @@ def validate_record_content(record: Any) -> None:
     _hex(record['reading_key'], 32, 'reading key')
 
 
+def published_issuance(record: dict, issuance: bytes) -> dict:
+    """Verify a recorded delivery against the issuance stored with that publication."""
+    validate_record_content(record)
+    return _find_row(record, [], issuance=issuance)
+
+
 def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path] | None = None,
                           studio: Path | None = None, package_root: Path | None = None,
                           issuance: bytes | None = None,

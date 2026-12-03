@@ -4,26 +4,32 @@ Write the reference direction in the editable delivery prompt, where its
 meaning belongs in the whole depiction. Use the stable reference use ID to
 bind actual locations and contributions. The inspector below returns
 `reference_text_slots`, including each usable marker and its current value.
-For a descriptive target, a source fragment can read:
+For a descriptive target, express what to take from the supplied image in
+the same sentence that depicts the subject. Replace WORDS in the use's
+`wording_marker` with the visible contribution. The selected scopes and
+subject assignments remain bound to the phrase in the preparation record.
+
+Synthetic source and its delivered text for a portrait in the first attachment:
 
 ```text
-Use Image {{reference:keeper-face:attachment_number}} for {{reference:keeper-face:controls}}. Place this character beside the doorway, watching the other subject.
+Give the keeper {{reference:keeper-face:controls|the short muzzle and three cheek marks}} of Image {{reference:keeper-face:attachment_number}} as she peers around the door.
 ```
 
-The compiler substitutes the current image number and the selected `controls`
-words. Choose only the contributions needed by this request at their owning
-selection; do not fill this marker with every attribute a reference could
-supply. Consolidate overlapping reference directions while preserving distinct
-subjects, roles and exceptions. Surrounding text is preserved exactly. A
-sentence can relate several references, describe a whole sheet, or use the
-target's tag grammar. For
-example, an authored `control_expressions` value can be a tag phrase inside an
-existing weighted expression. Write the grammar that the selected target
-supports; the substitution adds no sentence, weighting or exclusion of its own.
+```text
+Give the keeper the short muzzle and three cheek marks of Image 1 as she peers around the door.
+```
+
+An author can group related contributions into one phrase. Choose what the
+reference contributes to the current frame and preserve required distinctions.
+Use the plain `controls` marker when the selected words are themselves the
+model input, such as a `control_expressions` tag phrase inside an authored
+weight. Target grammar, surrounding sentences and meaningful exceptions
+remain under the author's control.
 
 | Marker field | Delivered value |
 | --- | --- |
 | `attachment_number` | Actual image position after ordering and deduplication |
+| `controls\|WORDS` | The authored words for this reference use, inserted at this position |
 | `controls` | The selected contribution expressions, joined by comma and space |
 | `region` | Board panel `x, y, width, height` in pixels |
 | `x`, `y`, `width`, `height` | Individual board coordinates for authored location wording |
@@ -31,8 +37,8 @@ supports; the substitution adds no sentence, weighting or exclusion of its own.
 
 A shared board needs its panel location: place `region`, or all four coordinate
 fields, in the reference instruction with wording that identifies their meaning.
-Every authored reference direction consumes its `attachment_number` and
-`controls`; a number by itself does not deliver the selected contribution.
+Each use consumes its attachment number and either form of its contribution
+marker. The binding identifies the selected subject, scope and position.
 The requirement applies to the actual primary text selected for transport.
 An unused working text need not repeat that direction. A target with verified
 `native-fields` reference transport receives the selected scope through its

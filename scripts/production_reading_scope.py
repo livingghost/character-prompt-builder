@@ -18,13 +18,14 @@ import production_change_scope
 STAGES = ('definition', 'depiction', 'rendition', 'prepare')
 CONDITIONS = frozenset({'image-source', 'unknown-sources', 'references', 'accepted-variation',
     'state', 'action-slice', 'multiple-results', 'target-change', 'semantic-edit',
-    'render-intent', 'production-spec', 'plot'})
+    'render-intent', 'production-spec', 'plot', 'comparison-baseline'})
 FIELDS = {'stage', 'composition', 'source_formats', 'documents', 'render_operation', 'conditions'}
 CHANGE_FIELDS = {'change_scope', 'profiles', 'observed_changes', 'change_conflicts', 'comparison_notices'}
 STAGE_MEANINGS = {
     'definition': 'Establish or revise the concrete character and source applications for this use.',
     'depiction': 'Develop the intended depiction, actual candidate and independent assessment criteria.',
-    'rendition': 'Carry the chosen depiction into the actual prompt, negative text and rendering controls.',
+    'rendition': 'Write the chosen picture as seen within its frame. Read the full prompt, applicable negative '
+                 'and rendering controls together with the actual attachments.',
     'prepare': 'Bind the saved authored content and carriers to the exact native request without changing their meaning.',
 }
 
@@ -244,6 +245,8 @@ def selection(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
         except (ValueError, OSError, TypeError):
             basis = {}
             conditions.add('unknown-sources')
+    if basis.get('operation') == 'compose' and basis.get('baseline') is not None:
+        conditions.add('comparison-baseline')
     applied = {row['source'] for row in basis.get('applications', {}).values()}
     for identifier in applied:
         source = basis.get('sources', {}).get(identifier)

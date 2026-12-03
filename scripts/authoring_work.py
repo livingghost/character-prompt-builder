@@ -537,7 +537,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     begin = commands.add_parser('begin', help='Acquire context and initialize one actual candidate')
     begin.add_argument('--operation', choices=['compose', 'amend'], required=True)
     _selection_arguments(begin)
-    begin.add_argument('--baseline', type=Path, help='Acquire actual previous content for amendment or comparison')
+    begin.add_argument('--baseline', type=Path, help='Acquire actual previous content for amendment or comparison. '
+                       'Use the revision guidance when writing from this baseline.')
     initial = begin.add_mutually_exclusive_group()
     initial.add_argument('--content', type=Path, help='Acquire new actual candidate JSON for compose')
     initial.add_argument('--prompt', type=Path, help='Import UTF-8 prompt text into new candidate content')
@@ -594,6 +595,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                               content=content)
             c.atomic_write_json(args.out, work)
             report = {'ok': True, 'work': str(args.out), 'validation': validate_work(work)}
+            if work['basis']['baseline'] is not None:
+                report['authoring_guidance'] = {
+                    'document_path': 'references/runtime/authoring-work.md#write-the-revised-image',
+                    'action': 'Work out what can be seen in the revised frame. Write its visible relationships '
+                              'and read the complete result with only the attachments the model receives.'}
         elif args.command == 'compare':
             if args.out is not None and args.out.resolve() in {path.resolve() for path in args.works}:
                 raise ValueError('comparison output must differ from the candidate files')

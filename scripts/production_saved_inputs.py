@@ -410,6 +410,22 @@ class RetainedSelection:
         loaded = self.captured.loaded
         return ArtifactSet(loaded.directory, loaded.manifest['files']).read('reads.jsonl')
 
+    def repeat_reading(self, task: dict, record: dict) -> dict:
+        """Reuse the published authoring decision only for its exact retained inputs."""
+        from route_reading import published_issuance
+        original = self.captured.prepared
+        ownership = {'task_id', 'authority', 'execution_decisions'}
+        def authored_fields(value):
+            return {key: item for key, item in value.items() if key not in ownership}
+        if (not self.inherit_task_inputs or self.current_paths or self.current_fields
+                or authored_fields(task) != authored_fields(original['task'])
+                or record != original['route_reading']):
+            raise ValueError('A repeat requires the complete saved input and its original reading.')
+        issuance = self.reading_issuance(task['route_reading'])
+        if issuance is None:
+            raise ValueError('A repeat requires the source run\'s published reading issuance.')
+        return published_issuance(record, issuance)
+
     @contextmanager
     def staging(self):
         """Own temporary paths; materialize only what a selected domain reads."""

@@ -241,7 +241,8 @@
                   "semantic-edit",
                   "render-intent",
                   "production-spec",
-                  "plot"
+                  "plot",
+                  "comparison-baseline"
                 ]
               }
             }

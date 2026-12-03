@@ -1796,6 +1796,34 @@
             "stages": [
               "definition"
             ]
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Construct the revised frame and check the complete delivered image instruction against the commission.",
+            "compositions": [
+              "amend"
+            ],
+            "stages": [
+              "depiction",
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Use the retained candidate for comparison while composing the revised image from its current request and selected sources.",
+            "conditions_all": [
+              "comparison-baseline"
+            ],
+            "stages": [
+              "depiction",
+              "rendition",
+              "prepare"
+            ]
           }
         ],
         "references/runtime/production-workflow": [
@@ -3324,6 +3352,19 @@
             "stages": [
               "prepare"
             ]
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Construct the revised frame and check the complete delivered image instruction against the commission.",
+            "profiles_any": [
+              "amend-definition",
+              "amend-depiction",
+              "amend-rendition",
+              "amend-references",
+              "retarget"
+            ]
           }
         ],
         "references/runtime/production-workflow": [
@@ -4767,6 +4808,12 @@
               "inspect-and-deliver"
             ],
             "reason": "Compare the selected passage and its intended meaning with the retained original and its source applications."
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Construct the revised frame and check the complete delivered image instruction against the commission."
           }
         ],
         "references/runtime/production-authoring": [

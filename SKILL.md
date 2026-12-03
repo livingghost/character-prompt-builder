@@ -7,7 +7,7 @@ description: Develop character definitions, image prompts and scoped references 
 
 Develop characters and depictions; honor setting-only requests.
 
-Use English prompts/retrieval and the user's language. Preserve meaning, modifier scope, relationships, negation and ambiguity without language word lists.
+Write English prompts and searches. Reply in the user's language. In translations preserve meaning, modifier scope, relationships, negation and ambiguity without word lists.
 
 ## Mandatory execution environment
 
@@ -23,13 +23,13 @@ Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> 
 
 ## Start the current work
 
-For [prepared dispatcher runs](references/runtime/production-variation.md), use `repeat` or `variant --replace-text OLD NEW --reason TEXT` with `--root STUDIO --from RUN --prepare`. Broader revisions use `compose` or `amend` with `--retain` / `--change`.
+For every revision, [picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) before editing. For [saved inputs](references/runtime/production-variation.md) use `repeat` for identical input, `variant --replace-text OLD NEW --reason TEXT` for one passage (`--root STUDIO --from RUN --prepare`), or `compose` / `amend` for wider changes.
 
 [Plans](references/runtime/production-work-plan.md) use `production_workflow.py plan --root STUDIO --fresh-context --request-file FILE`. Text uses `--route prompt-only --scope save`, host images `--route generation --execution external --scope delivery-only`, separate images named `items`, retained results `--run RUN`. Follow [stage reads](references/runtime/production-workflow.md#read-the-current-stage), answer files and `advance`. Reread after compaction. Conversation reads applicable originals.
 
 ## Core contract
 
-Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md) to compose or amend actual candidates. Convey actions, states, relationships and designs as meaningful wholes. Preserve exact requirements and purposeful detail. Judge chosen means against the commission; drafts command renderers, not reviewers.
+Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Compose actions, states, relationships and designs as meaningful wholes. Preserve exact requirements and purposeful detail. Judge chosen means against the commission.
 
 Develop [the character for this use](references/runtime/production-direction.md#establish-the-character-for-this-use) as needed: read existing definitions or propose concrete details, keeping other choices open. Ask only consequential questions. A task-local definition needs no registration or full Persona. Honor scoped supporting work and edits. Develop open choices through [conception](references/runtime/production-direction.md#form-a-prompt-from-an-idea) and craft knowledge. The author constructs, compares and revises the actual input. Use selected-target evidence for model-dependent means.
 

@@ -37,6 +37,7 @@ The first continuation updates the window and its light together. The second
 retains the surrounding scene because the current request limits the edit to
 the cup's color. A later request can change those retained scene choices.
 
+Before selecting replacement text, [write the revised image](authoring-work.md#write-the-revised-image).
 Choose the operation from the relationships being kept or reconsidered. A
 small textual change can redirect the picture's organizing idea; a substantial
 rewrite can preserve the same construction for another interface. The name of

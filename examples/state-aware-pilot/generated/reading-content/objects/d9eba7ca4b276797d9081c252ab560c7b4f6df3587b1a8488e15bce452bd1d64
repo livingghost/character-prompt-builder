@@ -18,7 +18,7 @@ python scripts/authoring_work.py begin --operation amend --request request.txt \
   --application "character=character#" --subject lead=character --out work.json
 ```
 
-Resolve the depiction now requested, including changes to earlier requirements.
+[Write the revised image](#write-the-revised-image) from the current request.
 Apply that change and its necessary consequences to the actual candidate.
 Retain the baseline choices within the current edit's preservation scope, and
 update the applicable source selections as the depiction changes. Acquired

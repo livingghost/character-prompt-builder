@@ -376,6 +376,15 @@ class AuthoringWorkCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def test_compose_with_comparison_baseline_shows_revision_guidance(self):
+        baseline = self.put('baseline.json', '{"prompt":"The observer rests on the ledge."}')
+        fresh = self.command('begin', '--operation', 'compose', '--out', self.root / 'fresh.json')
+        retained = self.command('begin', '--operation', 'compose', '--baseline', baseline,
+                                '--out', self.root / 'retained.json')
+        self.assertNotIn('authoring_guidance', fresh)
+        self.assertEqual(retained['authoring_guidance']['document_path'],
+                         'references/runtime/authoring-work.md#write-the-revised-image')
+
     def test_cli_import_edit_and_export_use_one_owned_actual_content(self):
         request = self.put('request.txt', 'Show the observer reaching into the opening.\n')
         definition = self.put('definition.txt', 'An articulated shell observer with an inset ring.\n')

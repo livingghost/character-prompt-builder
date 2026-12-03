@@ -98,10 +98,8 @@ records into a depiction the model can resolve from its actual prompt and media.
 Develop what is present, what happens and how parts relate; constraints refine
 that construction. Keep internal identifiers, source paths and production
 commentary in their owning records.
-When revising prompts, apply
-[Authoring work](references/runtime/authoring-work.md#compose-or-amend-actual-content).
-Update depiction and wording for the current request, preserving required meaning
-and source scope. Keep earlier drafts and process notes in their records.
+For revisions, [picture the new frame](references/runtime/authoring-work.md#write-the-revised-image)
+before editing. Read the complete result with its attachments against the request and retained sources.
 Apply scoped model use-case guidance and current author selection preferences.
 Editable `render_intent` records the operation and binds authored rendering to
 its prompt span. A selected Production Specification or ordinary delivery can

@@ -175,7 +175,8 @@ def add_craft_arguments(subparsers) -> None:
 
 VARIATION_HELP = {
     'variant': 'Revise a saved input with declared field changes or one exact prompt passage. Use --prepare to publish it.',
-    'repeat': 'Prepare another run of a run\'s unchanged input, with its own claim and authorization.',
+    'repeat': 'Reuse the saved input and its published authoring reading. Check the current target and request '
+              'for another run with its own claim and authorization.',
     'retarget': 'Prepare a run from another one against a reassessed target or the current pack runtime.'}
 
 def add_variation_arguments(subparsers) -> None:
@@ -195,7 +196,8 @@ def add_variation_arguments(subparsers) -> None:
             edits.add_argument('--changes-file', metavar='FILE',
                                 help='JSON {"changes": {FIELD_ID: value}, "reason": text}, studio-relative, absolute, or - for stdin.')
             edits.add_argument('--replace-text', nargs=2, metavar=('OLD', 'NEW'),
-                               help='Replace one unique literal passage in the saved authored prompt. NEW may be empty.')
+                               help='Replace one unique literal passage when it covers the whole effect on the picture. '
+                                    'Write NEW for the resulting image. An empty NEW removes the passage.')
             parser.add_argument('--reason', help='The actual reason for --replace-text. A changes file carries its own reason.')
             parser.add_argument('--reading-key', help='Use a completed current reading for this amendment. A reading gap returns its reading action.')
             parser.add_argument('--candidate', action='append', default=[], metavar='CANDIDATE_ID',

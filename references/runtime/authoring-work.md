@@ -13,6 +13,7 @@ execution when those operations are requested.
 - [Begin from the current request](#begin-from-the-current-request)
 - [Apply sources to this candidate](#apply-sources-to-this-candidate)
 - [Compose or amend actual content](#compose-or-amend-actual-content)
+- [Write the revised image](#write-the-revised-image)
 - [Compare actual candidates](#compare-actual-candidates)
 - [Inspect and deliver](#inspect-and-deliver)
 - [Save or execute the same work](#save-or-execute-the-same-work)
@@ -136,7 +137,7 @@ python scripts/authoring_work.py begin --operation amend --request request.txt \
   --application "character=character#" --subject lead=character --out work.json
 ```
 
-Resolve the depiction now requested, including changes to earlier requirements.
+[Write the revised image](#write-the-revised-image) from the current request.
 Apply that change and its necessary consequences to the actual candidate.
 Retain the baseline choices within the current edit's preservation scope, and
 update the applicable source selections as the depiction changes. Acquired
@@ -183,6 +184,43 @@ python scripts/authoring_work.py extract work.json --pointer /prompt --out promp
 It reads the actual current value while allowing unfinished context, and reports
 `state: intermediate`. Continue the investigation or edit from those exact bytes,
 then use the completed export when delivering the final prompt.
+
+## Write the revised image
+
+On each revision, including a follow-up in conversation, read the current
+request beside the actual prompt. Work out the resulting picture before
+choosing replacement words. Where is the viewer? What can be seen from there?
+What is happening between the subjects? Carry through the required details
+and the consequences of the change for sightlines, contact, light and space.
+For a local edit, keep the choices and wording that still describe that image.
+
+Write the instruction the image model will receive. A boundary in the brief can
+determine *where the picture ends*. An earlier event can explain a visible
+trace. A wardrobe decision can determine which collar shows above a blanket.
+Describe the result in the frame. Keep a history, motive or comparison when
+the requested artifact calls for the viewer to perceive it. Give an explicit
+exclusion when it controls a consequential interpretation of this image.
+
+Synthetic example. A full-length drawing of a violinist in a blue coat is
+revised to show the bow hand at the end of a note. The revised prompt can read
+"Close on the blue cuff and the bow hand. The fingers ease their pressure as
+the last length of horsehair slips across the string." The cuff carries the
+coat into the crop, and the contact makes the instant legible.
+
+A hard review criterion governs the picture. Apply it where it has an effect.
+Read each clause from the chosen viewpoint. What would an illustrator put
+where because of it? An opaque foreground can cut across the subject of a
+reference. Describe the portion in view and keep the full outfit in its
+design record. When a clause recounts how the scene came about, try reading
+the prompt without it. If the intended scene is already clear, its work is
+done. If something is missing, develop that visible consequence at its place
+in the composition. Use this test while writing the prompt itself.
+
+Read the whole delivered input as someone seeing only that text and its
+attachments. Reconstruct the picture it asks for, then compare it with the
+commission. If a phrase needs the edit conversation to make sense, find its
+effect on this image and write that, or leave the explanation in the work
+record. Repair the actual prompt before handing it over.
 
 ## Compare actual candidates
 
