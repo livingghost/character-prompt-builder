@@ -51,7 +51,7 @@ def interface_validation(root: Path, *, target: dict, record: dict, offering: di
         raw = value.encode('utf-8') if isinstance(value, str) else c.encoded(value)
         destination = root / path
         try:
-            c.atomic(destination, raw)
+            c.atomic(destination, raw, durable=False)
         except FileExistsError:
             if destination.read_bytes() != raw:
                 raise ValueError('synthetic interface evidence changed: ' + path)

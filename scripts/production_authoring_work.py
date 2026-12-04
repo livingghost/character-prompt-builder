@@ -717,7 +717,7 @@ def unresolved(basis: dict, choices: dict, *, require_subject: bool = False,
     return result
 
 
-def publish_sources(root: Path, out_dir: str, files: dict[str, bytes]) -> None:
+def publish_sources(root: Path, out_dir: str, files: dict[str, bytes], *, durable: bool = True) -> None:
     """Materialize content-addressed selected sources for the existing compiler."""
     for name, raw in files.items():
         path = c.local(root, (Path(out_dir) / name).as_posix(), exists=False)
@@ -725,7 +725,7 @@ def publish_sources(root: Path, out_dir: str, files: dict[str, bytes]) -> None:
             if c.read(path) != raw:
                 raise ValueError('an acquired authoring source differs from its content address: ' + str(path))
         else:
-            c.atomic(path, raw)
+            c.atomic(path, raw, durable=durable)
 
 
 def resolve_task_work(task: dict, *, basis: dict, delivery: str, documents: dict,

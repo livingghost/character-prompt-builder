@@ -9,13 +9,10 @@ judges meaning; the input owners derive paths, hashes and repeated bindings.
 
 ### Discover input structures
 
-`draft-inputs` returns `authoring_guide` and retains its creation-time copy in
-`context.json`. `inspect-inputs` exposes the selected input's current
-`context.input.authoring_guide_action`; follow it, or run `explain-inputs --field
-authoring`, to obtain the guide for the current Studio and Skill locations.
-After moving the Studio or changing the Skill installation, reacquire this
-guide before executing its actions; saved context actions may still name their
-original locations. Keep that context unchanged as the draft's source record.
+`draft-inputs` shows `authoring_guide` for the current choices.
+`inspect-inputs` exposes `context.input.authoring_guide_action`. Follow it or run
+`explain-inputs --field authoring` to open the field guide at the current Studio
+and Skill locations. The saved draft context holds its task and source decisions.
 Use the current guide's field-specific explain actions to locate the editable
 files and complete contracts of unresolved fields before writing them. An unqualified
 `explain-inputs` returns the entire field catalogue and may exceed a host's
@@ -401,7 +398,7 @@ The equivalent basis value is:
 
 `retain` accepts `identity`, `source-authority`, `depiction`, `rendition`,
 `finish`, `target`, `controls`, `references` and `recording`. It fixes the compared
-values of that owner. Revising prompt or negative wording changes `rendition`;
+values of that owner. Use `rendition.prompt` for the primary prompt alone. Revising other delivery text changes `rendition`;
 carry retained scene meaning through the current depiction and source scope.
 Retaining `finish`
 preserves the rendering declaration while permitting numeric parameter edits.
@@ -413,7 +410,7 @@ the following knowledge; combined edits receive the union of complete sections.
 | `definition`, `source-authority` | `amend-definition`: current definition, source applications and their complete applicable design contracts. |
 | `depiction`, `depiction.view` | `amend-depiction`: the retained definition in the changed construction or view, declared geometry and independent review obligations. |
 | `references` | `amend-references`: original media acquisition, selected use, subject coverage and exact transport. |
-| `rendition` | `amend-rendition`: actual prompt and negative text, weighting, dictionary evidence and writing guidance. |
+| `rendition`, `rendition.prompt` | `amend-rendition`: actual prompt and negative text, weighting, dictionary evidence and writing guidance. |
 | `controls`, `controls.parameters`, `controls.render-intent` | `amend-controls`: supported controls and the authored rendering declaration. A numeric-only edit does not reopen finishing design. |
 | `target` | `retarget`: the new model edition, offering, grammar, reference transport and request evidence. |
 | `recording`, `recording.slot` | `amend-recording`: the existing Studio or sheet destination, subject mapping and retained provenance. |
@@ -531,9 +528,9 @@ in that response. A later page, index or status view over delivered ranges relie
 on retaining their earlier text. The index reports these state meanings, and
 `read --help` lists them.
 
-Generated authoring and recovery actions select `--all` for the current stage.
-Their first response delivers a bounded body page; follow `actions.continue`
-until `reading` is non-null. `actions.index` exposes this same complete source
+Generated stage actions use `--all --view text` to show the remaining originals
+in one invocation. JSON and explicit byte limits use pages. Follow the returned
+continuation when reading a paged response. `actions.index` exposes this same complete source
 index when its scope or individual sections need inspection. Input inspection
 continues an unfinished page first, then offers all remaining required material
 in bounded pages after a selected section ends.
@@ -542,7 +539,8 @@ Inspect the selected scope as needed. Choose the operation actually in progress
 and the specialists the task uses. For example, `studio-placement` selects the
 complete contract for correcting an existing iteration's current scene or slot;
 ordinary image creation does not select that correction. Preparation and execution
-receive the complete [diagnostic-handling contract](production-diagnostic-navigation.md).
+use the [diagnostic-handling contract](production-diagnostic-navigation.md). A saved
+prompt edit receives the repair for any actual compilation failure at that operation.
 Consult the linked global code catalog when resolving the reported failure.
 The declared section sets retain the prerequisites, authority, constraints,
 exceptions and recovery required for that operation and destination. Stable section IDs
@@ -605,27 +603,23 @@ reports required, reused, delivered and remaining source bytes; section and repl
 progress also report the bytes left in that selected delivery. Source text and
 control fields are separate, so text inside a document cannot become an action.
 
-For an agent-facing display, add `--view text` to the same public read action.
+For direct display, use `--all --view text`. Read the displayed sections in the
+same command. Set `--page-bytes` or `--host-page-bytes` to select bounded pages.
 It displays every original `body[].text` character with its actual line breaks,
-document and section identity and the byte range inside each body. It retains the complete JSON response in
-the returned `response_file`, including full source metadata, selection reasons
-and every alternate action. The default directory is `reading-responses` beside
-the ledger; `--response-dir DIRECTORY` selects another directory. Each call,
-including an index or replay, creates a new file without replacing earlier
-responses. Source text is flushed to the host before successful delivery can
-be recorded, and the complete response is saved before its final controls are
-displayed. An interrupted response remains evidence of that interruption.
+document and section identity and the byte range inside each body. The reader displays the original from the installed Skill or the selected pack.
+It flushes the page to the host before recording delivery. Studio stores the selection
+and delivered byte ranges for continuation. If the selected source changes, use
+the restart action to read the current edition. To export a JSON response, pass
+`--response-dir DIRECTORY` with `--view text`. The returned `response_file`
+locates that export.
 
 The text view's final `READING CONTROL` supplies one `next_action`, the current
 `reading_context`, `same_context_required`, required/reused/delivered/remaining
-byte counts, the issued `reading` and `choices_binding`. Read the whole body
-before executing that next action. It preserves the display and response
-directory without repeating every alternate command. The index displays all
-selected sections and their complete selection reasons. Warnings and
-diagnostics remain visible; an error or failed binding displays every repair
-control. Ordinary command errors and non-JSON stderr remain visible as well.
-Use the structured actions in the retained JSON when exact machine parsing is
-needed; a literal command in source text is not an executable reader action.
+byte counts, the issued `reading` and `choices_binding`. A complete text read ends
+with its issued reading. A bounded page supplies its next action. The action carries the display, context and
+any export directory you selected. The index displays all selected sections
+and their selection reasons. Warnings, errors and repair actions appear with
+the result. The JSON view supplies the complete metadata and alternate actions.
 
 Text view changes presentation alone. It selects no smaller scope, issues no
 extra reading and advances no page automatically. An earlier response file or
@@ -723,12 +717,8 @@ deliveries retain each completely covered section's stable ID, original byte ran
 and content hash. When another part of that document changes or moves the
 section, matching path, section ID and complete content identify the same known
 section at its current range. A matching heading or a hash without complete
-delivery evidence supplies no knowledge. For reuse of a subsection from a changed
-document edition, the reader also verifies the retained bytes of the complete
-earlier body. If that evidence is missing or damaged, a new current read delivers
-any ranges it can no longer prove. If the evidence disappears during an open
-read, start the current reading again; the incomplete snapshot cannot issue its
-record. A complete earlier full source can cover a later
+delivery evidence supplies no knowledge. The reader compares each current original to the section identity and content
+recorded at delivery. A changed section is delivered again. A complete earlier full source can cover a later
 required section, and several complete earlier ranges can cover parts of a
 broader requirement. Their union never certifies an unread gap. A scope change
 indexes those missing intervals explicitly before any current reading is issued.
@@ -785,8 +775,8 @@ derives the compiled task target from that selection.
 
 Read interface guidance; resolve the optional `prompt-writing-guide` and read the complete selected guide before final rendition. Preserve authored meaning while applying its syntax and target evidence. Inspect complete selected knowledge records for actual construction questions. A selected specification records the depiction; its fields do not prescribe sentence order or independent criteria of success. For character reuse, resolve actual reference coverage and stage targets.
 
-Selected-model reads and `target_knowledge` provide `prompt_authoring`, derived
-by the script from the selected record. Follow its composition guidance and
+The selected-model read provides `prompt_authoring` from the model record.
+Follow its composition guidance and
 vocabulary action without first classifying the model as prose-only, tags-only
 or mixed. An unlisted target may omit form metadata; the script retains that
 uncertainty and still checks the real request's fields and controls. See

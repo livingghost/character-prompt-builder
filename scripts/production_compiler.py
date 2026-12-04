@@ -17,6 +17,7 @@ import re
 import shutil
 import tempfile
 from typing import Any
+from io_budget import file_chunks
 
 import execution_contract as c
 import production_store as store
@@ -414,7 +415,8 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
                 raise ValueError('A repeat requires the saved inputs of its source run.')
             return retained_inputs.repeat_reading(task, record)
         issuance = retained_inputs.reading_issuance(task['route_reading']) if retained_inputs is not None else None
-        return route_reading.require_task_reading(record, studio=root, task=task, read_input=cached, issuance=issuance)
+        return route_reading.require_task_reading(record, studio=root, task=task, read_input=cached,
+                                                 retained_inputs=retained_inputs, issuance=issuance)
     checks.check('route-reading', check_reading,
         requires=[dependency('$.route_reading'),'task-contract'] + (['runtime-resolution'] if dispatcher else []),
         file=files.get('$.route_reading'), pointer='$.route_reading',
@@ -691,11 +693,13 @@ def validate_recording(root: Path, task: dict, specification: dict, visual: dict
 def _runtime_binding(root:Path,prepared:dict,*,runtime_inputs,directory:Path,persist:bool,
                      target,package:dict,evidence_bytes=None):
     import runtime_snapshot
+    if runtime_inputs.mode != 'repeat':
+        from route_reading import require_model_edition
+        with runtime_inputs.runtime.using(authoring=True):
+            require_model_edition(prepared['route_reading'], target.model, target.offering['service'])
     descriptor,read=runtime_snapshot.capture_compilation(runtime_inputs.runtime,
         directory/'runtime' if persist else None,
-        target={'model_id':target.model_id,'offering':target.offering},package=package,
-        reading_resources={name:row for name,row in prepared['route_reading'].get('resources',{}).items()
-                           if row.get('status')=='present'},evidence_bytes=evidence_bytes)
+        target={'model_id':target.model_id,'offering':target.offering},package=package,evidence_bytes=evidence_bytes)
     warnings=runtime_snapshot.require_retained(root,runtime_inputs,descriptor)
     prepared['runtime_snapshot']=descriptor
     return read,warnings
@@ -751,7 +755,7 @@ def _generation(root: Path, task: dict, prepared: dict, consumer: dict, director
             scene_mask_planner.stage_media(staged,inspected.values['scene-mask-binding'],target.offering,directory,artifacts=artifacts)
             media=staged['host_forwarding']['technical_media']
         rendered=request_renderer.generation_from_inputs(content,consumer,seed=selected['seed'],count=selected['count'],
-            resource_reader=runtime_inputs.runtime.read_resource,technical_media=media,
+            technical_media=media,
             upload_sources=task.get('upload_sources',[]),upload_source_read=lambda path:captured[path])
         prompt_check=_prompt_check(content.fields,rendered,target.model)
     runtime_read,warnings=_runtime_binding(root,prepared,runtime_inputs=runtime_inputs,directory=directory,persist=persist,
@@ -910,9 +914,6 @@ def _upscale(root:Path,task:dict,prepared:dict,consumer:dict,directory:Path,iden
         artifacts.write('sheet-derivation.json', c.encoded(source_artifact))
     target=inspected.values['target-contract']
     model_id,model,offering,service,transport=(target.model_id,target.model,target.offering,target.service,target.transport)
-    from route_reading import require_model_reading
-    require_model_reading(prepared['route_reading'],model_record=model,service=offering['service'],
-        resource_reader=runtime_inputs.runtime.read_resource)
     dispatch.require_guidance_key(offering,package['guidance_prompt'])
     settings=dispatch.mapped_settings(model,offering,package['settings'])
     path=package['source']['path']
@@ -1533,7 +1534,7 @@ class _PublicationFiles:
         budget = self.evidence.remaining
         chunks = ([] if item['path'] == 'objects/' + item['sha256'] and item['size'] <= budget else None)
         with path.open('rb') as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            for chunk in file_chunks(stream, size_hint=item['size']):
                 size += len(chunk)
                 digest.update(chunk)
                 if chunks is not None:

@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path, PosixPath, PurePosixPath, PureWindowsPath, WindowsPath
 from typing import Any, Callable, Iterator
 
-from io_budget import read_stream
+from io_budget import file_chunks, read_stream
 from private_state import assert_public_path
 SHA = re.compile(r"^[0-9a-f]{64}$")
 # The name `atomic` writes under before it publishes; one left behind is from an interrupted write.
@@ -46,7 +46,7 @@ def sha256_file(path: Path) -> str:
         assert_public_path(Path(path).resolve())
     hasher = hashlib.sha256()
     with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        for chunk in file_chunks(stream):
             hasher.update(chunk)
     return hasher.hexdigest()
 
@@ -218,13 +218,15 @@ def _staged(resolved: Path, rel: PurePosixPath) -> Path | None:
             rest = rel.relative_to(prefix)
         except ValueError:
             continue
-        target = directory.joinpath(*rest.parts)
-        for p in [target, *target.parents]:
-            if p == directory:
-                break
-            if p.is_symlink():
-                raise ValueError("symbolic link in studio path")
-        target.resolve().relative_to(directory.resolve())
+        target, below = _join_relative(directory, rest.parts)
+        plain, _ = _plain_entries(directory, rest.parts, below)
+        if not plain:
+            for p in [target, *target.parents]:
+                if p == directory:
+                    break
+                if p.is_symlink():
+                    raise ValueError("symbolic link in studio path")
+            target.resolve().relative_to(directory.resolve())
         if on_resolve is not None:
             on_resolve(rel.as_posix())
         return target
@@ -381,7 +383,11 @@ def local(root: Path, relative: str, *, exists: bool = True) -> Path:
 
 def read(path: Path, maximum: int | None = None) -> bytes:
     assert_public_path(path)
-    if path.is_symlink() or not path.is_file():
+    try:
+        regular = stat.S_ISREG(path.lstat().st_mode)
+    except OSError:
+        regular = not path.is_symlink() and path.is_file()
+    if not regular:
         raise ValueError(f"not a regular file: {path.name}")
     with path.open("rb") as stream:
         return read_stream(stream, maximum, label=str(path))
@@ -473,6 +479,14 @@ def _no_hard_links(error: OSError) -> bool:
     return error.errno in _NO_LINKS_ERRNOS
 
 
+def register_write(path: Path, raw: bytes) -> None:
+    """Register the exact bytes of a completed write with the current operation."""
+    from operation_context import current
+    operation = current()
+    if operation is not None:
+        operation.artifact(path.absolute(), content_sha256=digest(raw), size=len(raw))
+
+
 def _transient_refusal(error: OSError) -> bool:
     """True for a transient permission or handle refusal that a retry outlasts."""
     return isinstance(error, PermissionError) or getattr(error, "winerror", None) in {5, 32, 33}
@@ -498,26 +512,37 @@ def _patiently(operation: Callable[[], None], *, patience: float = 10.0) -> None
 def atomic(path: Path, raw: bytes, *, replace: bool = False, durable: bool = True) -> None:
     """Write `raw` to `path` whole: replace it, or create it only when it is absent.
 
-    Durable writes reach disk under a temporary name first. A replacement is a
-    rename and a new name is a hard link, so a reader sees the old file or the
-    whole new one. A replacing rename waits out a transient permission or handle
-    refusal within a bounded budget. Without hard links, an OS-level exclusive
-    rename publishes the complete temporary file while refusing an existing
-    destination. A
-    private staging owner can defer durability until publication. It must flush
+    Durable writes reach disk under a temporary name first. A replacement
+    renames the whole file. Windows publishes a new name by exclusive rename.
+    POSIX uses a hard link and supports exclusive rename on filesystems without
+    hard links. A rename waits out a transient permission or handle refusal.
+    A private staging owner can defer durability until publication. It must flush
     file contents and then directory entries before publishing any part of that
     private tree.
     """
     assert_public_path(path)
-    if path.is_symlink():
-        raise ValueError("cannot write through symbolic link")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.parent / (TEMPORARY_PREFIX + os.urandom(8).hex())
     try:
-        _create(temp, raw, durable=durable)
+        existing = path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if stat.S_ISLNK(existing.st_mode):
+            raise ValueError("cannot write through symbolic link")
+        if not replace:
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(path))
+    if not path.parent.is_dir():
+        path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.parent / (TEMPORARY_PREFIX + os.urandom(8).hex())
+    _create(temp, raw, durable=durable)
+    moved = False
+    try:
         if replace:
             retain_replacement_lock(temp, path)
             _patiently(lambda: replace_file(temp, path))
+            moved = True
+        elif os.name == "nt":
+            _patiently(lambda: _rename_exclusive(temp, path))
+            moved = True
         else:
             # Exclusive publication is decided by the filesystem operation.
             try:
@@ -526,19 +551,19 @@ def atomic(path: Path, raw: bytes, *, replace: bool = False, durable: bool = Tru
                 if not _no_hard_links(error):
                     raise
                 _patiently(lambda: _rename_exclusive(temp, path))
+                moved = True
         if durable:
             fsync_dir(path.parent)
-        from operation_context import current
-        if current() is not None:
-            current().artifact(path.absolute(), content_sha256=digest(raw), size=len(raw))
+        register_write(path, raw)
     finally:
-        temp.unlink(missing_ok=True)
+        if not moved:
+            temp.unlink(missing_ok=True)
 
 
-def atomic_write_json(path: Path, value: Any) -> None:
-    """Replace `path` with `value` as indented JSON, whole and flushed to disk."""
+def atomic_write_json(path: Path, value: Any, *, durable: bool = True) -> None:
+    """Publish complete indented JSON, syncing durable records before replacement."""
     raw = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
-    atomic(path, raw, replace=True)
+    atomic(path, raw, replace=True, durable=durable)
 
 
 def _rename_exclusive(staging: Path, target: Path) -> None:

@@ -7,7 +7,7 @@ artistic decision on behalf of the user.
 from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, wraps
 import copy
 import io
 import json
@@ -36,7 +36,7 @@ REFERENCE_RETRY_PROMPT=REFERENCE_RETRY_SUBJECT + REFERENCE_RETRY_DIRECTION
 
 
 def write(path:Path,value)->None:
-    c.atomic(path,value.encode('utf-8') if isinstance(value,str) else c.encoded(value),replace=True)
+    c.atomic(path,value.encode('utf-8') if isinstance(value,str) else c.encoded(value),replace=True,durable=False)
 
 
 def read_document(root: Path, choices: dict, name: str):
@@ -148,6 +148,34 @@ def create_pack(path:Path, *, with_alternate:bool=False,with_upscale:bool=False,
     return path
 
 
+def synthetic_catalog(runtime_root: Path, *, with_alternate=False, with_upscale=False,
+                      with_alternate_upscale=False, configure_pack=None):
+    """Select and load the fixture models and their service in a private pack runtime."""
+    from catalog_retrieval import runtime
+    pack=create_pack(runtime_root/'packs/example',with_alternate=with_alternate,with_upscale=with_upscale,
+                     with_alternate_upscale=with_alternate_upscale,configure=configure_pack)
+    settings=packs.default_settings(extra_roots=[pack],state_file=runtime_root/'state.json',cache_dir=runtime_root/'cache',managed_root=runtime_root/'managed')
+    initial=packs.load_state(packs.DEFAULT_PACK_STATE_PATH)
+    # The synthetic pack's service profile outranks the commons one it does not require.
+    state={'pack_roots':[],'enabled_packs':initial['enabled_packs']+[PACK_ID],'disabled_packs':[],
+           'pack_order':[PACK_ID,*initial['enabled_packs']]}
+    packs.save_state(settings.state_file,state);runtime.configure_pack_runtime(settings)
+    catalog=runtime.load_pack_catalog()
+    if not any(e.record.get('id')==MODEL_ID for e in catalog.entries):raise ValueError('Synthetic example pack did not validate.')
+    return pack, settings, catalog
+
+
+def _build_studio(function):
+    """Publish the displays for the completed test precondition together."""
+    @wraps(function)
+    def build(root, *args, **kwargs):
+        from studio_activity import operation
+        with operation(root):
+            return function(root, *args, **kwargs)
+    return build
+
+
+@_build_studio
 def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate:bool=False,with_upscale:bool=False,with_alternate_upscale:bool=False,
            prompt:str=PROMPT,configure_pack:Callable[[Path],None]|None=None)->dict:
     import studio_workspace as studio
@@ -160,16 +188,8 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
     from request_validation_fixtures import fixture_validation
     root=studio.init(root,'synthetic-example','Synthetic production-contract example')
     studio.add_character(root,'robot','general')
-    pack=create_pack(runtime_root/'packs/example',with_alternate=with_alternate,with_upscale=with_upscale,
-                     with_alternate_upscale=with_alternate_upscale,configure=configure_pack)
-    settings=packs.default_settings(extra_roots=[pack],state_file=runtime_root/'state.json',cache_dir=runtime_root/'cache',managed_root=runtime_root/'managed')
-    initial=packs.load_state(packs.DEFAULT_PACK_STATE_PATH)
-    # The synthetic pack's service profile outranks the commons one it does not require.
-    state={'pack_roots':[],'enabled_packs':initial['enabled_packs']+[PACK_ID],'disabled_packs':[],
-           'pack_order':[PACK_ID,*initial['enabled_packs']]}
-    packs.save_state(settings.state_file,state);runtime.configure_pack_runtime(settings)
-    catalog=runtime.load_pack_catalog()
-    if not any(e.record.get('id')==MODEL_ID for e in catalog.entries):raise ValueError('Synthetic example pack did not validate.')
+    pack, settings, catalog = synthetic_catalog(runtime_root, with_alternate=with_alternate,
+        with_upscale=with_upscale, with_alternate_upscale=with_alternate_upscale, configure_pack=configure_pack)
     begun=work_ledger.begin(root,'Synthetic no-network generation',['prepare','execute','inspect'])
     specification=production_spec.draft(model=MODEL_ID,brief='A synthetic robot demonstrates the input and execution contracts.',
                                        subject='robot',kind='robot',render_intent=intent(prompt))
@@ -222,6 +242,7 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
     return {'root':root,'task':task,'settings':settings,'pack':pack,'model':MODEL_ID}
 
 
+@_build_studio
 def reviewed_adoption_case(root:Path,runtime_root:Path)->dict:
     """A real reviewed candidate and explicit, still-unused adoption approval."""
     import production_execution as execution
@@ -356,6 +377,7 @@ def external_text_inputs(base: Path) -> tuple[dict, dict]:
     return {'root': root, 'settings': settings}, {'spec': spec}
 
 
+@_build_studio
 def adopted_case(root:Path,runtime_root:Path)->dict:
     """Complete the synthetic reviewed candidate's selection, adoption and work."""
     import production_operations as workflow
@@ -488,18 +510,37 @@ def copy_studio(origin:Path,target:Path)->Path:
     The copy shares the pack runtime `create` configured and stays current only
     while that runtime is unchanged.
     """
-    import shutil,stat
-    if os.name=='nt':
-        folders=[os.fspath(origin)]
-        while folders:
-            with os.scandir(folders.pop()) as entries:
-                for entry in entries:
-                    info=entry.stat(follow_symlinks=False)
-                    if info.st_reparse_tag==stat.IO_REPARSE_TAG_MOUNT_POINT:
-                        raise ValueError(f'{entry.path} is a directory junction; build this studio from an empty folder, '
-                                         'because a copy holds a plain folder in its place.')
-                    if stat.S_ISDIR(info.st_mode):folders.append(entry.path)
-    shutil.copytree(origin,target,symlinks=True)
+    import shutil
+    import stat
+    from concurrent.futures import ThreadPoolExecutor
+    directories = [(origin, target)]
+    files = []
+    links = []
+    for source, destination in directories:
+        with os.scandir(source) as entries:
+            for entry in entries:
+                if os.name == 'nt' and entry.stat(follow_symlinks=False).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT:
+                    raise ValueError(f'{entry.path} is a directory junction; build this studio from an empty folder, '
+                                     'because a copy holds a plain folder in its place.')
+                child = destination / entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    directories.append((Path(entry.path), child))
+                elif entry.is_symlink():
+                    links.append((entry.path, child, entry.is_dir()))
+                else:
+                    files.append((entry.path, child))
+    for _, destination in directories:
+        destination.mkdir(parents=True)
+    for source, child, is_directory in links:
+        os.symlink(os.readlink(source), child, target_is_directory=is_directory)
+        shutil.copystat(source, child, follow_symlinks=False)
+    def copy_file(pair):
+        shutil.copy2(*pair, follow_symlinks=False)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for _ in pool.map(copy_file, files):
+            pass
+    for source, destination in reversed(directories):
+        shutil.copystat(source, destination)
     return target.resolve()
 
 

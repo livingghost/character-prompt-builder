@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping, Sequence
+from io_budget import file_chunks
 
 from cli_invocation import python_argv, shown
 from execution_contract import atomic, atomic_write_json, file_lock, sha256_file
@@ -417,7 +418,8 @@ def _all_pack_files(root: Path, *, nodes: dict[str, str] | None = None) -> tuple
                 metadata = os.lstat(entry.path)
             except FileNotFoundError:
                 continue
-            if stat.S_ISLNK(metadata.st_mode) or (os.name == "nt" and path.is_junction()):
+            if stat.S_ISLNK(metadata.st_mode) or (os.name == "nt" and
+                    metadata.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT):
                 if nodes is not None:
                     nodes[relative] = "link"
                 issues.append(
@@ -462,7 +464,7 @@ class AcquiredFile:
         decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
         parts: list[str] | None = []
         with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            for chunk in file_chunks(stream):
                 digest.update(chunk)
                 size += len(chunk)
                 if parts is not None:
@@ -1556,14 +1558,9 @@ def pack_runtime_arguments(
     settings: runtime_paths.PackSettings, *, pack_roots: Sequence[Path] | None = None,
 ) -> list[str]:
     """Reproduce the selected runtime, including every explicit discovery root."""
-    arguments = [
-        "--state-file", str(settings.state_file.resolve()),
-        "--cache-dir", str(settings.cache_dir.resolve()),
-        "--managed-root", str(settings.managed_root.resolve()),
-    ]
-    for root in settings.roots if pack_roots is None else pack_roots:
-        arguments.extend(("--pack-root", str(root.resolve())))
-    return arguments
+    roots = settings.roots if pack_roots is None else pack_roots
+    return runtime_paths.selection_arguments(settings.state_file.resolve(), settings.cache_dir.resolve(),
+                                            settings.managed_root.resolve(), (root.resolve() for root in roots))
 
 
 def pack_cli_command(settings: runtime_paths.PackSettings) -> str:

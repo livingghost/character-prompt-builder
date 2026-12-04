@@ -981,15 +981,14 @@ def _create_database(path: Path, catalog: CatalogBuild) -> None:
     # cannot do either, and no query filters by phrase.
     #
     # Nothing is deleted or updated after the build, so the file has no free
-    # pages to reclaim and VACUUM would rewrite it for no gain. A rollback
-    # journal rather than WAL, because the build publishes by renaming one file
-    # and WAL keeps its content in sidecars that a rename leaves behind. Schema
-    # creation and all inserts share one transaction with FULL synchronization.
+    # pages to reclaim and VACUUM would rewrite it for no gain. The rollback
+    # journal belongs to this private build. SQLite keeps it in memory, commits
+    # the database with FULL synchronization, and leaves a single file to publish.
     # BEGIN belongs inside executescript, which commits a pending transaction
     # before running the script. Publication follows commit and integrity check.
     connection = sqlite3.connect(path)
     try:
-        connection.execute("PRAGMA journal_mode=DELETE")
+        connection.execute("PRAGMA journal_mode=MEMORY")
         connection.execute("PRAGMA synchronous=FULL")
         connection.executescript(
             """

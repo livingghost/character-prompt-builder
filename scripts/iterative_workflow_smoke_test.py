@@ -135,8 +135,11 @@ class EditingTests(unittest.TestCase):
 
     def test_two_hundred_candidates_are_paged_and_reviewed_with_linear_validation(self):
         anchor = accepted(self.sheet, size=(64,64))
-        candidates = [make_artifact(self.sheet, size=(64,64), marker=f'candidate-{i}',
-                      color=(i % 256, (i*3) % 256, 80)) for i in range(205)]
+        def candidate(i):
+            return make_artifact(self.sheet, existing=True, size=(64,64), marker=f'candidate-{i}',
+                                 color=(i % 256, (i*3) % 256, 80))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            candidates = list(pool.map(candidate, range(205)))
         fills.register_candidates(self.sheet, [('canon.primary', art) for art in candidates])
         original = fills._image_metadata
         with patch.object(fills, '_image_metadata', wraps=original) as metadata:
@@ -261,7 +264,10 @@ class StudioIterationTests(unittest.TestCase):
         edited = copy.deepcopy(old_editor); edited['fields']['identity.name'] = 'Final synthetic name'
         sheet_edits.apply(self.sheet, sheet_edits.draft(old_editor, edited))
         self.assertEqual(len(c.load(self.sheet)['slots']['canon.primary']['history']), 2)
-        many = [make_artifact(self.sheet, marker=f'long-session-{i}', color=(i % 256, 70, 40)) for i in range(205)]
+        def candidate(i):
+            return make_artifact(self.sheet, existing=True, marker=f'long-session-{i}', color=(i % 256, 70, 40))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            many = list(pool.map(candidate, range(205)))
         fills.register_candidates(self.sheet, [('detail.hand', art) for art in many])
         (self.sheet.parent/many[0]['image']['path']).unlink()
         cropped = fills.crop(self.sheet, 'canon.primary', 'detail.hand', [0,0,20,20])

@@ -23,7 +23,7 @@ Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> 
 
 ## Start the current work
 
-For every revision, [picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) before editing. For [saved inputs](references/runtime/production-variation.md) use `repeat` for identical input, `variant --replace-text OLD NEW --reason TEXT` for one passage (`--root STUDIO --from RUN --prepare`), or `compose` / `amend` for wider changes.
+[Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in every revision. For [saved wording](references/runtime/production-variation.md), open `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`, read, edit and run `preview_action`. Use `--replace-text OLD NEW` for one passage or `repeat` for unchanged input.
 
 [Plans](references/runtime/production-work-plan.md) use `production_workflow.py plan --root STUDIO --fresh-context --request-file FILE`. Text uses `--route prompt-only --scope save`, host images `--route generation --execution external --scope delivery-only`, separate images named `items`, retained results `--run RUN`. Follow [stage reads](references/runtime/production-workflow.md#read-the-current-stage), answer files and `advance`. Reread after compaction. Conversation reads applicable originals.
 
@@ -78,7 +78,7 @@ Before definition vocabulary research, prompt, reference, sheet, generation or v
 
 ## Artifact-bearing production gate
 
-Use its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`. [Other operations](references/runtime/production-execution.md) supply contracts. Read `body` via `actions.continue` until `reading.record` exists; null continuation is insufficient. `actions.index` lists scope; `actions.all` reads the remainder. Start `--fresh-context`, then carry its `--reading-context` to reuse known bodies; reread after compaction. Curation uses `--scope` and `--source-kind`; sheet withdrawal uses `--operation withdraw`.
+Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`. Read the originals in one command. Use a byte limit for paged text. JSON pages use `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. Start `--fresh-context`, carry `--reading-context`, and reread after compaction. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
 
 Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their owning operations; direct `save --choices FILE` saves text and `prepare --choices FILE` prepares images at stage `prepare`. `save --draft` retains unfinished text; `status` locates sources/actions and `build-inputs` exports.
 

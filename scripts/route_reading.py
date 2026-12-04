@@ -71,7 +71,7 @@ def add_context_arguments(parser: argparse.ArgumentParser, *, pages: bool = True
         help='Start a new reading context; read current required bodies again while preserving authored work.')
     if pages:
         parser.add_argument('--page-bytes', default=None, metavar='N|auto',
-            help=f'Maximum UTF-8 source-text bytes per reading page (default: {DEFAULT_PAGE_BYTES}); '
+            help=f'Page the reading at this many UTF-8 source bytes. JSON defaults to {DEFAULT_PAGE_BYTES}; '
                  f'auto uses declared --host-page-bytes up to {MAX_AUTO_PAGE_BYTES}, '
                  'or the default when no capacity is declared. This is not a total-response or token limit.')
         parser.add_argument('--host-page-bytes', type=int, metavar='N',
@@ -236,7 +236,7 @@ def same_manifest(left: dict, right: dict) -> bool:
 
 def curation_action(studio: Path, *, execution: str, scope: str,
                     source_kind: str = 'production-candidate', operation: str = 'adopt') -> dict:
-    """Begin complete paged delivery derived by the actual retained-result owner.
+    """Display the complete contract for the selected retained result.
 
     This action makes no assertion of retained knowledge. A current context may
     explicitly append its complete --known-reading keys; a fresh context reads
@@ -245,7 +245,7 @@ def curation_action(studio: Path, *, execution: str, scope: str,
     execution_routes.require_scope(operation, execution, scope, source_kind)
     argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', 'adoption',
                        '--root', str(studio.absolute()), '--operation', operation,
-                       '--execution', execution, '--scope', scope, '--source-kind', source_kind, '--all')
+                       '--execution', execution, '--scope', scope, '--source-kind', source_kind, '--all', '--view', 'text')
     return {'argv': argv, 'command': 'read',
             'reason': 'Read the complete ' + scope + ' ' + operation + ' contract for the '
                       + source_kind + ', including its authority and recovery conditions.'}
@@ -254,7 +254,7 @@ def curation_action(studio: Path, *, execution: str, scope: str,
 def operation_reading_action(studio: Path, run: str, *, operation: str, loaded=None) -> dict:
     """Select the current execute/review contract from one retained request.
 
-    Its model and writing guidance remain the exact saved workspace evidence.
+    The workspace owns its prepared model, offering and request.
     This action resolves neither a live model edition nor a different input;
     it makes no claim that a new context knows earlier authoring material.
     """
@@ -274,7 +274,7 @@ def operation_reading_action(studio: Path, run: str, *, operation: str, loaded=N
     argv.append('--all')
     return {'argv': argv, 'command': 'read',
             'reason': 'Read the current ' + operation + ' contract for this saved request. '
-                      'Use workspace.saved_knowledge for its exact retained model and source guidance.'}
+                      'Use workspace.saved_knowledge for its prepared target and offering.'}
 
 
 class ReadingSourcesChanged(ValueError):
@@ -471,11 +471,15 @@ def bound_dialect(value: dict) -> Any:
     return json.loads(found.pop()) if found else None
 
 
-def _live_resource_reader():
+def _live_resource_reader(*, settings=None):
     """Acquire the live catalogue at the route API's input boundary."""
     from catalog_retrieval.runtime import load_pack_catalog
     from pack_cache import resource_warning
-    catalog = load_pack_catalog()
+    if settings is None:
+        catalog = load_pack_catalog()
+    else:
+        from pack_cache import load_runtime_catalog
+        catalog = load_runtime_catalog(settings)
     if catalog.resource_reader is not None:
         return catalog.resource_reader
     def read_named(name):
@@ -622,6 +626,39 @@ def _validate_model(value: Any) -> None:
         c.text(value['service'], 'reading model service')
 
 
+def require_model_edition(record: dict, model_record: dict, service: str | None) -> None:
+    """Match the selected model and offering to the published authoring decision."""
+    if record['model'] is None:
+        raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
+                                      'change': 'added'}],
+                                    'read the complete selected model guidance with --model before using this target')
+    selected = record['model']['service']
+    if selected is not None and service is not None and selected != service:
+        raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
+                                      'before': selected, 'after': service}],
+                                    'delivered model guidance belongs to a different service')
+    if (record['model']['id'] != model_record.get('id') or
+            record['model']['record_sha256'] != c.content_id(model_record)):
+        raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
+                                      'before': record['model']['record_sha256'],
+                                      'after': c.content_id(model_record)}],
+                                    'delivered model guidance differs from the selected model edition')
+    if selected is not None and len([row for row in model_record.get('offerings', [])
+                                     if row.get('service') == selected]) != 1:
+        raise ValueError('delivered model guidance names no unique offering in the acquired model')
+    if _knowledge_requirements(record)['writing']:
+        family = model_record.get('prompt_dialect')
+        if bound_dialect(record) != family:
+            raise ValueError('the delivered writing guide is scoped to a different prompt family')
+        if family and record['resources'].get('prompt-dialects', {}).get('status') != 'present':
+            raise ValueError('model dialect is absent from the delivered resource: ' + family)
+    current, _ = _model_material(model_record, selected)
+    if record['model']['guidance_sha256'] != current['guidance_sha256']:
+        raise ReadingSourcesChanged([{'kind': 'model', 'id': current['id'],
+                                      'before': record['model'], 'after': current}],
+                                    'delivered model guidance differs from the current guidance')
+
+
 def require_model_reading(record: dict, *, dialect: Any = _NO_MODEL, resource_reader,
                           model_record: dict | None = None, service: str | None = None) -> None:
     """Check delivered guidance against the model and resources acquired by its consumer.
@@ -642,29 +679,7 @@ def require_model_reading(record: dict, *, dialect: Any = _NO_MODEL, resource_re
                                     'reading resources differ from the acquired sources; read again')
     if model_record is not None:
         dialect = model_record.get('prompt_dialect')
-        if record['model'] is None:
-            raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
-                                          'change': 'added'}],
-                                        'read the complete selected model guidance with --model before using this target')
-        selected = record['model']['service']
-        if selected is not None and service is not None and selected != service:
-            raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
-                                          'before': selected, 'after': service}],
-                                        'delivered model guidance belongs to a different service')
-        if (record['model']['id'] != model_record.get('id') or
-                record['model']['record_sha256'] != c.content_id(model_record)):
-            raise ReadingSourcesChanged([{'kind': 'model', 'id': model_record.get('id'),
-                                          'before': record['model']['record_sha256'],
-                                          'after': c.content_id(model_record)}],
-                                        'delivered model guidance differs from the selected model edition')
-        if selected is not None and len([row for row in model_record.get('offerings', [])
-                                         if row.get('service') == selected]) != 1:
-            raise ValueError('delivered model guidance names no unique offering in the acquired model')
-        current, _ = _model_material(model_record, selected)
-        if record['model']['guidance_sha256'] != current['guidance_sha256']:
-            raise ReadingSourcesChanged([{'kind': 'model', 'id': current['id'],
-                                          'before': record['model'], 'after': current}],
-                                        'delivered model guidance differs from the current guidance')
+        require_model_edition(record, model_record, service)
     if _knowledge_requirements(manifest)['writing']:
         _require_dialect(record, bodies, dialect)
 
@@ -676,9 +691,7 @@ def _add_runtime_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _configure_runtime(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict | None:
     from pack_runtime_cli import resolve_pack_runtime
-    from catalog_retrieval.runtime import configure_pack_runtime
     runtime = resolve_pack_runtime(parser, args)
-    configure_pack_runtime(runtime.settings)
     return {'state_file': str(runtime.settings.state_file), 'cache_dir': str(runtime.settings.cache_dir),
             'managed_root': str(runtime.settings.managed_root), 'extra_roots': [str(p) for p in runtime.pack_roots]}
 
@@ -831,37 +844,6 @@ def _document_body(document_id: str, section) -> dict:
     return {'kind': 'document-section', 'document_id': document_id, **section.metadata()}
 
 
-def _section_content_available(metadata: dict, issuance: dict, ledger: Path, *, read_body=None) -> bool:
-    """Confirm the retained complete section bytes before same-context reuse."""
-    if metadata.get('kind') != 'document-section':
-        return False
-    snapshot = issuance['delivery']['snapshot']
-    try:
-        folder = (_snapshot_dir(ledger, snapshot) if snapshot is not None
-                  else ledger.parent / 'reading-content')
-        acquire = read_body or c.object_read
-        return len(acquire(folder, metadata['sha256'])) == metadata['size']
-    except (ValueError, OSError):
-        return False
-
-
-def _store_document_content(folder: Path, acquired: list[tuple[dict, bytes]], required: list[dict]) -> None:
-    """Retain each selected complete section with its owning delivery snapshot."""
-    actual = {_body_identity(meta): raw for meta, raw in acquired}
-    for body in required:
-        if body['kind'] != 'document-section':
-            continue
-        raw = actual.get(_body_identity(body))
-        if raw is None or len(raw) != body['size'] or c.digest(raw) != body['sha256']:
-            raise ValueError('retained reading section differs from its acquired body')
-        path = c.local(folder, 'objects/' + body['sha256'], exists=False)
-        if path.exists():
-            if c.read(path) != raw:
-                c.atomic(path, raw, replace=True)
-        else:
-            c.object_store(folder, raw)
-
-
 def _reuse_provenance(available: dict, body: dict) -> dict:
     return {'body': body, 'origin': copy.deepcopy(available['origin']),
             'reused_from': available['reused_from'], 'source_body': copy.deepcopy(available['body'])}
@@ -960,16 +942,11 @@ def _validate_delivery(row: dict) -> None:
 
 def _known_bodies(keys: list[str], ledger: Path) -> tuple[list[str], list[dict]]:
     """Select only complete issued readings explicitly asserted by this context."""
+    issued = _read_ledger(ledger)
     if not keys:
         return [], []
-    rows = _issuance_index(_read_ledger(ledger).rows)
+    rows = _issuance_index(issued.rows)
     known, bodies = [], {}
-    contents = {}
-    def read_body(folder: Path, digest: str) -> bytes:
-        identity = (folder, digest)
-        if identity not in contents:
-            contents[identity] = c.object_read(folder, digest)
-        return contents[identity]
     for key in dict.fromkeys(keys):
         digest = c.digest(_hex(key, 32, 'reading key').encode('ascii'))
         row = rows.get(digest)
@@ -978,16 +955,13 @@ def _known_bodies(keys: list[str], ledger: Path) -> tuple[list[str], list[dict]]
         known.append(row['key_sha256'])
         for item in row['delivery']['bodies']:
             bodies[_body_identity(item['body'])] = {
-                'body': item['body'], 'origin': item['origin'], 'reused_from': row['key_sha256'],
-                'section_content_available': _section_content_available(item['body'], row, ledger,
-                                                                         read_body=read_body)}
+                'body': item['body'], 'origin': item['origin'], 'reused_from': row['key_sha256']}
     return sorted(known), list(bodies.values())
 
 
 def _reuse_acquired(acquired: list[tuple[dict, bytes]], available: list[dict]) -> tuple[list, list, list]:
     """Reuse complete explicitly known section identities and unchanged bytes."""
-    indexed = {_body_identity(item['body']): item for item in available
-               if item['body']['kind'] != 'document-section' or item['section_content_available']}
+    indexed = {_body_identity(item['body']): item for item in available}
     required, reused, pending = [], [], []
     for metadata, raw in acquired:
         body = dict(metadata, size=len(raw))
@@ -1020,7 +994,7 @@ def _issuance_index(rows: list[dict]) -> dict[str, dict]:
 
 
 def _check_reused_bodies(snapshot: dict, ledger: Path) -> None:
-    """Recheck complete issuance and retained bytes for each reused section."""
+    """Check each reused section against its originating delivery."""
     rows = _issuance_index(_read_ledger(ledger).rows) if snapshot['reused_bodies'] else {}
     source_bodies = {}
     for item in snapshot['reused_bodies']:
@@ -1035,10 +1009,6 @@ def _check_reused_bodies(snapshot: dict, ledger: Path) -> None:
         if (previous is None or previous['origin'] != item['origin'] or
                 not _body_covers(previous['body'], item['body'])):
             raise ValueError('same-context body differs from its complete source issuance')
-        if (item['body']['kind'] == 'document-section'
-                and not _section_content_available(item['body'], rows[key], ledger)):
-            raise ValueError('same-context section content is unavailable; start the current reading again '
-                             'to redeliver the required section bodies')
     selected = [item['body'] for item in snapshot['reused_bodies']] + snapshot['bodies']
     if sorted(map(_body_identity, selected)) != sorted(map(_body_identity, snapshot['required_bodies'])):
         raise ValueError('reading snapshot does not cover its required bodies')
@@ -1090,7 +1060,23 @@ def capture(route: str, features: list[str] | None = None, *, execution: str, ro
             model: str | None = None, service: str | None = None, model_record: dict | None = None,
             model_file: Path | None = None,
             read_source: Callable[[str], bytes] | None = None,
-            document_reader: DocumentReader | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
+            document_reader: DocumentReader | None = None, runtime: dict | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
+    read_once = _read_once(root, read_source)
+    documents = document_reader or DocumentReader(read_once)
+    resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
+                                        root=root, read_source=read_once, scope=scope, source_kind=source_kind,
+                                        authoring_scope=authoring_scope, document_reader=documents)
+    return _capture_resolved(resolved, documents, dialect=dialect, resource_reader=resource_reader, runtime=runtime,
+                             model=model, model_record=model_record, model_file=model_file, service=service)
+
+
+def _capture_resolved(resolved: dict, documents: DocumentReader, *, dialect=None,
+                      resource_reader=None, model: str | None = None, model_record: dict | None = None,
+                      model_file: Path | None = None, service: str | None = None,
+                      runtime: dict | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
+    """Materialize the scope already resolved against this owned source read."""
+    if runtime is not None and (model is not None or 'prompt-dialect' in resolved['features']):
+        _restore_runtime(runtime)
     if model_file is not None:
         if model is not None or model_record is not None:
             raise ValueError('select one catalog model or acquired model file')
@@ -1107,19 +1093,6 @@ def capture(route: str, features: list[str] | None = None, *, execution: str, ro
         dialect = family
     if service is not None and model_record is None:
         raise ValueError('a service selection requires a selected model')
-    read_once = _read_once(root, read_source)
-    documents = document_reader or DocumentReader(read_once)
-    resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
-                                        root=root, read_source=read_once, scope=scope, source_kind=source_kind,
-                                        authoring_scope=authoring_scope, document_reader=documents)
-    return _capture_resolved(resolved, documents, dialect=dialect, resource_reader=resource_reader,
-                             model_record=model_record, service=service)
-
-
-def _capture_resolved(resolved: dict, documents: DocumentReader, *, dialect=None,
-                      resource_reader=None, model_record: dict | None = None,
-                      service: str | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
-    """Materialize the scope already resolved against this owned source read."""
     bodies = []
     for entry in resolved['reads']:
         document = documents.acquire(entry['document_id'])
@@ -1221,7 +1194,7 @@ def _failed_output(stream: TextIO, exc: Exception) -> None:
 
 def issue(route: str, features: list[str] | None = None, *, execution: str, root: Path = ROOT,
           studio: Path | None = None, ledger: Path | None = None, stream: TextIO | None = None,
-          key: str | None = None, at: str | None = None, cwd: str | None = None,
+          key: str | Callable[[dict], str] | None = None, at: str | None = None, cwd: str | None = None,
           dialect: str | None = None, operation: str | None = None,
           scope: str | None = None, source_kind: str | None = None,
           authoring_scope: dict | None = None,
@@ -1242,10 +1215,8 @@ def issue(route: str, features: list[str] | None = None, *, execution: str, root
                              scope=scope, source_kind=source_kind, authoring_scope=authoring_scope)
         if manifest != current:
             raise ReadingSourcesChanged(source_changes(manifest, current))
-        _store_document_content(target.parent / 'reading-content', bodies,
-                                [dict(meta, size=len(raw)) for meta, raw in bodies])
         issued = _issue(manifest, target, bodies=[dict(meta, size=len(raw)) for meta, raw in bodies],
-                        key=key, at=at, cwd=cwd)
+                        key=key(manifest) if callable(key) else key, at=at, cwd=cwd)
     except (ValueError, OSError) as exc:
         _failed_output(stream, exc)
         raise
@@ -1335,7 +1306,7 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
     return copy.deepcopy(row)
 
 
-def require_task_reading(record: Any, *, task: dict, studio: Path, read_input=None,
+def require_task_reading(record: Any, *, task: dict, studio: Path, read_input=None, retained_inputs=None,
                          root: Path = ROOT, **arguments) -> dict:
     """Check final-input coverage from the task's current, captured owners.
 
@@ -1343,7 +1314,7 @@ def require_task_reading(record: Any, *, task: dict, studio: Path, read_input=No
     task instead derives its required final scope independently of that receipt.
     """
     from production_reading_scope import from_task
-    expected = from_task(studio, task, read_source=read_input)
+    expected = from_task(studio, task, read_source=read_input, retained_inputs=retained_inputs)
     return require_route_reading(record, root=root, studio=studio, routes={task['route']},
         features=task['features'], execution=task['execution'],
         operation='author' if task['execution'] == 'authored' else 'prepare',
@@ -1361,6 +1332,17 @@ def resolve_issuance(key: str, *, studio: Path | None = None,
     if any(not same_manifest(row, matches[0]) or row['delivery'] != matches[0]['delivery'] for row in matches[1:]):
         raise ValueError('reading key has conflicting issuance records')
     return {'reading_key': key, 'row': copy.deepcopy(matches[0])}
+
+
+def issued_for_snapshot(studio: Path, snapshot_id: str) -> dict:
+    """Use the actual issuance from this draft's reading in its original context."""
+    ledger = ledger_candidates(studio=studio)[0]
+    _, snapshot = _load_snapshot(ledger, snapshot_id)
+    for key in reversed(_context_keys(ledger, snapshot['reading_context'], ROOT)):
+        issued = resolve_issuance(key, ledgers=[ledger])
+        if issued['row']['delivery']['snapshot'] == snapshot_id:
+            return issued
+    raise ValueError('Finish the reading action from the open prompt before previewing the edit.')
 
 
 def check_snapshot_issuance(snapshot: str, issued: dict, *, studio: Path | None = None) -> None:
@@ -1415,14 +1397,19 @@ def _snapshot_dir(ledger: Path, snapshot: str) -> Path:
     return c.local(ledger.parent, 'reading-snapshots/' + _hex(snapshot, 64, 'reading snapshot'))
 
 
+def _load_snapshot(ledger: Path, sid: str) -> tuple[Path, dict]:
+    folder = _snapshot_dir(ledger, sid)
+    snapshot = c.load(c.local(folder, 'snapshot.json'))
+    if c.content_id(snapshot) != sid:
+        raise ValueError('reading snapshot address mismatch')
+    return folder, snapshot
+
+
 def _cursor(ledger: Path, cursor: str) -> tuple[Path, dict, dict]:
     parts = cursor.split(':')
     if len(parts) != 2:
         raise ValueError('reading cursor must identify a snapshot and a delivered page')
-    folder = _snapshot_dir(ledger, parts[0])
-    snapshot = c.load(c.local(folder, 'snapshot.json'))
-    if c.content_id(snapshot) != parts[0]:
-        raise ValueError('reading snapshot address mismatch')
+    folder, snapshot = _load_snapshot(ledger, parts[0])
     receipt = c.load(c.local(folder, 'pages/' + _hex(parts[1], 64, 'reading page') + '.json'))
     if c.content_id(receipt) != parts[1] or receipt['snapshot'] != parts[0]:
         raise ValueError('reading page address mismatch')
@@ -1610,9 +1597,8 @@ def _source_selector(metadata: dict) -> str:
     return 'model:' + metadata['id']
 
 
-def _sections(folder: Path, snapshot: dict, read_body=None) -> list[dict]:
-    """Navigate complete stable section identities and explicit non-document units."""
-    read_body = read_body or (lambda digest: c.object_read(folder, digest))
+def _sections(snapshot: dict, original) -> list[dict]:
+    """Navigate stable section identities and the selected original model material."""
     result = []
     for number, metadata in enumerate(snapshot['bodies']):
         source = _source_selector(metadata)
@@ -1621,7 +1607,7 @@ def _sections(folder: Path, snapshot: dict, read_body=None) -> list[dict]:
                       'section_id': metadata['section_id'], 'document_id': metadata['document_id'],
                       'start': 0, 'end': metadata['size']}]
         else:
-            raw = read_body(metadata['sha256'])
+            raw = original(metadata)
             if len(raw) != metadata['size']:
                 raise ValueError('reading body size differs from its snapshot')
             headings = _json_headings(raw, metadata)
@@ -1757,8 +1743,88 @@ def _record_delivery(result: dict, snapshot: dict, body: list[dict], *, new_snap
         operation=snapshot['manifest']['operation'], choices=snapshot.get('choices'), failed=failed)
 
 
+def _originals(snapshot: dict) -> list[tuple[dict, bytes]]:
+    manifest = snapshot['manifest']
+    model_file = snapshot['model_file']
+    model = manifest['model'] or {}
+    current, bodies = capture(manifest['route'], manifest['features'], root=Path(snapshot['root']),
+        dialect=bound_dialect(manifest), operation=manifest['operation'], execution=manifest['execution'],
+        scope=manifest['scope'], source_kind=manifest['source_kind'], authoring_scope=manifest.get('authoring_scope'),
+        model=model.get('id') if model_file is None else None,
+        model_file=Path(model_file) if model_file else None, service=model.get('service'), runtime=snapshot['runtime'])
+    if current != manifest or not _current_bodies(bodies, snapshot['required_bodies']):
+        raise ReadingSourcesChanged(source_changes(manifest, current))
+    return bodies
+
+
+def _source_reader(snapshot: dict, acquired=()):
+    """Read requested sections from the Skill and selected pack for this command."""
+    documents = DocumentReader(_read_once(Path(snapshot['root'])))
+    materials = {meta['sha256']: raw for meta, raw in acquired}
+    resources = None
+    pack_selected = False
+
+    def select_pack():
+        nonlocal pack_selected
+        if not pack_selected:
+            _restore_runtime(snapshot['runtime'])
+            pack_selected = True
+
+    def read(meta: dict) -> bytes:
+        nonlocal resources
+        key = meta['sha256']
+        if key in materials:
+            return materials[key]
+        if meta['kind'] == 'document-section':
+            document, section = meta['document_id'], meta['section_id']
+            try:
+                current = documents.acquire(document).section(section)
+            except (ValueError, OSError) as exc:
+                raise ReadingSourcesChanged([{'kind': 'document-section', 'document_id': document,
+                    'section_id': section, 'change': 'unavailable'}], str(exc)) from exc
+            if current.sha256 != key or current.size != meta['size']:
+                raise ReadingSourcesChanged([{'kind': 'document-section', 'document_id': document,
+                    'section_id': section, 'change': 'changed', 'before': key, 'after': current.sha256}])
+            return current.raw
+        if meta['kind'] == 'resource':
+            if resources is None:
+                select_pack()
+                resources = _live_resource_reader()
+            name = meta['resource']
+            selected = resources(name)
+            if selected is None or (selected[0]['source_pack'], selected[0]['path'], selected[0]['sha256']) != (
+                    meta['source_pack'], meta['path'], meta['source_sha256']):
+                raise ReadingSourcesChanged([{'kind': 'resource', 'resource': name, 'change': 'changed'}])
+            raw = _family(name, c.decode(selected[1]), meta['dialect'])
+        else:
+            if not snapshot['model_file']:
+                select_pack()
+            model = c.load(Path(snapshot['model_file'])) if snapshot['model_file'] else _selected_model(meta['id'])[1]
+            edition, raw = _model_material(model, meta['service'])
+            if edition != snapshot['manifest']['model']:
+                raise ReadingSourcesChanged([{'kind': 'model', 'id': meta['id'], 'change': 'changed'}])
+        if c.digest(raw) != key:
+            raise ReadingSourcesChanged([{'kind': meta['kind'], 'path': meta['path'], 'change': 'changed'}])
+        materials[key] = raw
+        return raw
+    return read
+
+
+def _restart_reading(ledger: Path, studio: Path | None, cursor: str, page_bytes: int,
+                     reading_context: str | None) -> dict:
+    argv = python_argv(ROOT / 'scripts' / 'execution_routes.py', 'read',
+                       '--reading-ledger', str(ledger.absolute()), '--page-bytes', str(page_bytes))
+    if studio is not None:
+        argv.extend(('--root', str(studio.absolute())))
+    argv.extend(('--restart', cursor))
+    if reading_context is not None:
+        argv.append('--fresh-context')
+    return {'argv': argv, 'command': 'read',
+            'reason': 'Read the current originals from the beginning using the saved selection.'}
+
+
 def read_page(*, route: str | None = None, features: list[str] | None = None,
-              cursor: str | None = None, replay: bool = False, page_bytes: int | str = DEFAULT_PAGE_BYTES,
+              cursor: str | None = None, replay: bool = False, page_bytes: int | str | None = None,
               root: Path = ROOT, studio: Path | None = None, ledger: Path | None = None,
               stream: TextIO | None = None, runtime: dict | None = None,
               dialect: str | None = None, operation: str | None = None, execution: str | None = None,
@@ -1772,6 +1838,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
               snapshot_id: str | None = None, section: str | None = None,
               index_source: str | None = None) -> dict:
     """Index or deliver exact section bodies; only complete coverage issues a record."""
+    explicit_page_size = page_bytes is not None or host_page_bytes is not None
     page_bytes, page_sizing = page_budget(page_bytes, host_page_bytes)
     if reading_context is not None:
         _hex(reading_context, 32, 'reading context')
@@ -1787,19 +1854,17 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
     ledger = ledger if ledger is not None else ledger_candidates(studio=studio)[0]
     authoring_studio = studio or _studio(ledger.parent)
     previous = None
+    acquired = ()
     if cursor is None and snapshot_id is None:
         if route is None:
             raise ValueError('a route is required to start reading')
-        _read_ledger(ledger)
         read_source = _read_once(root)
         documents = DocumentReader(read_source)
-        manifest, acquired = capture(route, features, root=root, dialect=dialect, operation=operation,
-                                    execution=execution, model=model, service=service, model_file=model_file,
-                                    scope=scope, source_kind=source_kind, authoring_scope=authoring_scope,
-                                    read_source=read_source, document_reader=documents)
         resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
                                             root=root, read_source=read_source, scope=scope, source_kind=source_kind,
                                             authoring_scope=authoring_scope, document_reader=documents)
+        manifest, acquired = _capture_resolved(resolved, documents, dialect=dialect, model=model,
+                                               model_file=model_file, service=service, runtime=runtime)
         automatic_keys = _context_keys(ledger, reading_context, root)
         context_keys = list(dict.fromkeys([*automatic_keys, *(known_reading_keys or [])]))
         known, available = _known_bodies(context_keys, ledger)
@@ -1823,10 +1888,6 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         folder = c.local(ledger.parent, 'reading-snapshots/' + sid, exists=False)
         folder.mkdir(parents=True)
         c.atomic(folder / 'snapshot.json', c.encoded(snapshot))
-        for meta, raw in pending_bodies:
-            if meta['kind'] != 'document-section':
-                c.object_store(folder, raw)
-        _store_document_content(folder, acquired, required)
     else:
         if (route is not None or features or dialect is not None or operation is not None or execution is not None
                 or scope is not None or source_kind is not None or authoring_scope is not None or choices_path is not None
@@ -1836,23 +1897,30 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         if cursor is not None:
             folder, snapshot, previous = _cursor(ledger, cursor)
         else:
-            folder = _snapshot_dir(ledger, snapshot_id)
-            snapshot = c.load(c.local(folder, 'snapshot.json'))
-            if c.content_id(snapshot) != snapshot_id:
-                raise ValueError('reading snapshot address mismatch')
+            folder, snapshot = _load_snapshot(ledger, snapshot_id)
         sid = c.content_id(snapshot)
         if str(root.absolute()) != snapshot['root']:
             raise ValueError('reading snapshot belongs to a different skill root')
         if snapshot.get('reading_context') != reading_context:
             raise ValueError('This snapshot belongs to another reading context. Use its --restart action '
                              'with --fresh-context to read the current complete material again.')
-        _restore_runtime(snapshot['runtime'])
         _check_reused_bodies(snapshot, ledger)
     coverage = snapshot_coverage(folder, snapshot)
     total = coverage['total_bytes']
-    read_body = _read_once(folder, lambda digest: c.object_read(folder, digest))
+    read = _source_reader(snapshot, acquired)
+
+    def original(meta):
+        try:
+            return read(meta)
+        except (ValueError, OSError) as exc:
+            err = exc if isinstance(exc, ReadingSourcesChanged) else ReadingSourcesChanged([], str(exc))
+            err.actions['restart'] = _restart_reading(ledger, studio, cursor or sid, page_bytes, reading_context)
+            _begin_output(stream, [], {})
+            _failed_output(stream, err)
+            raise err
+
     selection = section if section is not None else (previous or {}).get('section')
-    sections = _sections(folder, snapshot, read_body) if navigation or selection is not None else []
+    sections = _sections(snapshot, original) if navigation or selection is not None else []
     navigation_rows = _navigation(snapshot, coverage, sections, index_source) if navigation else None
     selected = _section_scope(sections, selection) if selection is not None else None
     if previous is not None and previous.get('index'):
@@ -1872,6 +1940,11 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
             raise ValueError('selected section is complete; use its actions.next or --all action for the remaining required scope')
     else:
         start, limit = _pending_span(snapshot, coverage)
+    if isinstance(stream, TextReadingOutput) and stream.continuous:
+        span_bytes = _span_size(snapshot, start, limit)
+        page_bytes = max(4, span_bytes)
+        page_sizing = {'mode': 'all', 'source_bytes': span_bytes,
+                       'host_page_bytes': None, 'meaning': 'All source bytes in this remaining span.'}
     index, offset = start
     budget, end = page_bytes, start
     ranges, body = [], []
@@ -1883,12 +1956,9 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         pending['index'] = True
     if replay or (previous is not None and _position_value(snapshot, previous.get('replay_until', previous['to'])) > _position_value(snapshot, previous['to'])):
         pending['replay_until'] = _position_data(limit)
-    pending_id = c.content_id(pending)
-    _publish_page(folder / 'pages' / (pending_id + '.json'), pending)
-    _remember_page(folder, sid, pending_id)
     while index < len(snapshot['bodies']) and budget and end < limit:
         meta = snapshot['bodies'][index]
-        raw = read_body(meta['sha256'])
+        raw = original(meta)
         if len(raw) != meta['size']:
             raise ValueError('reading body size differs from its snapshot')
         stop = min(len(raw), offset + budget, limit[1] if index == limit[0] else len(raw))
@@ -1940,6 +2010,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
             section_remaining_bytes=_span_size(snapshot, end, _position_value(snapshot, selected['to'])) if selected is not None else None,
             replay_remaining_bytes=_span_size(snapshot, end, _position_value(snapshot, pending['replay_until'])) if 'replay_until' in pending else 0)
         result['actions'] = _reading_actions(result, ledger=ledger, studio=studio, page_bytes=page_bytes,
+                                            explicit_page_size=explicit_page_size,
                                             acquired=(folder, snapshot, page), coverage=coverage, sections=sections)
         result['selection_summary'] = _selection_summary(snapshot)
         if navigation:
@@ -1955,23 +2026,14 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         if (not navigation and not coverage['remaining_bytes']
                 and (selected is None or end == _position_value(snapshot, selected['to']))
                 and not result['progress']['replay_remaining_bytes']):
-            current, acquired = capture(snapshot['manifest']['route'], snapshot['manifest']['features'], root=root,
-                                 dialect=bound_dialect(snapshot['manifest']), operation=snapshot['manifest']['operation'],
-                                 execution=snapshot['manifest']['execution'],
-                                 scope=snapshot['manifest']['scope'], source_kind=snapshot['manifest']['source_kind'],
-                                 authoring_scope=snapshot['manifest'].get('authoring_scope'),
-                                 model=(snapshot['manifest']['model'] or {}).get('id') if snapshot['model_file'] is None else None,
-                                 model_file=Path(snapshot['model_file']) if snapshot['model_file'] is not None else None,
-                                 service=(snapshot['manifest']['model'] or {}).get('service'))
-            # The immutable snapshot retains the author's selected presentation
-            # order through issuance. A new read can reuse completed unchanged
-            # section bodies after an author reorders them.
-            if current != snapshot['manifest'] or not _current_bodies(acquired, snapshot['required_bodies']):
-                raise ReadingSourcesChanged(source_changes(snapshot['manifest'], current),
-                    'sources changed during reading; start a new read',
-                    actions={'restart': result['actions']['restart']})
+            try:
+                _originals(snapshot)
+            except (ValueError, OSError) as exc:
+                err = exc if isinstance(exc, ReadingSourcesChanged) else ReadingSourcesChanged([], str(exc))
+                err.actions['restart'] = result['actions']['restart']
+                raise err
             _check_reused_bodies(snapshot, ledger)
-            result['issued'] = _issue(current, ledger, bodies=snapshot['bodies'], reused=snapshot['reused_bodies'],
+            result['issued'] = _issue(snapshot['manifest'], ledger, bodies=snapshot['bodies'], reused=snapshot['reused_bodies'],
                                       known_readings=snapshot['known_readings'], snapshot=sid)
             issued = result['issued']
             result['reading'] = {'key': issued['reading_key'], 'record': None}
@@ -1985,6 +2047,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
                                                        studio=studio, page_bytes=page_bytes)
             if snapshot.get('bind_choices'):
                 import production_inputs
+                _restore_runtime(snapshot['runtime'])
                 result['choices_binding'] = production_inputs.bind_reading(
                     authoring_studio, snapshot['choices'], issued,
                     expected_choices_sha256=snapshot['choices_sha256'], ledger=ledger, source_root=root)
@@ -2057,11 +2120,11 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
         help='With --choices, bind the issued key to that exact unchanged draft after complete delivery; '
              'generated authoring actions select this automatically. Changed authored content is never overwritten.')
     parser.add_argument('--view', choices=['json', 'text'], default='json',
-        help='json returns the complete response (default); text displays every original body with section-local byte ranges '
-             'and short continuation controls, retaining the complete JSON in a new response file.')
+        help='json returns structured pages (default). With --all, text prints the remaining original sections '
+             'in one invocation. Set a page or host byte limit for bounded display.')
     parser.add_argument('--response-dir', type=Path,
-        help='Directory for new response files with --view text; defaults to reading-responses beside the reading ledger. '
-             'Each read or replay uses a new file. Source selection and reading requirements are unchanged.')
+        help='With --view text, explicitly export a complete JSON response to this directory. '
+             'An ordinary read displays the selected originals directly.')
     parser.add_argument('--operation', choices=execution_routes.OPERATIONS,
                         help='Current operation; defaults to the route owner')
     parser.add_argument('--execution', choices=execution_routes.EXECUTIONS,
@@ -2082,13 +2145,13 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
                        help='Continue with the complete emitted action and its current context; do not append initial route, feature or choices selectors. Conflicts return recovery actions.')
     group.add_argument('--replay', dest='replay', metavar='CURSOR',
                        help='Read the selected snapshot page again using the emitted action')
-    group.add_argument('--restart', metavar='CURSOR',
-                       help='Index current sources for a fresh context using saved selections, with no known readings')
+    group.add_argument('--restart', metavar='CURSOR_OR_SNAPSHOT',
+                       help='Start from the current originals with the saved selection, including after interrupted output')
     group.add_argument('--snapshot', dest='snapshot_id', metavar='ID',
                        help='Open the saved source index, or deliver its selected --section or --all scope')
     delivery = parser.add_mutually_exclusive_group()
     delivery.add_argument('--all', action='store_true',
-                          help='Explicitly deliver all still-required source bytes in bounded pages; indexes issue no reading')
+                          help='Read all remaining original sections. Text shows them together; JSON and explicit byte limits use pages.')
     delivery.add_argument('--section', metavar='SELECTOR',
                           help='With --snapshot, deliver the exact source or section selector from its index; complete coverage is still required')
     delivery.add_argument('--index-source', metavar='SELECTOR',
@@ -2103,14 +2166,16 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _reading_actions(result: dict, *, ledger: Path, studio: Path | None, page_bytes: int,
+                     explicit_page_size: bool = True,
                      acquired: tuple | None = None, coverage: dict | None = None,
                      sections: list[dict] | None = None) -> dict:
     """Build executable next actions from the delivered snapshot's own context."""
     folder, snapshot, page = acquired or _cursor(ledger, result['cursor'])
     coverage = coverage if coverage is not None else snapshot_coverage(folder, snapshot)
-    sections = sections if sections is not None else (_sections(folder, snapshot) if 'section' in page else [])
+    if sections is None and 'section' in page:
+        sections = _sections(snapshot, _source_reader(snapshot))
     base = python_argv(ROOT / 'scripts' / 'execution_routes.py', 'read',
-                       '--reading-ledger', str(ledger.absolute()), '--page-bytes', str(page_bytes))
+                       '--reading-ledger', str(ledger.absolute()))
     if studio is not None:
         base.extend(('--root', str(studio.absolute())))
     # The snapshot owns its exact runtime. A continuation restores that value
@@ -2118,7 +2183,8 @@ def _reading_actions(result: dict, *, ledger: Path, studio: Path | None, page_by
     # commands merely makes navigation grow with the installation's paths.
 
     def action(*arguments: str, reason: str) -> dict:
-        argv = [*base, *arguments]
+        sizing = ['--page-bytes', str(page_bytes)] if explicit_page_size or '--all' not in arguments else []
+        argv = [*base, *sizing, *arguments]
         return {'argv': argv, 'command': 'read', 'reason': reason}
 
     sid = c.content_id(snapshot)
@@ -2138,20 +2204,17 @@ def _reading_actions(result: dict, *, ledger: Path, studio: Path | None, page_by
                    'after model-context compaction, use actions.restart.')
     if coverage['missing'] and actions['continue'] is None:
         actions['next'] = action('--snapshot', sid, '--all',
-            reason='Read the complete remaining required scope in bounded pages in the same live model context; '
+            reason='Read the remaining required sources in this model context; '
                    'individual section selection is optional through actions.index.')
     actions['index'] = action('--snapshot', sid,
         reason='Inspect required sources, selected sections, shared selection reasons and exact remaining coverage without issuing a reading.')
     actions['all'] = action('--snapshot', sid, '--all',
-        reason='Deliver all remaining required source bytes in bounded pages, then check current sources and issue the reading.')
-    actions['restart'] = action('--restart', result['cursor'],
-        reason='Index all current required knowledge after compaction, a summary handoff or a new agent; '
-               'keep choices, images and saved progress.')
+        reason=f"Read the remaining {coverage['remaining_bytes']} source bytes, then use the issued reading.")
     if snapshot.get('reading_context') is not None:
-        for name, value in actions.items():
+        for value in actions.values():
             if value is not None:
-                value['argv'].extend(['--fresh-context'] if name == 'restart' else
-                                     ['--reading-context', snapshot['reading_context']])
+                value['argv'].extend(['--reading-context', snapshot['reading_context']])
+    actions['restart'] = _restart_reading(ledger, studio, result['cursor'], page_bytes, snapshot.get('reading_context'))
     return actions
 
 
@@ -2177,9 +2240,10 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
         base.extend(('--dialect', bound_dialect(manifest)))
     if manifest['model'] is not None and manifest['model']['service'] is not None:
         base.extend(('--service', manifest['model']['service']))
-    runtime = _runtime_context(snapshot['runtime'])
-    if runtime is not None:
-        base.extend(runtime.command_arguments())
+    runtime = snapshot['runtime']
+    runtime_args = (runtime_paths.selection_arguments(runtime['state_file'], runtime['cache_dir'],
+                    runtime['managed_root'], runtime['extra_roots']) if runtime is not None else [])
+    base.extend(runtime_args)
     operations, curations = {}, []
     curation = manifest['operation'] in {'adopt', 'withdraw'}
     authoring_scope = manifest.get('authoring_scope')
@@ -2197,8 +2261,7 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
                 argv.append('--bind-choices')
             if studio is not None:
                 argv.extend(('--root', str(studio.absolute())))
-            if runtime is not None:
-                argv.extend(runtime.command_arguments())
+            argv.extend(runtime_args)
             argv.extend(arguments)
             operations[operation] = {'argv': argv, 'command': 'read',
                 'reason': 'Read the current editable stage, reusing only complete material still known in this context.'}
@@ -2308,18 +2371,21 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
     dialect = args.dialect
     if not continuation and args.route is None:
         raise ValueError('read requires a route, saved snapshot or continuation cursor')
-    page_bytes = DEFAULT_PAGE_BYTES if args.page_bytes is None else args.page_bytes
+    page_bytes = args.page_bytes
     cursor = args.cursor if args.cursor is not None else args.replay
     model_file = args.model_file
     if model_file is not None and not model_file.is_absolute():
         model_file = (studio or Path.cwd()) / model_file
     if args.restart is not None:
-        _, snapshot, _ = _cursor(ledger, args.restart)
+        if ':' in args.restart:
+            _, snapshot, _ = _cursor(ledger, args.restart)
+        else:
+            _, snapshot = _load_snapshot(ledger, args.restart)
         if snapshot['root'] != str(ROOT.absolute()):
             raise ValueError('reading cursor belongs to a different skill root')
-        _restore_runtime(snapshot['runtime'])
         manifest = snapshot['manifest']
         if snapshot.get('bind_choices'):
+            _restore_runtime(snapshot['runtime'])
             args.root, args.choices, args.bind_choices = studio, snapshot['choices'], True
             authoring_scope, choices_path = _choice_selection(args)
             model_file = args.model_file
@@ -2357,18 +2423,22 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
                            reading_context=options['reading_context'], host_page_bytes=options['host_page_bytes'],
                            snapshot_id=args.snapshot_id, section=args.section, index_source=args.index_source,
                            navigation=cursor is None and not args.all and args.section is None)
+    # Section selection can leave disjoint unread spans in an existing snapshot.
+    while isinstance(stream, TextReadingOutput) and stream.continuous and result['remaining_bytes']:
+        result = read_page(root=ROOT, stream=stream, ledger=ledger, studio=studio,
+                           snapshot_id=result['snapshot'], reading_context=result['reading_context'],
+                           publish_record=True)
     return result
 
 
 def read_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
-    """Keep source delivery and its retained response within one public read."""
+    """Display the selected originals in the requested format."""
     if getattr(args, 'view', 'json') == 'json':
         if getattr(args, 'response_dir', None) is not None:
             raise ValueError('--response-dir requires --view text; JSON output can also be captured directly.')
         return _read_command(args, parser)
-    directory = (getattr(args, 'response_dir', None)
-        or ledger_candidates(studio=args.root, ledger=args.reading_ledger)[0].parent / 'reading-responses')
-    output = TextReadingOutput(directory, sys.stdout)
+    output = TextReadingOutput(getattr(args, 'response_dir', None), sys.stdout,
+                               continuous=args.all and args.page_bytes is None and args.host_page_bytes is None)
     try:
         return _read_command(args, parser, stream=output)
     except (ValueError, OSError) as exc:
@@ -2381,8 +2451,6 @@ def read_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> d
                 pass
             exc.reading_result_written = True
         raise
-    finally:
-        output.close()
 
 
 def main() -> int:

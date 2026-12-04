@@ -162,7 +162,8 @@ _PROBE_FONTS: dict[Path, Any] = {}
 _GLYPH_COVERAGE: dict[tuple[Path, str], bool] = {}
 
 
-def _probe_font(path: Path) -> Any:
+def font_at_16px(path: Path) -> Any:
+    """Load the 16-pixel font used for glyph coverage and review labels."""
     from PIL import ImageFont
 
     if path not in _PROBE_FONTS:
@@ -176,7 +177,7 @@ def _loadable(candidates: Sequence[Path]) -> list[Path]:
         if not candidate.is_file():
             continue
         try:
-            _probe_font(candidate)
+            font_at_16px(candidate)
         except OSError:
             continue
         usable.append(candidate)
@@ -203,13 +204,13 @@ def font_has_glyph(path: Path, character: str) -> bool:
 
     key = (path, character)
     if key not in _GLYPH_COVERAGE:
-        font = _probe_font(path)
+        font = font_at_16px(path)
         missing = bytes(font.getmask("\ufffe"))
         _GLYPH_COVERAGE[key] = bytes(font.getmask(character)) != missing
     return _GLYPH_COVERAGE[key]
 
 
-def segment_text_by_font(role: str, text: str) -> list[tuple[Path, str]]:
+def segment_text_by_font(role: str, text: str, *, usable: Sequence[Path] | None = None) -> list[tuple[Path, str]]:
     """Split text into runs, each with the first font file that prints all of it.
 
     Latin text stays with the font of the run around it. A character that no
@@ -218,12 +219,15 @@ def segment_text_by_font(role: str, text: str) -> list[tuple[Path, str]]:
     replacement box in the sheet.
     """
 
-    usable = usable_cjk_font_files(role)
+    if usable is None:
+        usable = usable_cjk_font_files(role)
     if not usable:
         raise RuntimeError(
             "CJK text is declared but no usable CJK font file was found for "
             f"the {role} raster text layer"
         )
+    if text.isascii():
+        return [(usable[0], text)] if text else []
     runs: list[tuple[Path, str]] = []
     current: Path | None = None
     for character in text:
@@ -279,6 +283,7 @@ def build_raster_text_layer(
     from PIL import Image, ImageDraw, ImageFont
 
     fonts: dict[str, Path] = {}
+    usable_fonts: dict[str, list[Path]] = {}
     loaded_fonts: dict[tuple[Path, int], Any] = {}
     printed: list[dict[str, Any]] = []
     strokes: list[list[tuple[Any, str, float, float, str]]] = []
@@ -286,7 +291,9 @@ def build_raster_text_layer(
     for overlay in overlays:
         role = str(overlay["font_role"])
         size = int(overlay["size"])
-        runs = segment_text_by_font(role, str(overlay["text"]))
+        if role not in usable_fonts:
+            usable_fonts[role] = usable_cjk_font_files(role)
+        runs = segment_text_by_font(role, str(overlay["text"]), usable=usable_fonts[role])
         for path, _ in runs:
             fonts[path.stem] = path
             if (path, size) not in loaded_fonts:

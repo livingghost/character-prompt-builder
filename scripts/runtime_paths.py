@@ -3,6 +3,15 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Iterable
+
+
+def selection_arguments(state_file, cache_dir, managed_root, pack_roots: Iterable) -> list[str]:
+    """Format resolved pack locations for another invocation."""
+    arguments = ['--state-file', str(state_file), '--cache-dir', str(cache_dir), '--managed-root', str(managed_root)]
+    for root in pack_roots:
+        arguments.extend(('--pack-root', str(root)))
+    return arguments
 
 @dataclass(frozen=True)
 class PackSettings:

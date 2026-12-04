@@ -318,8 +318,8 @@ itself. What it can do is compare its own against the hash published here, of th
 endings normalised:
 
 ```text
-scripts/narrative.py           b345ffdddc822dd9a5ad790b4a7386c8ef8627d249ec6e30d3dceff179a7e889
-scripts/scene_plot.py          9b4b6f0106a7dea852549cf8b269bb35be69f8cfe503a59e6ed4f32f938cb70b
+scripts/narrative.py           5c2affa622c3f186664426b5cbf392fa567f99e558a53b0e1fda4101abd3ee88
+scripts/scene_plot.py          164cd04dedb1bcfa91e5e6f7b1ed1fc0115bf02e898f1b67b48249189d0cda03
 scripts/narrative_corpus.json  eec0a5a58c7a67131be3df3cd752d51a35d388bddcd2410ae486a65316c510db
 ```
 

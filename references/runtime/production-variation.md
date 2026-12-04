@@ -4,10 +4,10 @@ Change an existing prepared input through its declared owner. Preserve independe
 
 ## Input variants and intentional repeats
 
-```text
-python scripts/production_workflow.py variant --root STUDIO --from RUN --changes-file changes.json --prepare
-python scripts/production_workflow.py variant --root STUDIO --from RUN --changes-file - --candidate CANDIDATE --prepare
-python scripts/production_workflow.py repeat --root STUDIO --from RUN --prepare
+Start a wording revision by opening the selected run's prompt in a new editable file. The draft shows the source text, its exact bound rendering phrase, the reference image files in attachment order, their markers and wording options, the retained text of applied briefs, the source applications and independent criteria. Read the writing instructions displayed beside the prompt. The reading action shows the remaining originals, including the active writing guide and selected model card, in one invocation. Its reason gives the remaining source size. When all material fits in the opening delivery, use its issued reading directly. Set a page or host byte limit for bounded display. Supply the reason when you open the prompt. After reading, edit the file and run the returned `preview_action`. It carries the draft file, the completed reading and the same pack selections. The result shows the complete request in `request_preview`. Add `--prepare` when you want to register a new run. The compiler checks the actual changed input. A different source, target or control can require additional knowledge through its own workflow.
+
+```bash
+python scripts/production_workflow.py variant --root STUDIO --from RUN --draft-prompt work/revisions/portrait.txt --reason "Use the approved corridor composition." --fresh-context
 ```
 
 First [work out the resulting picture](authoring-work.md#write-the-revised-image).
@@ -15,10 +15,18 @@ When one passage covers the change and its visible consequences, select the
 exact old passage in the saved prompt and supply its replacement and reason.
 
 ```bash
-python scripts/production_workflow.py variant --root STUDIO --from RUN --replace-text "a yellow scarf" "a blue scarf" --reason "Use the approved costume color." --prepare
+python scripts/production_workflow.py variant --root STUDIO --from RUN --replace-text "a yellow scarf" "a blue scarf" --reason "Use the approved costume color."
 ```
 
-The example changes one unique passage. The command reads the original
+When the complete revised prompt is in a text editor, save it as UTF-8 and pass that file directly.
+
+```bash
+python scripts/production_workflow.py variant --root STUDIO --from RUN --prompt-file revised-prompt.txt --reason "Use the approved corridor composition." --reading-key KEY
+```
+
+`--prompt-file -` reads the prompt from standard input. The text keeps its line endings and quotes. An optional UTF-8 byte order mark identifies the encoding. The complete text follows the same amendment and reference checks as the `prompt` field of a changes file.
+
+The literal edit example changes one unique passage. The command reads the original
 delivery from the selected run and checks the resulting complete prompt,
 including its source uses, criteria, rendering constraints and any selected
 retrieval record. For a single verified passage change, the reader selects the complete model
@@ -28,10 +36,15 @@ structured owners before narrowing procedural reading. Additional changes
 use the ordinary amendment scope. If those owners also need revision, use a changes file or
 reopen the editable draft. For another generation of the same prompt, use
 `repeat`. Both summaries display the complete request preview and the selected model, service and controls.
-The full report retains field-by-field changes and validation details.
+The full report retains field-by-field changes and validation details. To register a run from a changes file or repeat, include `--prepare`.
 
-A reading gap returns a reading action for this amendment. Follow its pages
-until it issues a reading key, then rerun the same variant with
+```text
+python scripts/production_workflow.py variant --root STUDIO --from RUN --changes-file changes.json --prepare
+python scripts/production_workflow.py variant --root STUDIO --from RUN --changes-file - --candidate CANDIDATE --prepare
+python scripts/production_workflow.py repeat --root STUDIO --from RUN --prepare
+```
+
+A reading gap returns a reading action for this amendment. Display the remaining originals. When using an explicit output limit, finish its pages. Rerun the same variant with
 `--reading-key KEY`. The compiler checks that reading against the resulting
 task, target and current sources. In the same live model context, pass its
 `--reading-context ID` to reuse sections already delivered there. Choose

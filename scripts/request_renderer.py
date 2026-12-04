@@ -82,7 +82,7 @@ def generation(package:dict,verified:dict,model:dict,offering:dict,service:dict,
         seed=seed,count=count,upload_sources=upload_sources,upload_source_read=upload_source_read)
 
 
-def generation_from_inputs(content,consumer:dict,*,seed:int|None,count:int,resource_reader,
+def generation_from_inputs(content,consumer:dict,*,seed:int|None,count:int,
                            technical_media:list|None=None,upload_sources:list|None=None,upload_source_read=None)->dict:
     """Build a request from acquired meaning, with explicit media acquisition.
 
@@ -99,8 +99,6 @@ def generation_from_inputs(content,consumer:dict,*,seed:int|None,count:int,resou
     reading=fields['route_reading']
     if fields['state_lineage']['mode']=='state-aware' and reading['route']!='state-series' and 'state-series' not in reading['features']:
         raise ValueError('state-aware generation requires the state-series reading')
-    from route_reading import require_model_reading
-    require_model_reading(reading,model_record=target.model,service=target.offering['service'],resource_reader=resource_reader)
     verified=copy.deepcopy(content.forwarding)
     forwarding=verified['host_forwarding']
     selected=forwarding['selected_transport'];rendition=selected['rendition']

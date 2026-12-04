@@ -2,6 +2,7 @@
 """Regression tests for the lean SKILL router and routed documentation contract."""
 from __future__ import annotations
 
+import argparse
 import ast
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -919,15 +920,42 @@ def script_help(words: tuple[str, ...], root: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-class HelpResults:
+def script_help_tree(name: str, root: str) -> dict[tuple[str, ...], str]:
+    """Read the help pages registered by this invocation's actual argparse tree."""
+    from unittest.mock import patch
+    import operation_context
+    pages = {}
+    original = argparse.ArgumentParser.print_help
+
+    def children(parser, key):
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for word, child in action.choices.items():
+                    target = (*key, word)
+                    pages[target] = child.format_help()
+                    children(child, target)
+
+    def show(parser, file=None):
+        children(parser, (name,))
+        return original(parser, file)
+
+    # This check queries command grammar. Run the entrypoint's parser with its
+    # real argv and output; the public CLI tests exercise diagnostic log I/O.
+    with patch.object(argparse.ArgumentParser, 'print_help', show), \
+            patch.object(operation_context, 'run_cli', lambda main: main()):
+        pages[(name,)] = script_help((name,), root)
+    return pages
+
+
+class HelpResults[T]:
     """Own each help outcome once while one batch checks its commands."""
 
-    def __init__(self, fetch: Callable[[tuple[str, ...]], str]):
+    def __init__(self, fetch: Callable[[tuple[str, ...]], T]):
         self.fetch = fetch
         self._lock = threading.Lock()
-        self._results: dict[tuple[str, ...], concurrent.futures.Future[str]] = {}
+        self._results: dict[tuple[str, ...], concurrent.futures.Future[T]] = {}
 
-    def read(self, words: tuple[str, ...]) -> str:
+    def read(self, words: tuple[str, ...]) -> T:
         with self._lock:
             future = self._results.get(words)
             owner = future is None
@@ -1042,7 +1070,11 @@ def documented_command_problems(commands: list[str], *, fetch_help=None) -> dict
         if fetch_help is None:
             processes = owners.enter_context(concurrent.futures.ProcessPoolExecutor(
                 workers, mp_context=multiprocessing.get_context('spawn')))
+            roots = HelpResults(lambda name: processes.submit(script_help_tree, name[0], str(ROOT)).result())
             def fetch_help(words):
+                pages = roots.read(words[:1])
+                if words in pages:
+                    return pages[words]
                 return processes.submit(script_help, words, str(ROOT)).result()
         help_results = HelpResults(fetch_help)
 
@@ -1055,6 +1087,15 @@ def documented_command_problems(commands: list[str], *, fetch_help=None) -> dict
 
 class DocumentedCommandTests(unittest.TestCase):
     maxDiff = None
+
+    def test_registered_help_pages_match_the_public_command(self) -> None:
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(UNPAINTED, {'CPB_HOME': temporary}):
+            pages = script_help_tree('production_workflow', str(ROOT))
+            for words in (('production_workflow',), ('production_workflow', 'status'),
+                          ('production_workflow', 'draft-inputs')):
+                with self.subTest(command=words):
+                    self.assertEqual(pages[words], script_help(words, str(ROOT)))
 
     def test_documented_commands_match_each_script_help(self) -> None:
         commands = documented_commands()

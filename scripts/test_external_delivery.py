@@ -172,7 +172,7 @@ class ExternalDeliveryTests(DeliveryFixture, unittest.TestCase):
     def test_board_delivery_keeps_one_saved_carrier_and_independent_panel_roles(self):
         import production_case_fixtures as cases
         import generation_references as refs
-        cases.create(self.base / 'catalog-studio', self.base / 'runtime')
+        cases.synthetic_catalog(self.base / 'runtime')
         self.plan = setup_plan(self.root)
         selected = [{'role': row['role'], 'source': {'kind': 'supplied-file',
             'reference_id': row['id'], 'resolved_path': str(self.root / row['file'])}}
@@ -370,7 +370,7 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         import production_case_fixtures as cases
         import production_inputs
         import production_operations as workflow
-        cases.create(self.base / 'catalog-studio', self.base / 'runtime')
+        cases.synthetic_catalog(self.base / 'runtime')
         task = c.load(self.root / 'task.json')
         sources = {row['id']: row for row in task['sources']}
         for row, source, color in zip(self.plan['references'], [sources['scene'], sources['geometry']],

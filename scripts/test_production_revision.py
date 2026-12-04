@@ -144,7 +144,16 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
 
     @staticmethod
     def build(base):
-        return cases.create(base / 'studio', base / 'runtime', with_alternate=True, with_upscale=True), {}
+        from pack_manager import pack_runtime_arguments
+        from studio_activity import operation
+        with operation(base / 'studio'):
+            case = cases.create(base / 'studio', base / 'runtime', with_alternate=True, with_upscale=True)
+            runtime = pack_runtime_arguments(case['settings'], pack_roots=[case['pack']])
+            result = fixtures.run_entrypoint([sys.executable, str(SCRIPTS / 'production_workflow.py'),
+                'prepare', '--root', str(case['root']), '--task', 'task.json', *runtime], cwd=case['root'])
+            if result.returncode:
+                raise AssertionError(result.stdout + result.stderr)
+        return case, {'run': json.loads(result.stdout)['run'], 'runtime': runtime}
 
     @classmethod
     def setUpClass(cls):
@@ -154,12 +163,9 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='cpb-revision-cli-')
         self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name)
-        self.case, _ = cases.CaseTemplate.for_test(self, base, self.build, self._case_template)
+        self.case, prepared = cases.CaseTemplate.for_test(self, base, self.build, self._case_template)
         self.root = self.case['root']
-        settings = self.case['settings']
-        self.runtime = ['--state-file', str(settings.state_file), '--cache-dir', str(settings.cache_dir),
-                        '--managed-root', str(settings.managed_root), '--pack-root', str(self.case['pack'])]
-        self.run = self.invoke('prepare', '--root', self.root, '--task', 'task.json', *self.runtime)['run']
+        self.runtime, self.run = prepared['runtime'], prepared['run']
 
     def draft(self, directory, *, source=None, model=None):
         options = ['--model', model, '--service', 'synthetic'] if model else []

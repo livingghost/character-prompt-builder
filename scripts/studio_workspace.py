@@ -167,10 +167,11 @@ def init(out: Path, studio_id: str, title: str, *, default_render_profile: str |
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix='.studio-', dir=out.parent))
     try:
+        from publication_artifacts import StagedArtifacts
+        artifacts = StagedArtifacts(staging)
         for name in DIRECTORIES:
-            (staging / name).mkdir(parents=True)
-            execution_contract.atomic(staging / name / "README.md", README[name].encode("utf-8"))
-        write_json(staging / MANIFEST, {
+            artifacts.write(name + "/README.md", README[name].encode("utf-8"))
+        manifest_data = {
             "studio_id": studio_id,
             "title": title.strip(),
             # Authored rendering preferences and workflow defaults. Null leaves treatment open.
@@ -180,7 +181,10 @@ def init(out: Path, studio_id: str, title: str, *, default_render_profile: str |
             "default_style_family": default_style_family,
             "created_at": now(),
             "characters": [],
-        })
+        }
+        artifacts.write(MANIFEST, (json.dumps(manifest_data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        artifacts.flush_files()
+        artifacts.flush_directories()
         # rmdir refuses a destination filled by another writer. Publication
         # then refuses any destination created after that removal.
         if out.exists():

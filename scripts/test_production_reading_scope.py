@@ -84,6 +84,18 @@ class AmendmentScopeTests(unittest.TestCase):
         selected = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
         self.assertEqual(selected['profiles'], scope['profiles'])
 
+    def test_prompt_file_scope_expands_when_another_rendition_field_changes(self):
+        def edit(current):
+            current['authoring']['delivery']['content'] = 'A new rendering of the same subject.'
+            current['authoring']['documents']['negative'] = 'A second visible subject.'
+        scope, _, _ = self.scope(change=['rendition.prompt'], edit=edit)
+        self.assertEqual(scope['observed_changes'], ['rendition'])
+        import execution_routes
+        scope['stage'] = 'prepare'
+        result = execution_routes.resolve('generation', execution='dispatcher', authoring_scope=scope)
+        workflow = next(row for row in result['reads'] if row['document_id'] == 'references/runtime/production-workflow')
+        self.assertIn('edit-and-produce-the-requested-artifact', {row['section_id'] for row in workflow['sections']})
+
     def test_actual_definition_edit_enlarges_scope_and_reports_retention_conflict(self):
         def edit(current):
             current['authoring']['documents']['production_spec']['subjects'][0]['identity']['name'] = 'Changed'
@@ -424,8 +436,8 @@ class RetainedAmendmentCompilationTests(unittest.TestCase):
         cases.write(self.root / path, choices)
         final_scopes = []
         derive = reading_scope.from_task
-        def observe(root, task, *, read_source=None):
-            result = derive(root, task, read_source=read_source)
+        def observe(root, task, **inputs):
+            result = derive(root, task, **inputs)
             final_scopes.append(result)
             return result
         with patch.object(reading_scope, 'from_task', side_effect=observe):
@@ -465,8 +477,8 @@ class RetainedAmendmentCompilationTests(unittest.TestCase):
         cases.write(self.root / path, choices)
         final_scopes = []
         derive = reading_scope.from_task
-        def observe(root, task, *, read_source=None):
-            result = derive(root, task, read_source=read_source)
+        def observe(root, task, **inputs):
+            result = derive(root, task, **inputs)
             final_scopes.append(result)
             return result
         with patch.object(reading_scope, 'from_task', side_effect=observe):
@@ -566,12 +578,14 @@ class StageCliTests(unittest.TestCase):
                 self.assertIsNone(choices['reading']['reading_key'])
                 self.assertFalse(drafted['external_effect'])
                 action = next(row for row in drafted['next_actions'] if row.get('operation') == 'read')
-                page = self.follow(action['argv'])
-                self.assertEqual(page['mode'], 'all')
-                self.assertTrue(page['body'])
-                self.assertLessEqual(sum(len(row['text'].encode('utf-8')) for row in page['body']),
-                                     route_reading.DEFAULT_PAGE_BYTES)
-                self.assertEqual(page['metadata']['authoring_scope']['stage'], 'definition')
+                completed = self.invoke(action['argv'])
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                body, control = completed.stdout.rsplit('\n=== READING CONTROL ===\n', 1)
+                self.assertIn(' | body bytes ', body)
+                delivery = json.loads(control)
+                self.assertEqual(delivery['progress']['remaining_bytes'], 0)
+                record = c.load(self.root / delivery['reading']['record'])
+                self.assertEqual(record['authoring_scope']['stage'], 'definition')
 
     def test_rendition_delivers_revision_guidance_for_compose_from_run(self):
         task = self.direct_task()
@@ -664,7 +678,7 @@ class StageCliTests(unittest.TestCase):
         self.assertIn('--choices', action['argv'])
         self.assertNotIn('--known-reading', action['argv'])
         self.assertNotIn('--restart', action['argv'])
-        fresh = self.follow(action['argv'])
+        fresh = self.follow([*action['argv'], '--view', 'json'])
         self.assertEqual(fresh['metadata']['authoring_scope']['stage'], 'depiction')
         self.assertEqual(fresh['progress']['reused_bytes'], 0)
         self.assertGreater(fresh['remaining_bytes'], 0)
@@ -765,7 +779,7 @@ class StageCliTests(unittest.TestCase):
         self.assertTrue(missing, diagnostics)
         action = missing[0]['next_action']
         self.assertIn(path, action['argv'])
-        fresh = self.follow(action['argv'])
+        fresh = self.follow([*action['argv'], '--view', 'json'])
         self.assertIn('action-slice', fresh['metadata']['authoring_scope']['conditions'])
         current = self.read(path)
         self.store_key(path, current['reading']['key'])
@@ -822,7 +836,7 @@ class StageCliTests(unittest.TestCase):
         action = report['fresh_context_action']
         for name, value in arguments.items():
             self.assertEqual(action['args'][name], value)
-        indexed = self.follow(action['argv'])
+        indexed = self.follow([*action['argv'], '--view', 'json'])
         self.assertEqual(indexed['metadata']['model']['id'], case['model'])
         self.assertEqual(indexed['progress']['reused_bytes'], 0)
         result = indexed

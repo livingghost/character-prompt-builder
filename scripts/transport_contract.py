@@ -129,9 +129,13 @@ from __future__ import annotations
 import http.client
 import importlib
 import ipaddress
+import os
 import re
+import subprocess
 import urllib.error
 import urllib.request
+from functools import cache
+from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 from urllib.parse import urlparse
@@ -311,10 +315,47 @@ def _failure(exc: BaseException, seconds: float | None) -> Indeterminate:
     return Indeterminate(f"the connection ended before a complete answer ({type(cause).__name__})")
 
 
-def post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
-    """POST body to url and return the answer's status and body; a 2xx or 4xx answer is returned as it came."""
-    request = urllib.request.Request(address(url), data=body, headers=headers, method="POST")
-    seconds = environment_seconds(TIMEOUT)
+@cache
+def _windows_curl() -> Path | None:
+    """Locate the Windows TLS client with support for passing headers privately."""
+    if os.name != 'nt' or not os.environ.get('SystemRoot'):
+        return None
+    client = Path(os.environ['SystemRoot']) / 'System32' / 'curl.exe'
+    try:
+        version = subprocess.run([client, '--disable', '--version'], capture_output=True,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    except OSError:
+        return None
+    match = re.match(rb'curl (\d+)\.(\d+)\.', version)
+    if match and tuple(map(int, match.groups())) >= (8, 3) and b'Schannel' in version.splitlines()[0]:
+        return client
+    return None
+
+
+def _curl_post(client: Path, url: str, body: bytes, headers: dict[str, str],
+               seconds: float | None) -> tuple[int, bytes]:
+    args = [str(client), '--disable', '--silent', '--globoff', '--data-binary', '@-',
+            '--write-out', '%{http_code}', '--url', url]
+    env = os.environ.copy()
+    for index, (name, value) in enumerate(headers.items()):
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or any(c in value for c in '\r\n\0'):
+            raise ValueError('Invalid HTTP header.')
+        variable = f'CPB_POST_HEADER_{index}'
+        env[variable] = f'{name}: {value}'
+        args.extend(['--variable', '%' + variable, '--expand-header', '{{' + variable + '}}'])
+    if seconds is not None:
+        args.extend(['--max-time', str(seconds)])
+    result = subprocess.run(args, input=body, capture_output=True, env=env,
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if result.returncode == 28:
+        raise _failure(TimeoutError(), seconds)
+    if result.returncode:
+        raise Indeterminate(f'the connection ended before a complete answer (curl exit {result.returncode})')
+    return int(result.stdout[-3:]), result.stdout[:-3]
+
+
+def _urllib_post(url: str, body: bytes, headers: dict[str, str], seconds: float | None) -> tuple[int, bytes]:
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=seconds) as response:
             return response.status, response.read()
@@ -323,14 +364,27 @@ def post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
             answer = error.read() if error.fp is not None else b""
         except (OSError, http.client.HTTPException):
             answer = b""
-        if 300 <= error.code < 400:
-            raise Indeterminate(f"the service answered {error.code} with a redirect, which is not followed",
-                                status=error.code, body=answer) from None
-        if error.code >= 500:
-            raise Indeterminate(f"the service answered {error.code}", status=error.code, body=answer) from None
         return error.code, answer
+
+
+def post(url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+    """Send one POST through the system TLS client on Windows where available."""
+    url = address(url)
+    seconds = environment_seconds(TIMEOUT)
+    client = _windows_curl()
+    try:
+        status, answer = (_curl_post(client, url, body, headers, seconds) if client else
+                          _urllib_post(url, body, headers, seconds))
+    except Indeterminate:
+        raise
     except (OSError, http.client.HTTPException) as exc:
         raise _failure(exc, seconds) from None
+    if 300 <= status < 400:
+        raise Indeterminate(f"the service answered {status} with a redirect, which is not followed",
+                            status=status, body=answer)
+    if status >= 500:
+        raise Indeterminate(f"the service answered {status}", status=status, body=answer)
+    return status, answer
 
 
 def send_once(transport: Any, request: dict[str, Any], service: dict[str, Any], key: str) -> dict[str, Any]:

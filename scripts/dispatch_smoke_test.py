@@ -360,15 +360,14 @@ def main() -> int:
           and all(refused(lambda url=url: transport_runware.endpoint({"endpoint": {"base_url": url}}), "is not https://api.runware.ai")
                   for url in ("http://api.runware.ai/v1", "https://example.invalid/v1", "https://api.runware.ai.example.invalid/v1",
                               "https://user:pw@api.runware.ai/v1", "https://api.runware.ai:8443/v1", "")))
-    sender = FakeOpener()
-    with patch.object(transport_contract.urllib.request, "build_opener", return_value=sender):
+    with patch.object(transport_runware, "post") as sender:
         check("a record naming another server is refused before the credential leaves the machine",
               refused(lambda: transport_runware.send({"taskType": "imageInference"}, SERVICE, "KEY"), "is not https://api.runware.ai")
-              and not sender.opened)
+              and not sender.called)
     runware = {"endpoint": {"base_url": "https://api.runware.ai/v1"}}
     for body, name in ((b"<html>502 Bad Gateway</html>", "a 200 answer that is not JSON"),
                        (b'["not", "an", "object"]', "a 200 answer that is JSON but not an object")):
-        with patch.object(transport_contract.urllib.request, "build_opener", return_value=FakeOpener(body)):
+        with patch.object(transport_runware, "post", return_value=(200, body)):
             answer = unknown(lambda: transport_runware.send({"taskType": "imageInference"}, runware, "KEY"))
         check(f"{name} stays indeterminate and keeps its HTTP status and body",
               answer is not None and answer.status == 200 and answer.body == body
@@ -423,7 +422,8 @@ def main() -> int:
               "https://user:pw@api.example.invalid/v1", "ftp://127.0.0.1/v1", "")))
     plain = FakeOpener(b"{}")
     without = {name: value for name, value in os.environ.items() if name != transport_contract.TIMEOUT}
-    with patch.object(transport_contract.urllib.request, "build_opener", return_value=plain):
+    with patch.object(transport_contract, "_windows_curl", return_value=None), \
+            patch.object(transport_contract.urllib.request, "build_opener", return_value=plain):
         check("http to a host that is not loopback is refused before a connection opens",
               refused(lambda: transport_contract.post("http://example.invalid/v1", b"{}", {}), "refused to send")
               and not plain.opened)

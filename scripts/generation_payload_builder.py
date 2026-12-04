@@ -687,7 +687,7 @@ def build_payload(
                              package_root=prepared_reference_root,routes=GENERATION_ROUTES,
                              features=[*route_reading['features'], 'generation-package'],
                              operation='prepare',execution=execution,
-                             resource_reader=runtime_source.read_resource)
+                             resource_reader=runtime_source.read_guidance)
         reader=runtime_evidence.acquisition(input_root or production_root or visual_root or prepared_reference_root,
                                             source=runtime_source)
         inputs=GenerationInputs.acquire(values,resolve_target=lambda:resolve_package_target(model,service,source=runtime_source),

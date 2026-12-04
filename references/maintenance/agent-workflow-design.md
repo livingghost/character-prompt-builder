@@ -194,8 +194,11 @@ immutable section bodies with automatically computed byte lengths and digests.
 It retrieves a section directly by ID. Missing or malformed records are errors;
 runtime reading neither parses Markdown structure nor reconstructs a record
 from a presentation file. Each new acquisition reads the current record bytes.
-Retained snapshots keep their acquired section bodies and identities, so their
-navigation does not depend on a later installed edition.
+A reading selection records the original section identities. Continuation and
+replay read the originals from the installed Skill, selected pack or acquired
+model file. An edition change returns the current reading's restart action.
+The Studio owns the authored prompt, input controls, supplied references and
+result. A writing guide is read at its source during authoring.
 
 Reading requirements and reuse witnesses identify each complete body by
 document ID, section ID, length and digest. A whole-document requirement expands

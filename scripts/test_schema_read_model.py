@@ -3,6 +3,7 @@ from __future__ import annotations
 import read_context
 
 from collections import Counter
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,22 @@ import builder_inputs
 
 
 class SchemaReadModelTests(unittest.TestCase):
+    def test_product_hash_and_ordered_structure_errors_for_a_shared_state_type(self):
+        field = "semantic_region_map_sha256"
+        record = {"artifact_type": "semantic-region-map", "regions": [{"region_id": "tile"}, {"region_id": "tile"}]}
+        registry = public.contract_set()
+        other = replace(registry, self_hash_fields={**registry.self_hash_fields, "semantic-region-map": "other_sha256"})
+        structure = "semantic-region-map region IDs must be unique"
+        for contracts in (registry, other):
+            with self.subTest(contracts=contracts is other):
+                check = lambda value: state.validate_cross_invariants(value, contracts=contracts)
+                self.assertEqual(check(record), [structure, field + " must be a concrete lowercase SHA-256"])
+                self.assertEqual(check({**record, field: "f" * 64}),
+                                 [structure, field + " does not match canonical artifact content"])
+                self.assertEqual(check(state.finalize_artifact(record, contracts=contracts)), [structure])
+                self.assertEqual(state.validate_cross_invariants({**record, field: public.ZERO_SHA256},
+                                 contracts=contracts, allow_placeholder_hashes=True), [structure])
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="schema-read-model-")
         self.addCleanup(temporary.cleanup)

@@ -202,10 +202,9 @@ class BatchTests(SinglePanelFixture, unittest.TestCase):
         companion = validate_generation_package_carrier_paths(package['prepared_reference_set'], package_root=package_path.parent)
         self.assertTrue((package_path.parent / companion).is_dir())
         from production_operations import load_run
-        directory, prepared, _, _ = load_run(self.root, entry['run'])
-        import runtime_snapshot
-        with runtime_snapshot.using(runtime_snapshot.path(self.root,prepared['runtime_snapshot']),prepared['runtime_snapshot']):
-            verify(package, package_root=package_path.parent, studio=self.root, reading_ledgers=[directory/'reads.jsonl'])
+        directory, _, _, _ = load_run(self.root, entry['run'])
+        self.assertTrue(verify(package, package_root=package_path.parent, studio=self.root,
+                               reading_ledgers=[directory/'reads.jsonl'])['verified'])
 
     def test_partial_export_cannot_overwrite_different_pixels(self):
         initial = self.execute(); fixtures.write(self.root / initial['panels']['canon.primary']['results'] / 'anchor.png', 'not the captured image')

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.04.1
+
+- Open a saved dispatcher prompt in an editable UTF-8 file with its brief, criteria, reference markers and writing guidance. Edit and preview through `preview_action`, which carries the completed reading and pack selection; complete prompt files and standard input use the same amendment checks.
+- Read selected guidance directly from the installed originals, with complete stage text in one invocation, bounded pages when needed and explicit JSON exports. Remove duplicated reading bodies and implicit response files, and restart when an original edition changes or disappears.
+- Narrow saved prompt revisions with `rendition.prompt`, retain sealed reference bytes after original files move, and distinguish authoring guidance from the model, offering and resources fixed for request execution.
+- Consolidate shared JSON, schema, state, narrative and source-material validation at their existing owners, removing duplicate implementations and obsolete reading-content artifacts.
+- Use the Windows system curl client with Schannel when available for large service requests, keeping private headers out of process arguments and preserving redirect, timeout and indeterminate-result handling.
+- Reduce repeated file and fixture work through bounded reads, lazy input materialization, batched publication flushes, scoped sheet metadata reads and isolated fixture reuse. Report focused test durations including setup and cleanup.
+
 ## 2026.12.03.1
 
 - Construct each revision from the resulting visible frame before choosing replacement wording. Deliver that guidance to amendments, retained compose operations with a comparison baseline, and direct authoring from a baseline.

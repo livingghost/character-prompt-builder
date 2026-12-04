@@ -93,14 +93,15 @@ authored delivery can name `--delivery-path`.
 
 Begin at this plan before directly reading all linked runtime documents. Its
 current route delivers the complete sections needed for the actual stage.
-Execute the returned `argv` with the host's command runner. Read the `body`
-pages and use their continuation; custom document-slicing programs are not
-part of this workflow. Keep the Studio as the working directory. Editable
+Execute the returned `argv` with the host's command runner and read the
+originals in its output. The reading action displays the remaining sections
+together. Select a byte limit when the host needs smaller pages. Keep the
+Studio as the working directory. Editable
 files are relative to `--root`; guidance and schema paths belong to the Skill
 directory, and absolute paths are used as printed.
 
-The current authoring and curation reading actions start complete paged delivery directly.
-`actions.continue` advances that delivery. From an index or after a selected
+The authoring and curation reading actions select the complete scope.
+In JSON, `actions.continue` advances through its pages. From an index or after a selected
 section ends, `actions.next` reads the complete remaining scope in bounded
 pages; individual section selection is optional. `actions.index`
 opens the complete source scope and navigation. Replay and fresh-context

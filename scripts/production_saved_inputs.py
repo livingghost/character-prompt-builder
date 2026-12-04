@@ -113,6 +113,22 @@ def read_named(root: Path, path: str) -> bytes:
     return CapturedInputs(root, loaded).bytes(relative)
 
 
+class SavedReferenceReader:
+    """Read a retained image at its original locator, including paths outside the Studio."""
+
+    def __init__(self, captured, read_input):
+        self.root = captured.root
+        self.originals = captured.reference_originals()
+        self.read_input = read_input
+
+    def __call__(self, path):
+        key = self.root / path
+        return self.originals[key] if key in self.originals else self.read_input(path)
+
+    def read_external(self, path: Path):
+        return self.originals[path] if path in self.originals else c.read(path)
+
+
 class CapturedInputs:
     """The complete saved Studio source graph and its portable media archive."""
 
@@ -159,6 +175,20 @@ class CapturedInputs:
             self._bytes[path] = self.loaded.evidence.read(self.paths[path]['sha256'])
         return self._bytes[path]
 
+    def reference_originals(self) -> dict[Path, bytes]:
+        retained = self.references()
+        originals = {}
+        for row in retained['prepared']['selected_references'] if retained else ():
+            source = row['source']
+            path = self.root / source['resolved_path']
+            digest = source['sha256']
+            raw = retained['files'].get(retained['companion'] + '/sources/' + digest)
+            if raw is None:
+                raw = self.loaded.evidence.read(digest)
+            if c.digest(raw) != digest or originals.setdefault(path, raw) != raw:
+                raise ValueError('saved reference bytes differ from their original source proof: ' + str(path))
+        return originals
+
     def identity_sources(self) -> dict:
         """Read saved source owners with the same inventory used by a new draft.
 
@@ -175,20 +205,11 @@ class CapturedInputs:
             for path, raw in retained['files'].items():
                 overlay[path] = raw
                 overlay[str(retained['root'] / path)] = raw
-            for row in retained['prepared']['selected_references']:
-                proof = row['source']
-                key = str(proof['resolved_path'])
-                original = retained['companion'] + '/sources/' + proof['sha256']
-                raw = retained['files'].get(original)
-                if raw is None:
-                    raw = self.loaded.evidence.read(proof['sha256'])
-                if c.digest(raw) != proof['sha256']:
-                    raise ValueError('saved identity media differs from its acquired proof: ' + key)
+            for path, raw in self.reference_originals().items():
+                key = str(path)
                 if key in overlay and overlay[key] != raw:
                     raise ValueError('one retained identity locator has conflicting acquired bytes: ' + key)
                 overlay[key] = raw
-                if not Path(key).is_absolute():
-                    overlay[str(self.root / key)] = raw
             path = '@retained-identity/prepared-references.json'
             overlay[path] = c.encoded(retained['prepared'])
             task.setdefault('generation', {})['references'] = path
@@ -215,6 +236,8 @@ class CapturedInputs:
         def read(path):
             if path in overlay:
                 return overlay[path]
+            if str(self.root / path) in overlay:
+                return overlay[str(self.root / path)]
             selected = path
             if Path(path).is_absolute():
                 try:

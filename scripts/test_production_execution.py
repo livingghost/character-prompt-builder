@@ -69,10 +69,6 @@ class PreparedReadingTests(unittest.TestCase):
     def reading(self, *, ledger=None, **options):
         return self.owner.reading(execution='dispatcher', ledger=ledger or self.ledger, **options)
 
-    def body_path(self, ledger, record):
-        document = next(row for row in record['documents'] if row['document_id'] == 'notes/current')
-        return ledger.parent / 'reading-content/objects' / document['sections'][0]['sha256']
-
     def test_reuse_keeps_captured_exported_and_retained_values_independent(self):
         original_capture = route_reading.capture
         original_build = route_reading.build_record
@@ -102,21 +98,13 @@ class PreparedReadingTests(unittest.TestCase):
             self.assertEqual(second, expected)
             self.assertEqual(issue.call_count, 1)
             self.assertEqual(len(built), 1)
-        seed_body = self.body_path(seed_ledger, expected)
-        first_body = self.body_path(self.ledger, expected)
-        second_body = self.body_path(second_ledger, expected)
-        original = seed_body.read_bytes()
-        self.assertEqual(first_body.read_bytes(), original)
-        self.assertEqual(second_body.read_bytes(), original)
-        self.assertFalse(seed_body.samefile(first_body))
-        self.assertFalse(first_body.samefile(second_body))
-        first_body.write_bytes(b'X' * len(original))
-        self.assertEqual(seed_body.read_bytes(), original)
-        self.assertEqual(second_body.read_bytes(), original)
+        original = seed_ledger.read_bytes()
+        self.assertEqual(self.ledger.read_bytes(), original)
+        self.assertEqual(second_ledger.read_bytes(), original)
         self.assertEqual(os.environ['CPB_READS_LEDGER'], str(second_ledger))
         self.owner.close()
         self.assertFalse(seed_ledger.exists())
-        self.assertEqual(second_body.read_bytes(), original)
+        self.assertEqual(second_ledger.read_bytes(), original)
         with self.assertRaisesRegex(RuntimeError, 'owner is closed'):
             self.reading()
 
@@ -156,7 +144,7 @@ class PreparedReadingTests(unittest.TestCase):
             self.assertEqual([call.kwargs['ledger'] for call in issue.call_args_list], [first, second])
             self.assertEqual(self.reading(ledger=self.root / 'warm-again/reads.jsonl'), expected)
             self.assertEqual(issue.call_count, 2)
-        self.assertFalse(self.body_path(first, expected).samefile(self.body_path(second, expected)))
+        self.assertFalse(first.samefile(second))
 
     def test_reuse_refuses_conflicting_or_corrupt_destination_evidence(self):
         original = self.reading()
@@ -186,15 +174,7 @@ class PreparedReadingTests(unittest.TestCase):
         self.assertEqual(self.ledger.read_bytes(), corrupt_bytes)
 
         self.ledger.write_bytes(original_bytes)
-        body = self.body_path(self.ledger, original)
-        corrupt_body = b'X' * len(body.read_bytes())
-        body.write_bytes(corrupt_body)
-        with self.assertRaisesRegex(ValueError, 'content-addressed object is corrupt'):
-            self.reading()
-        self.assertEqual(body.read_bytes(), corrupt_body)
-        clean_ledger = self.root / 'clean/reads.jsonl'
-        self.assertEqual(self.reading(ledger=clean_ledger), original)
-        self.assertEqual(self.body_path(clean_ledger, original).read_bytes(), b'First current material.\n')
+        self.assertEqual(self.reading(), original)
 
     def test_capture_issue_race_does_not_register_the_wrong_seed(self):
         original_issue = route_reading.issue
@@ -215,40 +195,21 @@ class PreparedReadingTests(unittest.TestCase):
             self.assertEqual(self.reading(), correct)
             self.assertEqual(issue.call_count, 1)
             self.assertNotEqual(issue.call_args.kwargs['ledger'], issued_ledgers[0])
-        self.assertEqual(self.body_path(self.ledger, correct).read_bytes(), b'First current material.\n')
         route_reading.require_route_reading(correct, root=self.root, ledgers=[self.ledger],
                                            execution='dispatcher')
 
-    def test_destination_body_failure_does_not_publish_a_receipt(self):
+    def test_failed_destination_publication_can_be_retried(self):
         record = self.reading()
-        corrupt_ledger = self.root / 'corrupt-body/reads.jsonl'
-        corrupt_body = self.body_path(corrupt_ledger, record)
-        corrupt_body.parent.mkdir(parents=True)
-        corrupt_body.write_bytes(b'Corrupt retained section.\n')
-        with self.assertRaisesRegex(ValueError, 'content-addressed object is corrupt'):
-            self.reading(ledger=corrupt_ledger)
-        self.assertFalse(corrupt_ledger.exists())
-        self.assertEqual(corrupt_body.read_bytes(), b'Corrupt retained section.\n')
-
-        failed_ledger = self.root / 'failed-body/reads.jsonl'
-        original_store = c.object_store
-        stored = []
-
-        def fail_after_first_body(folder, raw):
-            if folder == failed_ledger.parent / 'reading-content':
-                if stored:
-                    raise OSError('synthetic body write failure')
-                stored.append(raw)
-            return original_store(folder, raw)
-
-        with patch.object(c, 'object_store', side_effect=fail_after_first_body):
-            with self.assertRaisesRegex(OSError, 'synthetic body write failure'):
-                self.reading(ledger=failed_ledger)
-        self.assertEqual(len(stored), 1)
-        self.assertFalse(failed_ledger.exists())
+        failed_ledger = self.root / 'failed/reads.jsonl'
+        write = c.atomic
+        def interrupt(path, raw, **options):
+            if path == failed_ledger:
+                raise OSError('Synthetic receipt publication failed.')
+            return write(path, raw, **options)
+        with patch.object(c, 'atomic', side_effect=interrupt), self.assertRaisesRegex(OSError, 'publication failed'):
+            self.reading(ledger=failed_ledger)
         self.assertEqual(self.reading(ledger=failed_ledger), record)
-        route_reading.require_route_reading(record, root=self.root, ledgers=[failed_ledger],
-                                           execution='dispatcher')
+        route_reading.require_route_reading(record, root=self.root, ledgers=[failed_ledger], execution='dispatcher')
 
 
 class FixtureConstructionTests(unittest.TestCase):

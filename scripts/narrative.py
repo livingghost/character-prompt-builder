@@ -72,7 +72,11 @@ TIMELINE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
 
 def content_sha256(value: dict[str, Any]) -> str:
-    """The hash of everything the approval is about, which is the document without it."""
+    """Bind approval to the document contents excluding the approval itself.
+
+    Both a narrative and a scene plot can change after someone records an
+    approval. The content digest identifies the document they approved.
+    """
 
     body = {key: item for key, item in value.items() if key != "approved"}
     canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

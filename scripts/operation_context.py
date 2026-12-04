@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
 import time
 import uuid
@@ -411,6 +412,15 @@ class Operation:
             self._unsynced.add(name)
         else:
             self.path.mkdir(parents=True, exist_ok=True, mode=0o700)
+            target = self.path / name
+            if name == 'artifacts.json':
+                try:
+                    content = raw.encode('utf-8')
+                    info = target.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_size == len(content) and target.read_bytes() == content:
+                        return
+                except OSError:
+                    pass
             # The previous whole file stays readable until the new one replaces it.
             temporary = self.path/('.' + name + '.tmp')
             try:
@@ -418,7 +428,7 @@ class Operation:
                     stream.write(raw)
                     stream.flush()
                     os.fsync(stream.fileno())
-                _replace(temporary, self.path/name)
+                _replace(temporary, target)
             except BaseException:
                 with contextlib.suppress(OSError):
                     temporary.unlink(missing_ok=True)
@@ -445,12 +455,22 @@ class Operation:
 
     def sync(self) -> None:
         """Flush appended diagnostics to disk; called at stage boundaries and at exit."""
-        for name in sorted(self._unsynced):
-            stream = self._streams.get(name)
+        def flush(name):
             try:
-                if stream is not None:
-                    os.fsync(stream.fileno())
+                os.fsync(self._streams[name].fileno())
             except OSError as exc:
+                return exc
+            return None
+
+        names = sorted(self._unsynced)
+        if len(names) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(names)) as pool:
+                failures = list(pool.map(flush, names))
+        else:
+            failures = [flush(name) for name in names]
+        for name, exc in zip(names, failures):
+            if exc is not None:
                 self._close(name)
                 self._failure(exc)
         self._unsynced.clear()
@@ -652,8 +672,8 @@ class Operation:
     def finish(self, code: int, *, error: BaseException | None = None) -> None:
         self._settle()
         self._reconcile_artifacts()
-        self.json('artifacts.json', list(self.artifacts.values()))
-        self._artifacts_dirty = False
+        self._artifacts_dirty = True
+        self.flush_artifacts()
         details: dict[str, Any] = {}
         if error is not None and not isinstance(error, SystemExit):
             from production_diagnostics import from_exception
@@ -764,7 +784,7 @@ def _inherited_parent() -> str | None:
 
 
 @contextlib.contextmanager
-def stage(name: str, **facts: Any) -> Iterator[None]:
+def stage(name: str, *, sync_at_exit: bool = True, **facts: Any) -> Iterator[None]:
     operation = current()
     start = time.monotonic()
     if operation: operation.event('stage_started', phase=name, **facts)
@@ -778,24 +798,23 @@ def stage(name: str, **facts: Any) -> Iterator[None]:
                 operation.event('stage_exited', phase=name, duration_seconds=time.monotonic()-start, exit_code=code)
             else:
                 operation.event('stage_completed', phase=name, duration_seconds=time.monotonic()-start)
-            operation.sync()
         raise
     except KeyboardInterrupt:
         if operation:
             operation.event('stage_cancelled', phase=name, duration_seconds=time.monotonic()-start)
-            operation.sync()
         raise
     except BaseException as exc:
         if operation:
             from production_diagnostics import from_exception
             operation.event('stage_failed', phase=name, duration_seconds=time.monotonic()-start,
                             diagnostic=from_exception(exc, phase=name))
-            operation.sync()
         raise
     else:
         if operation:
             operation.flush_artifacts()
             operation.event('stage_completed', phase=name, duration_seconds=time.monotonic()-start)
+    finally:
+        if operation and sync_at_exit:
             operation.sync()
 
 
@@ -817,7 +836,7 @@ def _run_cli(function: Callable[[], int | None]) -> int:
     error: BaseException | None = None
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            with stage('command'):
+            with stage('command', sync_at_exit=False):
                 code = int(function() or 0)
     except SystemExit as exc:
         code = _exit_code(exc)

@@ -505,13 +505,13 @@ def _validation_choices(root: Path, task: dict, reader: InputEvidence, saved: di
 
 def _reading_action(root: Path, task: dict, choices: dict, runtime_arguments: dict | None = None, *,
                     choices_path: str | None = None, authoring_scope: dict | None = None) -> dict:
-    """Begin bounded delivery of the current scope through the real route reader."""
+    """Show the current stage's selected originals to the author."""
     root = c._root(root)
     from cli_invocation import python_argv, shown
     operation = (reading_scope.operation((authoring_scope or {}).get('stage') or reading_scope.stage(choices, task),
                                         task['execution']) if 'authoring_stage' in choices or authoring_scope is not None
                  else 'author' if task['execution'] == 'authored' else 'prepare')
-    args = {'root': str(root), 'operation': operation, 'execution': task['execution'], 'all': True,
+    args = {'root': str(root), 'operation': operation, 'execution': task['execution'], 'all': True, 'view': 'text',
             'feature': task['features'], **(runtime_arguments or {})}
     if choices_path is not None and 'authoring_stage' in choices:
         args['choices'] = choices_path
@@ -702,12 +702,16 @@ def _destination(root: Path, out_dir: str) -> Path:
 def _publish(root: Path, out_dir: str, files: dict[str, bytes], *,
              reader: InputEvidence, before_publish=None) -> None:
     """Publish a complete directory only after every captured source still matches."""
+    from publication_artifacts import StagedArtifacts
     target = _destination(root, out_dir)
     target.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix='.production-inputs-', dir=target.parent))
     try:
+        artifacts = StagedArtifacts(stage)
         for name, raw in files.items():
-            c.atomic(c.local(stage, name, exists=False), raw)
+            artifacts.write(name, raw)
+        artifacts.flush_files()
+        artifacts.flush_directories()
         _destination(root, out_dir)
         with c.staged_inputs(root, out_dir, stage):
             for path in sorted(reader.read_paths):
@@ -722,14 +726,30 @@ def _publish(root: Path, out_dir: str, files: dict[str, bytes], *,
 
 
 @contextmanager
-def _staged_files(root: Path, out_dir: str, files: dict[str, bytes]):
-    """Expose generated target evidence only for the dependent local builders."""
+def _staged_files(root: Path, out_dir: str, files: dict[str, bytes], *, reader=None):
+    """Read generated inputs from their bytes; materialize files for path consumers."""
+    if reader is not None:
+        reader = copy.copy(reader)
+        reader.derived_inputs = dict(reader.derived_inputs)
+        reader.add_derived({out_dir + '/' + name: raw for name, raw in files.items()})
     with tempfile.TemporaryDirectory(prefix='production-target-inputs-') as temporary:
         stage = Path(temporary)
-        for name, raw in files.items():
-            c.atomic(c.local(stage, name, exists=False), raw)
-        with c.staged_inputs(root, out_dir, stage):
-            yield
+        pending = dict(files)
+
+        def materialize(selected):
+            relative = Path(selected).relative_to(out_dir).as_posix()
+            if relative in pending:
+                names = (relative,)
+            else:
+                prefix = '' if relative == '.' else relative + '/'
+                names = [name for name in pending if name.startswith(prefix)]
+            for name in names:
+                path = c.local(stage, name, exists=False)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pending.pop(name))
+
+        with c.staged_inputs(root, out_dir, stage, on_resolve=materialize):
+            yield reader
 
 
 def _captured_image_source(root: Path, run: str, candidate: str) -> dict:
@@ -1048,17 +1068,16 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
     production_reference_inputs.identify_choices(choices)
     _validate_choices(choices)
     chosen = _chosen_task(task, choices)
-    with _staged_files(root, out_dir, editable):
-        # The draft's editable files are read where they will be published.
+    with _staged_files(root, out_dir, editable, reader=reader) as projected_reader:
         resolved = copy.deepcopy(choices)
-        resolved['authoring'], locations, file_gaps = authoring.read_editable(choices['authoring'], reader)
-        identity = _identity_view(root, chosen, reader, saved=saved, files=editable, out_dir=out_dir,
+        resolved['authoring'], locations, file_gaps = authoring.read_editable(choices['authoring'], projected_reader)
+        identity = _identity_view(root, chosen, projected_reader, saved=saved, files=editable, out_dir=out_dir,
                                   choices=choices, basis=work_basis)
-        boundary = _current_identity_sources(chosen, choices, work_basis, reader)
+        boundary = _current_identity_sources(chosen, choices, work_basis, projected_reader)
         _require_constructor_identity(retained_identity, boundary, work_basis,
             file=task_path or (saved or {}).get('task_path'), out_dir=out_dir,
             actions=constructor_actions)
-        projected = production_target.project(resolved, chosen, root, reader, out_dir)
+        projected = production_target.project(resolved, chosen, root, projected_reader, out_dir)
         gaps = _unresolved(resolved, task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
     if empty_delivery and not any(row['field'] == 'authoring.delivery.content' for row in gaps):
@@ -1098,7 +1117,8 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
     import production_input_guide
     result['authoring_guide'] = production_input_guide.summary(
         root, (Path(out_dir) / 'choices.json').as_posix(), choices)
-    context = {key: value for key, value in result.items() if key != 'choices'}
+    context = {key: value for key, value in result.items()
+               if key not in {'choices', 'authoring_guide', 'target_knowledge'}}
     context['task_content'] = task
     if source_result is not None:
         context['source_result'] = source_result
@@ -1168,8 +1188,10 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
         prior_basis = c.decode(read(task['work_basis']))
     resolved = copy.deepcopy(choices)
     if editable:
-        with _staged_files(root, out_dir, files):
-            resolved['authoring'], _, _ = authoring.read_editable(resolved['authoring'], reader)
+        editable_reader = copy.copy(reader)
+        editable_reader.derived_inputs = dict(reader.derived_inputs)
+        editable_reader.add_derived({prefix + name: raw for name, raw in files.items()})
+        resolved['authoring'], _, _ = authoring.read_editable(resolved['authoring'], editable_reader)
     selected_stage = choices.get('authoring_stage')
     choices, basis, task = authoring_work.begin(resolved, task=task, operation=operation,
         request=_request_text(request_file, reader), read_source=read, prior_basis=prior_basis,
@@ -1346,15 +1368,15 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
     reference = ({'run': saved['run'], 'input_sha256': saved['input_sha256']}
                  if saved is not None else {'initial': True, 'task_id': task['task_id']})
     origin = {'task': reference, 'source_run': saved, 'source_choices': copy.deepcopy(candidate['origin'])}
-    with _staged_files(root, out_dir, files):
+    with _staged_files(root, out_dir, files, reader=reader) as projected_reader:
         resolved = copy.deepcopy(choices)
-        resolved['authoring'], locations, file_gaps = authoring.read_editable(resolved['authoring'], reader)
-        held = _current_identity_sources(task, choices, work_basis, reader)
+        resolved['authoring'], locations, file_gaps = authoring.read_editable(resolved['authoring'], projected_reader)
+        held = _current_identity_sources(task, choices, work_basis, projected_reader)
         _require_constructor_identity(candidate.get('identity_baseline'), held, work_basis,
             file=(saved or {}).get('task_path') or candidate.get('source_choices'),
             out_dir=out_dir, actions=constructor_actions)
-        identity = _identity_view(root, task, reader, saved=saved, choices=choices, basis=work_basis)
-        projected = production_target.project(resolved, task, root, reader, out_dir)
+        identity = _identity_view(root, task, projected_reader, saved=saved, choices=choices, basis=work_basis)
+        projected = production_target.project(resolved, task, root, projected_reader, out_dir)
         scope = reading_scope.selection(root, resolved, task, basis=work_basis, context={'derived_from': origin})
         gaps = _unresolved(resolved, task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
@@ -1384,7 +1406,8 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
         result['current_request'] = request
     import production_input_guide
     result['authoring_guide'] = production_input_guide.summary(root, choice_path, choices)
-    context = {key: value for key, value in result.items() if key != 'choices'}
+    context = {key: value for key, value in result.items()
+               if key not in {'choices', 'authoring_guide', 'target_knowledge'}}
     context['task_content'] = task
     context['task_binding'] = {'task_id': task['task_id']}
     raw = c.encoded(context)
@@ -1841,13 +1864,15 @@ def _authoring_source(root: Path, choices_path: str, reader: InputEvidence, choi
     """Resolve an explicit source and a registered task binding through one owner."""
     if task_path is None and from_run is None:
         return _choice_source(root, choices_path, reader, choices=choices, read_run=read_run)
-    base, _, origin, saved = _task(root, task_path, reader, from_run=from_run, read_run=read_run)
+    if task_path is not None and from_run is not None:
+        raise ValueError('select one task file or source run')
     context_path = (Path(choices_path).parent / 'context.json').as_posix()
     if choices.get('authoring') is not None and c.local(root, context_path, exists=False).is_file():
         bound = _choice_source(root, choices_path, reader, choices=choices, read_run=read_run)
-        if origin != bound[1]:
+        if (task_path, from_run) != bound[3:]:
             raise ValueError('explicit source differs from the registered choices source')
         return bound
+    base, _, origin, saved = _task(root, task_path, reader, from_run=from_run, read_run=read_run)
     return base, origin, saved, task_path, from_run
 
 
@@ -1857,21 +1882,20 @@ def _authored_basis(root: Path, task: dict, origin_task: dict, reader: InputEvid
     """Retain the commission and original sources before editable adaptations."""
     if task.get('execution') != 'authored':
         return None
-    previous = None
+    source_task = saved['task'] if saved is not None else origin_task
     if saved is not None:
-        import production_operations as workflow
-        previous = workflow.read_run(root, saved['run'])
-    basis = (previous.prepared['task'].get('authored_basis') or {}) if previous else (origin_task.get('authored_basis') or {})
+        from production_operations import run_dir
+        objects = run_dir(root, saved['run']).relative_to(root) / 'objects'
+    basis = source_task.get('authored_basis') or {}
     originals = {item['source']['id']: item for item in basis.get('sources', [])}
-    previous_sources = {item['id']: item for item in
-                        (previous.prepared['task'] if previous else origin_task).get('sources', [])}
+    previous_sources = {item['id']: item for item in source_task.get('sources', [])}
     retained = []
     for source in task.get('sources', []):
         original = originals.get(source['id'])
         if (not current_sources and original
                 and previous_sources.get(source['id'], {}).get('path') == source['path']):
-            path = ((previous.directory / 'objects' / original['file']['sha256']).relative_to(root).as_posix()
-                    if previous else original['file']['path'])
+            path = ((objects / original['file']['sha256']).as_posix()
+                    if saved is not None else original['file']['path'])
             definition = original['source']
             selected = {'path': path, 'sha256': original['file']['sha256']}
         else:

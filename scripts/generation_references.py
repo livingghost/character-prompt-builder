@@ -38,7 +38,7 @@ from reference_active_validation import validate_active_reference_use_plan
 from reference_contract import state_authority_for, validate_reference_use_plan_contract
 from reference_delivery import attachment_numbers, delivered_reference_count, prepared_origin_projection, validate_subject_uses
 from state_protocol import finalize_artifact, parse_json, validate_artifact
-from visual_evidence import inspect_svg, render_svg, svg_dimensions
+from visual_evidence import inspect_svg, render_svg, render_svg_bytes, svg_dimensions
 
 
 ROLE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,119}$")
@@ -636,18 +636,16 @@ def _validate_transport(
         if image_dimensions(path, media_type) != (width, height):
             raise ValueError(f"{field} raster dimensions differ from PNG bytes")
         if context.active:
-            with tempfile.TemporaryDirectory(prefix="cpb-verify-svg-raster-") as temporary:
-                recomputed_path = Path(temporary) / "recomputed.png"
-                render_svg(
-                    source_path,
-                    recomputed_path,
-                    width=width,
-                    height=height,
-                )
-                if recomputed_path.read_bytes() != path.read_bytes():
-                    raise ValueError(
-                        f"{field} PNG bytes do not match deterministic SVG rasterization"
-                    )
+            scope = read_context.call_scope()
+            key = ("reference-svg-raster", source_digest, SVG_RENDERER, renderer_release, width, height)
+            expected = scope.get(key) if scope is not None else None
+            if expected is None:
+                png = render_svg_bytes(source_path, width, height, expected_sha256=source_digest)
+                expected = hashlib.sha256(png).hexdigest()
+                if scope is not None:
+                    scope[key] = expected
+            if expected != digest:
+                raise ValueError(f"{field} PNG bytes do not match deterministic SVG rasterization")
         normalized_derivation = {
             "mode": "svg-rasterization",
             "renderer_id": SVG_RENDERER,

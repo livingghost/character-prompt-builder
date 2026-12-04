@@ -74,7 +74,7 @@ class StorageHTTPTests(unittest.TestCase):
                 self.end_headers()
                 try:
                     self.wfile.write(raw)
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:
                     pass
 
             def do_GET(self):
@@ -134,6 +134,34 @@ class StorageHTTPTests(unittest.TestCase):
         self.upload()
         self.assertEqual(len(self.posts()), 2)
         self.assertNotEqual(self.posts()[0]['payload'][0]['taskUUID'], self.posts()[1]['payload'][0]['taskUUID'])
+
+    def test_large_post_uses_one_exchange_and_keeps_the_key_out_of_process_arguments(self):
+        import subprocess
+        import transport_contract
+        body = json.dumps([{'taskType': 'mediaStorage', 'taskUUID': MEDIA_UUID, 'operation': 'upload',
+                            'media': 'data:image/png;base64,' + 'A' * 4_000_000}]).encode()
+        key = 'private-test-value'
+        client = transport_contract._windows_curl()
+        with patch.object(subprocess, 'run', wraps=subprocess.run) as launch:
+            status, answer = transport_contract.post(transport.endpoint(SERVICE), body,
+                {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(answer)['data'][0]['taskUUID'], MEDIA_UUID)
+        self.assertEqual(len(self.posts()), 1)
+        self.assertEqual(self.posts()[0]['payload'], json.loads(body))
+        self.assertEqual(self.posts()[0]['authorization'], 'Bearer ' + key)
+        if client:
+            launch.assert_called_once()
+            argv = launch.call_args.args[0]
+            self.assertEqual(argv[0], str(client))
+            self.assertNotIn(key, ' '.join(argv))
+
+    def test_connection_closed_during_upload_does_not_submit_another_request(self):
+        with patch.object(BaseHTTPRequestHandler, 'send_response', side_effect=ConnectionResetError), \
+                patch.object(self.server, 'handle_error'), self.assertRaises(Indeterminate):
+            self.upload()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.posts()[0]['payload'][0]['operation'], 'upload')
 
     def test_absent_billing_remains_unknown(self):
         self.response = lambda request: accepted(request, cost=None)

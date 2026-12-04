@@ -52,10 +52,13 @@ To reproduce one unittest case, name its module, class and method.
 python scripts/run_checks.py --case test_production_variation.VariationTests.test_parameter_variant_needs_no_candidate_or_claim
 ```
 
-The log names the method and reports its result, including a failure for a
-missing method. The case uses a private source tree and pack runtime. Its
-interpreter compiles only the source it imports. Use `--only SUBSTRING` for
-a complete matching suite and the default invocation for the full check.
+For a passing case, the runner prints the unittest method duration including
+setup and cleanup. The separate command time includes interpreter startup and
+shared fixtures. The total also includes creating and removing the private
+source copy. The log names the selected method and records its result.
+A missing method fails. Each case has its own pack runtime and compiles imports
+on demand. Use `--only SUBSTRING` for a complete matching suite and the default
+invocation for the full check.
 
 The Windows session-hook tests try Bash on PATH and the Bash distributed with
 the selected Git installation. They check that the shell can read a Windows
@@ -116,20 +119,15 @@ so they refer to the receiving Studio. Copy-isolation tests mutate candidate
 events, retained media and metadata and verify that another copy and the source
 template keep their original content.
 
-Synthetic reading fixtures can reuse document-section bytes from an earlier
-successful issuance as private file preconditions. The real reader still
-acquires current sources, delivers them, checks for changes, verifies retained
-content and issues each ledger record. Existing corrupt files and redirected
-paths remain the reader's responsibility. Cold construction disables this
-precondition reuse for the complete case; direct reader/storage tests retain
-their ordinary empty-store path.
+Synthetic reading fixtures deliver the current originals and issue a receipt
+after the output succeeds. Package-construction suites can use
+`PreparedReadings` to reuse a matching issued receipt in a private ledger.
+Each use compares the current manifest. Cold construction performs delivery
+and issuance in the receiving ledger.
 
-Package-construction suites can use an explicit `PreparedReadings` owner for
-completed reading prerequisites. It compares a fresh source manifest on every
-use, copies only a matching real issuance and verifies the seed and receiving
-content and ledgers. Its returned records are independent editable copies.
-Exercise changed sources, incomplete copies, conflicts, corruption and closed
-owners. Cold construction still performs actual delivery and issuance.
+Exercise continued page delivery from the originals, explicit exports, edition
+changes and interrupted output. Verify the delivered text and the contents
+of the resulting Studio. Repeat a sealed request using its saved inputs.
 
 Argument parsing, JSON diagnostics and domain operations may call
 `production_fixtures.run_entrypoint` in their test process. Each call owns its

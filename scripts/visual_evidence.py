@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 from pathlib import Path
@@ -177,8 +178,9 @@ def inspect_svg(
     matched: set[str] = set()
 
     with path.open("rb") as stream:
+        chunk_size = max(8192, min(32 << 20, os.fstat(stream.fileno()).st_size))
         while True:
-            chunk = stream.read(32 << 20)
+            chunk = stream.read(chunk_size)
             if not chunk:
                 break
             digest.update(chunk)
@@ -630,16 +632,19 @@ def _svg_markup(data: bytes, width: int | None, height: int | None) -> str:
     return ElementTree.tostring(root, encoding="unicode")
 
 
-def render_svg(svg: Path, output: Path, width: int | None = None, height: int | None = None) -> None:
-    """Rasterize a validated SVG to PNG with resvg, at width by height pixels when both are given."""
+def render_svg_bytes(svg: Path, width: int | None = None, height: int | None = None,
+                     *, expected_sha256: str | None = None) -> bytes:
+    """Render exactly the inspected source bytes to PNG."""
     svg = Path(svg)
-    output = Path(output)
-    errors = validate_svg_for_render(svg)
+    source_digest, errors = inspect_svg(svg, require_path_element=False)
     if errors:
         raise ValueError(
             "SVG rasterization rejected unsafe or non-self-contained input:\n"
             + "\n".join(errors)
         )
+    raw = svg.read_bytes()
+    if (expected_sha256 is not None and source_digest != expected_sha256) or hashlib.sha256(raw).hexdigest() != source_digest:
+        raise ValueError(f"SVG changed after inspection: {svg}")
     if (width is None) != (height is None):
         raise ValueError("SVG rasterization takes both width and height, or neither")
     try:
@@ -651,7 +656,13 @@ def render_svg(svg: Path, output: Path, width: int | None = None, height: int | 
             "resvg-py is required for SVG rasterization; "
             f"complete the skill environment: {command or note}"
         ) from exc
-    png = resvg_py.svg_to_bytes(svg_string=_svg_markup(svg.read_bytes(), width, height))
+    return resvg_py.svg_to_bytes(svg_string=_svg_markup(raw, width, height))
+
+
+def render_svg(svg: Path, output: Path, width: int | None = None, height: int | None = None) -> None:
+    """Write the rendered PNG at the requested dimensions."""
+    png = render_svg_bytes(svg, width, height)
+    output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(png)
 

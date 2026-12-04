@@ -105,14 +105,22 @@ class InputEvidence:
             if path not in self.snapshots:raise ValueError('recorded input snapshot is missing: '+path)
             raw=self._decode(self.snapshots[path])
         if c.digest(raw)!=ref['sha256']:raise ValueError('input reference bytes differ: '+path)
-        snapshot={'sha256':ref['sha256'],'size':len(raw),'base64':base64.b64encode(raw).decode('ascii')}
+        self._record(path, raw, ref['sha256'])
+        return raw
+    def _record(self, path: str, raw: bytes, sha256: str) -> None:
+        snapshot={'sha256':sha256,'size':len(raw),'base64':base64.b64encode(raw).decode('ascii')}
         if path in self.snapshots and self.snapshots[path]!=snapshot:raise ValueError('input changed from its captured snapshot: '+path)
         self.snapshots[path]=snapshot;self.read_paths.add(path)
-        return raw
     def json(self,ref:dict)->Any:return c.decode(self.read(ref))
     def select(self,path:str)->dict:
         path=self.qualify(path)
-        raw=self._live(path);ref={'path':path,'sha256':c.digest(raw)};self.read(ref);return ref
+        raw=self._live(path)
+        ref={'path':path,'sha256':c.digest(raw)}
+        if self.live:
+            self._record(path, raw, ref['sha256'])
+        else:
+            self.read(ref)
+        return ref
     def basis(self,ref:dict)->bytes:
         c.exact(ref,{'path','sha256','locator'},'source basis');c.text(ref['locator'],'source locator')
         raw=self.read({k:ref[k] for k in ('path','sha256')})

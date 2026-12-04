@@ -3,7 +3,7 @@ from __future__ import annotations
 import production_workflow as production_workflow_cli
 import production_fixtures as authoring_fixtures
 import copy
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -209,7 +209,8 @@ class VariationTests(unittest.TestCase):
         child = self.change({'prompt': prompt, 'retrieval-record': {'path': 'reassessed-retrieval.json'}})
         self.assertEqual(child['request_preview']['prompt'], prompt)
 
-    def test_literal_edit_retains_the_brief_cited_by_the_saved_decision(self):
+    def prepare_plain_prompt(self):
+        import production_reading_scope
         import route_reading
         task = c.load(self.root / 'task.json')
         task['generation'].pop('retrieval_record')
@@ -220,8 +221,99 @@ class VariationTests(unittest.TestCase):
         authoring_fixtures.bind_work_basis(self.root, task, request='Keep the synthetic portrait and its background.')
         brief = next(row for row in task['sources'] if row['role'] == 'brief' and not row['applications'])
         task['direction']['decisions'][0]['basis'] = [brief['id']]
+        plan = self.parent['execution_plan']
+        issued = route_reading.issue(task['route'], task['features'], operation='prepare', execution=task['execution'],
+            studio=self.root, stream=io.StringIO(), model=plan['model'], service=plan['service'],
+            authoring_scope=production_reading_scope.from_task(self.root, task))
+        fixtures.write(self.root / task['route_reading'], route_reading.draft_record(issued))
         fixtures.write(self.root / 'literal-task.json', task)
-        parent = workflow.prepare(self.root, 'literal-task.json')
+        return workflow.prepare(self.root, 'literal-task.json'), brief
+
+    def test_open_saved_prompt_then_check_the_edited_file_with_its_reading(self):
+        import execution_routes
+        import route_reading
+        parent, brief = self.prepare_plain_prompt()
+        count = len(store.runs(self.root))
+        destination = 'work/edits/portrait.txt'
+        draft = self.root / destination
+        cli = ['production_workflow.py', 'variant', '--root', str(self.root), '--from', parent['run']]
+        with patch('sys.argv', [*cli, '--draft-prompt', destination, '--fresh-context', '--reason',
+                'Use the approved surface.', '--task-id', c.load(self.root / 'task.json')['task_id']]), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(production_workflow_cli.main(), 0, output.getvalue())
+        opened = json.loads(output.getvalue())
+        self.assertEqual(opened['prompt_source'].encode('utf-8'), draft.read_bytes())
+        self.assertEqual(opened['prompt_source'], fixtures.PROMPT)
+        self.assertEqual(opened['render_expression'], 'flat graphic portrait')
+        shown = next(row for row in opened['source_materials'] if row['id'] == brief['id'])
+        self.assertEqual(shown['text'], 'Keep the synthetic portrait and its background.')
+        self.assertTrue(opened['criteria'])
+        self.assertFalse(opened['formal_run_created'])
+        self.assertFalse(opened['external_effect'])
+        sections = {row['section_id']: row['text'] for row in opened['writing_guidance'] if 'section_id' in row}
+        self.assertIn('Write the revised image', sections['write-the-revised-image'])
+        action = opened['next_action']['argv']
+        preview = opened['preview_action']['argv']
+        self.assertNotIn('--prepare', preview)
+        self.assertIn('--state-file', preview)
+        with self.assertRaisesRegex(ValueError, 'Finish the reading action'):
+            route_reading.issued_for_snapshot(self.root, preview[preview.index('--reading-snapshot') + 1])
+        with patch('sys.argv', action[1:]), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(execution_routes.main(), 0, output.getvalue()[-2000:])
+        body, control = output.getvalue().rsplit('\n=== READING CONTROL ===\n', 1)
+        self.assertNotIn('#write-the-revised-image | body bytes', body)
+        self.assertIn('model-guidance/', body)
+        self.assertNotIn('references/runtime/production-diagnostic-navigation#', body)
+        controls = json.loads(control)
+        self.assertIsNone(controls['next_action'])
+        key = controls['reading']['key']
+        scope = route_reading.resolve_issuance(key, studio=self.root)['row']['authoring_scope']
+        self.assertEqual(scope['profiles'], ['amend-rendition'])
+        self.assertEqual(scope['observed_changes'], [])
+        prompt = fixtures.PROMPT.replace('plain background', 'matte background')
+        draft.write_bytes(prompt.encode('utf-8'))
+        with self.assertRaises(FileExistsError):
+            variation.draft_prompt(self.root, parent['run'], destination, reading_options={})
+        with self.assertRaisesRegex(ValueError, 'Studio work directory'):
+            variation.draft_prompt(self.root, parent['run'], 'production/portrait.txt', reading_options={})
+        with patch('sys.argv', [*cli, '--draft-prompt', destination, '--prepare']), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            production_workflow_cli.main()
+        with patch('sys.argv', preview[1:]), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(production_workflow_cli.main(), 0, output.getvalue())
+        self.assertEqual(json.loads(output.getvalue())['request_preview']['prompt'], prompt)
+        self.assertEqual(len(store.runs(self.root)), count)
+
+    def test_complete_prompt_file_and_stdin_apply_the_same_authored_changes_as_json(self):
+        import route_reading
+        parent, _ = self.prepare_plain_prompt()
+        prompt = fixtures.PROMPT.replace('plain background', 'matte background') + '\r\nA tile reads "caf\u00e9".'
+        reason = 'Use the approved background and tile.'
+        (self.root / 'prompt.txt').write_bytes(prompt.encode('utf-8-sig'))
+        fixtures.write(self.root / 'changes.json', {'changes': {'prompt': prompt}, 'reason': reason})
+        with self.assertRaises(CompilationError) as missing:
+            variation.derive(self.root, parent['run'], changes_file='changes.json')
+        action = missing.exception.report['next_action']['argv']
+        reading = route_reading.read_page(studio=self.root, snapshot_id=action[action.index('--snapshot') + 1],
+            reading_context=action[action.index('--reading-context') + 1], page_bytes=1000000, stream=io.StringIO())
+        key = reading['issued']['reading_key']
+        self.assertEqual(reading['issued']['row']['authoring_scope']['observed_changes'], ['rendition.prompt'])
+        expected = variation.derive(self.root, parent['run'], changes_file='changes.json', reading_key=key)
+        for source in ('prompt.txt', '-'):
+            with self.subTest(source=source), patch('sys.argv', ['production_workflow.py', 'variant', '--root',
+                    str(self.root), '--from', parent['run'], '--prompt-file', source, '--reason', reason,
+                    '--view', 'full', '--reading-key', key]), patch('sys.stdin', io.TextIOWrapper(
+                    io.BytesIO(prompt.encode('utf-8')), encoding='utf-8')), redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(production_workflow_cli.main(), 0, output.getvalue())
+                result = json.loads(output.getvalue())
+                self.assertEqual(result['request_preview']['prompt'], prompt)
+                self.assertEqual(result['derivation']['changes'], expected['derivation']['changes'])
+                self.assertEqual(result['required_checks'], expected['required_checks'])
+                self.assertEqual({k: v for k, v in result['request_preview'].items() if k != 'request_id'},
+                                 {k: v for k, v in expected['request_preview'].items() if k != 'request_id'})
+                self.assertFalse(result['formal_run_created'])
+
+    def test_literal_edit_retains_the_brief_cited_by_the_saved_decision(self):
+        import route_reading
+        parent, brief = self.prepare_plain_prompt()
         arguments = {'replace_text': ('plain background', 'matte background'), 'reason': 'Use the specified surface.'}
         with self.assertRaises(CompilationError) as gap:
             variation.derive(self.root, parent['run'], **arguments)
@@ -286,8 +378,11 @@ class VariationTests(unittest.TestCase):
             return raw
         def current(record, **arguments):
             return reading(record, read_source=changed_document, **arguments)
+        from runtime_snapshot import CompileRuntime
         with patch.object(route_reading, 'require_task_reading', side_effect=current):
-            repeated = variation.derive(self.root, self.run, prepare=True)
+            with patch.object(CompileRuntime, 'read_guidance', side_effect=AssertionError('repeat opened a guide')), \
+                    patch.object(route_reading, '_model_material', side_effect=AssertionError('repeat opened a model card')):
+                repeated = variation.derive(self.root, self.run, prepare=True)
             self.assertEqual(repeated['execution_plan']['request_sha256'], self.parent['execution_plan']['request_sha256'])
             self.assertEqual(workflow.read_run(self.root, repeated['run']).prepared['route_reading'],
                              workflow.read_run(self.root, self.run).prepared['route_reading'])
@@ -589,6 +684,12 @@ class VariationTests(unittest.TestCase):
         fixtures.write(self.root / 'variants/references.json', references)
         child = self.change(self.reference_changes(references, 'variants/references.json'))
         self.assertEqual(len(child['request_preview']['inputs']['references']), 1)
+        draft = variation.draft_prompt(self.root, child['run'], 'work/palette.txt', reading_options={})
+        image, = draft['reference_images']
+        self.assertEqual(image['attachment_number'], 1)
+        displayed = Path(image['file'])
+        self.assertTrue(displayed.is_relative_to(workflow.run_dir(self.root, child['run'])))
+        self.assertEqual(displayed.read_bytes(), (self.root / 'variants/palette.png').read_bytes())
         self.assertEqual(len(list(workflow.run_dir(self.root, child['run']).glob('package.*.references'))), 1)
         self.assertNotIn('inputs', self.parent['request_preview'])
 
@@ -820,6 +921,13 @@ class VariationTests(unittest.TestCase):
         self.assertEqual(repeated['input_sha256'], parent['input_sha256'])
         repeated_set = workflow.read_run(self.root, repeated['run']).artifacts['package.json']['prepared_reference_set']
         self.assertEqual(repeated_set['selected_references'][0]['source']['sha256'], c.digest(old))
+        self.assertFalse(folder.exists())
+        import route_reading
+        draft = variation.draft_prompt(self.root, parent_run, 'work/retained/prompt.txt', reading_options={})
+        action = draft['next_action']['argv']
+        reading = route_reading.read_page(studio=self.root, snapshot_id=action[action.index('--snapshot') + 1],
+            reading_context=action[action.index('--reading-context') + 1], page_bytes=1000000, stream=io.StringIO())
+        self.assertEqual(reading['issued']['row']['authoring_scope']['profiles'], ['amend-rendition'])
         self.assertFalse(folder.exists())
         new = _png(32, 32, b'\xa0\x78\x50')
         c.atomic(path, new)

@@ -66,10 +66,9 @@ identity bindings, whole-subject obligations and every unresolved finding.
 Open those originals and relationships whenever they are needed for judgment;
 their displayed locations supply no reading or review result.
 
-`saved_knowledge` locates the model, selected offering and guide resources
-retained with the prepared request. Read those originals for model-specific
-interpretation and limitations. The operation reading supplies the current
-review contract without substituting a later catalog edition for that input.
+`saved_knowledge` locates the prepared model and selected offering. Use them
+to interpret the exact saved request and its limitations. The operation
+reading displays the current review contract from the Skill.
 
 `draft-review` remembers the chosen output path and its exact run, candidate
 and preceding review. After interruption, status points to that same file while

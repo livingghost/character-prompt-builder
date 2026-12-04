@@ -11,19 +11,23 @@ from studio_activity import chronological
 
 def artwork_record(sheet_root: Path, artifact: dict) -> dict:
     """Read small provenance metadata, not every image in the sheet."""
-    value = c.load(fills._file(sheet_root, artifact['provenance']['path'], artifact['provenance']['sha256']))
-    publication = c.load(fills._file(sheet_root, str(PurePosixPath(artifact['provenance']['path']).parent / 'publication.json')))
+    provenance = artifact['provenance']
+    value = c.decode(fills._source_bytes(sheet_root, provenance['path'], provenance['sha256']))
+    publication_path = PurePosixPath(provenance['path']).with_name('publication.json')
+    publication = c.decode(fills._source_bytes(sheet_root, str(publication_path)))
     if publication.get('artifact_id') != artifact['artifact_id']:
         raise ValueError('publication metadata names a different artifact')
     return {'recorded_at': publication['recorded_at'], 'origin': value.get('origin') or {},
             'kind': value['kind'], 'recipe': value['recipe']}
 
 
-def entries(sidecar: Path, *, state: dict | None = None) -> list[dict]:
+def entries(sidecar: Path, *, state: dict | None = None, only_slot: str | None = None) -> list[dict]:
     state = fills._read(sidecar) if state is None else state
     rows = []
-    metadata = {}
+    artifacts = {}
     for slot_id, slot in state['slots'].items():
+        if only_slot is not None and slot_id != only_slot:
+            continue
         found = {}
         for accepted in slot['history']:
             art = accepted['artifact']
@@ -43,7 +47,7 @@ def entries(sidecar: Path, *, state: dict | None = None) -> list[dict]:
             row = found[accepted['artifact']['artifact_id']]
             try:
                 record = receipt['decision']
-                decision = c.load(fills._file(sidecar.parent, record['decision_path'], record['decision_sha256']))
+                decision = c.decode(fills._source_bytes(sidecar.parent, record['decision_path'], record['decision_sha256']))
                 row['withdrawals'].append({'receipt': copy.deepcopy(receipt), 'decision': decision})
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 row['withdrawals'].append({'receipt': copy.deepcopy(receipt), 'diagnostic': str(exc)})
@@ -52,17 +56,28 @@ def entries(sidecar: Path, *, state: dict | None = None) -> list[dict]:
         for identifier, value in found.items():
             row = {'slot': slot_id, 'artifact_id': identifier, **copy.deepcopy(value),
                    'recorded_at': None, 'origin': {}, 'availability': 'unchecked', 'diagnostics': []}
-            if identifier not in metadata:
-                try:
-                    metadata[identifier] = artwork_record(sidecar.parent, row['artifact'])
-                except (ValueError, OSError, KeyError, TypeError) as exc:
-                    metadata[identifier] = exc
-            if isinstance(metadata[identifier], Exception):
-                row['availability'] = 'unavailable'
-                row['diagnostics'].append(str(metadata[identifier]))
-            else:
-                row.update(metadata[identifier])
+            artifacts.setdefault(identifier, row['artifact'])
             rows.append(row)
+
+    def metadata(artifact):
+        try:
+            return artwork_record(sidecar.parent, artifact)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            return exc
+
+    if len(artifacts) >= 16:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            records = dict(zip(artifacts, pool.map(metadata, artifacts.values()), strict=True))
+    else:
+        records = {key: metadata(artifact) for key, artifact in artifacts.items()}
+    for row in rows:
+        record = records[row['artifact_id']]
+        if isinstance(record, Exception):
+            row['availability'] = 'unavailable'
+            row['diagnostics'].append(str(record))
+        else:
+            row.update(record)
     rows.sort(key=lambda row: (chronological(row['recorded_at']), row['artifact_id'], row['slot']), reverse=True)
     return rows
 
@@ -106,9 +121,7 @@ def status(sidecar: Path, *, slot: str | None = None, state_filter: str | None =
     if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or offset < 0:
         raise ValueError('limit must be 1..500 and offset must be nonnegative')
     state = fills._read(sidecar)
-    rows = entries(sidecar, state=state)
-    if slot is not None:
-        rows = [row for row in rows if row['slot'] == slot]
+    rows = entries(sidecar, state=state, only_slot=slot)
     if state_filter is not None:
         rows = [row for row in rows if row['state'] == state_filter]
     # A disposition filter is about formal decisions, not stored candidate membership.

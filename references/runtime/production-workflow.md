@@ -103,8 +103,9 @@ python scripts/execution_routes.py read --root STUDIO --choices work/draft/choic
 ```
 
 `stage-inputs` retains the choices, source files and prior results and returns
-the reading and editing actions for the selected stage. Its reading action starts
-complete bounded delivery with `--all`; follow `actions.continue` to completion.
+the reading and editing actions for the selected stage. Run its reading action
+once. It displays all remaining original sections with `--all --view text`.
+When the host has a fixed output allowance, set a page or host byte limit.
 Pass `--reading-context` to the returned `read` or `advance` action. Select
 `--view` on `inspect-inputs` when choosing the report's display detail.
 The generated `--bind-choices` action applies the completed reading key to this
@@ -174,17 +175,16 @@ Select a returned source or section with `--snapshot ID --section SELECTOR`,
 follow `actions.next` or `actions.all` for complete paged delivery. The
 explicit `--all` option also starts a complete read directly.
 
-Read every returned JSON `body`, or add `--view text` to show the exact bodies
-with original line breaks, section identities and body-local byte ranges. Text view retains the complete
-JSON response in a new `response_file`; its short `next_action` continues that
-view and keeps the current context. It displays required, reused, delivered and
-remaining bytes, `same_context_required`, the issued reading and choices binding.
-Warnings, diagnostics and failed bindings remain visible. Use the saved JSON
-for complete metadata, alternate actions and source indexes. `--response-dir`
-selects its directory; the default is `reading-responses` beside the ledger.
+Use `--all --view text` to display the remaining original sections in one invocation.
+The headings identify each source and byte range. The last line gives the issued
+reading, draft binding and delivery counts. An explicit `--page-bytes` or
+`--host-page-bytes` selects bounded text pages with a `next_action`. Warnings and repairs appear in the
+same output. Use the JSON view for complete metadata, alternate actions and
+source indexes. To export that response to a file, select `--view text
+--response-dir DIRECTORY`.
 
-Follow `actions.continue` through a selected
-section or full delivery, then use `actions.next` for all remaining material.
+In JSON, read each `body` and follow `actions.continue` through a selected
+section or the full delivery. Use `actions.next` for remaining material.
 Individual section navigation remains optional.
 Text pages show the current continuation, replay, index and fresh-context
 restart actions. Their `selection_summary.action_ref` opens `actions.index`
@@ -253,8 +253,7 @@ reading record is issued.
 The `execute` and `review` reading actions select the saved task's route,
 features and execution kind. With no new model-family inspection selected,
 they do not reopen every family's prompt-authoring resources. Use the
-workspace's `saved_knowledge` paths for the exact prepared model, offering and
-guide originals. An explicit model or family inspection still delivers its
+workspace's `saved_knowledge` paths for the prepared model and offering. An explicit model or family inspection still delivers its
 selected guidance. Current catalog changes do not redefine a saved request.
 
 | Requested work | Operation and owning result |

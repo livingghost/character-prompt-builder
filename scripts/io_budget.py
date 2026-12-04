@@ -10,7 +10,7 @@ import hashlib
 import math
 import os
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 
 def optional_count(value: int | None, label: str) -> int | None:
@@ -34,6 +34,15 @@ def read_stream(stream: BinaryIO, maximum: int | None = None, *, label: str = 'i
     return raw
 
 
+def file_chunks(stream: BinaryIO, *, size_hint: int = 0) -> Iterator[bytes]:
+    """Use a bounded working buffer and stream to EOF regardless of the size hint."""
+    size = 1024 * 1024 if size_hint >= 1024 * 1024 else 64 * 1024
+    while chunk := stream.read(size):
+        yield chunk
+        if len(chunk) == size:
+            size = 1024 * 1024
+
+
 def file_identity(path: Path) -> dict:
     """Hash a regular file to EOF without allocating its complete content in memory."""
     if any(p.is_symlink() for p in (path, *path.parents)) or not path.is_file():
@@ -41,7 +50,7 @@ def file_identity(path: Path) -> dict:
     digest = hashlib.sha256()
     size = 0
     with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+        for chunk in file_chunks(stream):
             size += len(chunk)
             digest.update(chunk)
     return {'bytes': size, 'sha256': digest.hexdigest()}

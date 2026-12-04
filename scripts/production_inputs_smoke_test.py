@@ -741,9 +741,10 @@ class AuthoringRecoveryTests(input_cases.SourceInputFixture, unittest.TestCase):
         state = json.loads(run.stdout)['readings'][0]
         self.assertEqual((state['state'], state['delivered_bytes']), ('partial', 0))
         self.assertGreater(state['remaining_bytes'], 0)
-        self.assertIn(state['cursor'], state['actions']['continue']['argv'])
+        self.assertIn(state['snapshot'], state['actions']['continue']['argv'])
+        self.assertIn('--all', state['actions']['continue']['argv'])
         self.assertEqual(self.ledger.read_bytes(), before)
-        resumed = reading.read_page(cursor=state['cursor'], studio=self.root, ledger=self.ledger,
+        resumed = reading.read_page(snapshot_id=state['snapshot'], studio=self.root, ledger=self.ledger,
                                     page_bytes=128, stream=io.StringIO())
         self.assertEqual(resumed['snapshot'], state['snapshot'])
         self.assertEqual(self.ledger.read_bytes(), before)
@@ -841,23 +842,23 @@ class AuthoringRecoveryTests(input_cases.SourceInputFixture, unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'before snapshot publication'):
                 reading.read_page(route='development', studio=self.root, ledger=self.ledger,
                                   page_bytes=128, stream=io.StringIO(), execution=self.task['execution'])
-        with patch.object(c, 'object_store', side_effect=OSError('Synthetic interruption before page receipt.')):
+        with patch.object(reading, '_publish_page', side_effect=OSError('Synthetic interruption before page receipt.')):
             with self.assertRaisesRegex(OSError, 'before page receipt'):
                 reading.read_page(route='development', studio=self.root, ledger=self.ledger,
                                   page_bytes=128, stream=io.StringIO(), execution=self.task['execution'])
         report = self.inspect()
         self.assertEqual(len(report['readings']), 2)
-        for saved in report['readings']:
-            self.assertEqual(saved['state'], 'unpublished')
-            self.assertNotIn('cursor', saved)
-            self.assertIn('development', saved['actions']['restart']['argv'])
-            self.assertNotIn('--continue', saved['actions']['restart']['argv'])
+        states = {row['state']: row for row in report['readings']}
+        self.assertEqual(set(states), {'unpublished', 'partial'})
+        self.assertIn('development', states['unpublished']['actions']['restart']['argv'])
+        self.assertIn('--snapshot', states['partial']['actions']['continue']['argv'])
+        self.assertIn('--all', states['partial']['actions']['continue']['argv'])
         self.assertEqual(self.ledger.read_bytes(), before)
 
     def test_reading_actions_follow_the_current_operation_and_features(self):
         draft = authoring_fixtures.authoring_inputs(self.root, 'task.json', 'draft')
         action = next(row for row in draft['next_actions'] if row.get('operation') == 'read')
-        run = subprocess.run([*action['argv'], '--reading-ledger', str(self.ledger), '--page-bytes', '128'],
+        run = subprocess.run([*action['argv'], '--view', 'json', '--reading-ledger', str(self.ledger), '--page-bytes', '128'],
                              capture_output=True, text=True, encoding='utf-8', check=False)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         selected = json.loads(run.stdout)

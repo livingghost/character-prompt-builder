@@ -109,6 +109,9 @@ controls; external bindings pin the authored request and evidence.
 
 ## Continue the requested operation in its Studio
 
+For saved wording, open `production_workflow.py variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`,
+read the originals, edit FILE and run `preview_action` to see the model request.
+
 For saved work, use [a production plan](references/runtime/production-work-plan.md).
 Select the actual source and intended result, then continue through preparation,
 execution, observation, review, selection and adoption:
@@ -179,15 +182,12 @@ indexes every required section and reason for the complete operation, execution
 and destination contract. Expand whole-source sections with
 `--snapshot ID --index-source SELECTOR`; navigation delivers no body.
 `selection_reason_ids` resolve in shared `selection_reasons`.
-Generated stage reads start complete paged delivery. Use actions.index to inspect
-scope or select sections; continue until reading.record is issued. An earlier
-delivery record alone supplies no knowledge to a new context.
-The reader defaults to JSON. `--view text` displays every body, section identity
-and short continuation controls, retaining complete JSON in `response_file`.
-Each call creates a file in `reading-responses` beside the ledger, or
-`--response-dir DIRECTORY`. Next actions retain the display and directory.
-Read reasons once through the index; saved JSON retains full metadata and other
-actions. An explicit index delivers no body.
+Run the stage's reading action once and read the original sections in its output.
+It uses `--all --view text`. Set a page or host byte limit for paged text.
+The low-level reader defaults to JSON pages. Its index lists the source scope.
+Studio keeps the selection and delivery positions for resuming the work.
+Use `--response-dir DIRECTORY` with text view to export a JSON response explicitly.
+The index provides source selection reasons and alternate actions.
 Read each `body` segment; follow `actions.continue` within a section and
 `actions.next` for remaining material. Retain `reading.record`; a null
 continuation alone does not establish completion.

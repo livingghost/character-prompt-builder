@@ -90,7 +90,9 @@ class MixedReferenceSourceTests(unittest.TestCase):
         self.case = studio_reference_fixtures.adopted_case(self, work_id=LISTENER)
         self.root = self.case.root
         self.face = studio_reference.current_source(self.root, 'robot', self.case.row['slot'])
-        self.wardrobe = adopt_wardrobe(self.case)
+        from studio_activity import operation
+        with operation(self.root):
+            self.wardrobe = adopt_wardrobe(self.case)
         self.addCleanup(catalog_cli.configure_pack_runtime, None)
 
         pack = _write_fixture_pack(self.work)

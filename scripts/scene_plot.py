@@ -21,11 +21,12 @@ from __future__ import annotations
 import operation_context as _operation_context
 
 import argparse
-import hashlib
 import json
 import re
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import Any, Sequence
+
+from narrative import _among, _inside_project, _listed, _text, content_sha256
 
 ARTIFACT_TYPE = "scene-plot"
 APPROVED_AT = re.compile(
@@ -80,68 +81,6 @@ INTERIOR_EXTERIOR = ("interior", "exterior", "both")
 SETTING_KEYS = {"interior_exterior", "location", "where", "time_of_day", "season",
                 "weather", "scene_context"}
 APPROVED_KEYS = {"by", "at", "content_sha256", "note"}
-
-
-def content_sha256(value: dict[str, Any]) -> str:
-    """The hash of everything the approval is about, which is the plot without it.
-
-    An approval that names only a time is a claim about a document that can
-    change after the claim. This binds it to the bytes that were approved.
-    """
-
-    body = {key: item for key, item in value.items() if key != "approved"}
-    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def _listed(value: Any) -> list[Any]:
-    """The entries of a field that is supposed to be a list, and none otherwise.
-
-    A document is untrusted input. Where a list belongs and something else
-    arrives, the shape check has already reported it, and walking it anyway
-    turns a report into a traceback.
-    """
-
-    return value if isinstance(value, list) else []
-
-
-def _among(value: Any, allowed: Any) -> bool:
-    """Whether a value read from a document is one of a closed set.
-
-    `in` against a dict or a set raises on an unhashable value, so a list where
-    an id belongs would crash the reader rather than be refused by it.
-    """
-
-    try:
-        return value in allowed
-    except TypeError:
-        return False
-
-
-def _inside_project(path: str) -> bool:
-    """Whether a path a document names stays inside the project.
-
-    `Path.is_absolute()` is False for "/etc/passwd" on Windows, because pathlib
-    asks for a drive, so a leading separator passes a check written that way and
-    the reader joins it onto the project root. A path is outside when it names
-    a root, names a drive, or walks up.
-    """
-
-    if not isinstance(path, str) or not path.strip():
-        return False
-    candidate = PurePosixPath(path.replace(chr(92), "/"))
-    if candidate.is_absolute() or path.startswith(("/", chr(92))):
-        return False
-    if PureWindowsPath(path).drive or ":" in path.split("/")[0]:
-        return False
-    return ".." not in candidate.parts
-
-
-def _text(value: Any, label: str, errors: list[str]) -> str:
-    if not isinstance(value, str) or not value.strip():
-        errors.append(f"{label} must be a non-empty string")
-        return ""
-    return value
 
 
 def _beats(value: Any, errors: list[str]) -> dict[str, str]:

@@ -140,75 +140,9 @@ def inspect_sources(root: Path, plan: dict) -> dict:
 
 
 def public_errors(value: dict) -> list[str]:
-    """Semantic structure checks shared by local and protocol-only consumers."""
-    errors = []
-    try:
-        sources = m.indexed(value['sources'], 'source_id', 'sources')
-        excerpts = m.indexed(value['definitions'], 'excerpt_id', 'definitions')
-        subjects = m.indexed(value['subjects'], 'subject_id', 'subjects')
-        applications = m.indexed(value['applications'], 'application_id', 'applications')
-        interactions = m.indexed(value['interactions'], 'interaction_id', 'interactions')
-        scene_source = sources.get(value['scene_source_id'])
-        if not scene_source or scene_source['role'] != 'scene':
-            errors.append('scene_source_id must identify the selected complete scene source')
-        for source in sources.values():
-            if set(source['subject_ids']) - subjects.keys():
-                errors.append('source names an undeclared subject: ' + source['source_id'])
-        for subject in subjects.values():
-            refs = set(subject['source_ids'])
-            if refs - sources.keys():
-                errors.append('subject names a missing source: ' + subject['subject_id'])
-            if subject['model'] == 'persona':
-                owned = {s for s in refs if s in sources and sources[s]['role'] == 'persona'
-                         and subject['subject_id'] in sources[s]['subject_ids']}
-                if not owned:
-                    errors.append('Persona subject needs a complete applicable Persona source')
-                if not any(d['source_id'] in owned and subject['subject_id'] in d['subject_ids'] for d in excerpts.values()):
-                    errors.append('Persona subject needs its actual definition text in the material')
-        for row in excerpts.values():
-            source = sources.get(row['source_id'])
-            if source is None:
-                errors.append('definition names a missing source')
-            else:
-                if row['source_sha256'] != source['sha256']:
-                    errors.append('definition is not bound to its complete source')
-                read = {unit['anchor'] for unit in source['units']}
-                if set(row['covers']) - read:
-                    errors.append('definition covers a heading or field its source did not record: ' + row['excerpt_id'])
-            if m.digest(row['text'].encode('utf-8')) != row['text_sha256']:
-                errors.append('definition text hash mismatch')
-            if row['anchor'] not in row['covers']:
-                errors.append('definition does not cover its own anchor: ' + row['excerpt_id'])
-            if set(row['subject_ids']) - subjects.keys():
-                errors.append('definition names an undeclared subject')
-            if set(row['depends_on']) - excerpts.keys():
-                errors.append('definition has unresolved definition dependencies')
-            # Cycles are legal: two definitions can mutually constrain each other.
-            if row['excerpt_id'] in row['depends_on']:
-                errors.append('self-dependency does not identify another definition')
-        for row in [*applications.values(), *interactions.values()]:
-            if set(row['subject_ids']) - subjects.keys():
-                errors.append('application/interaction names an undeclared subject')
-            if set(row['definition_ids']) - excerpts.keys():
-                errors.append('application/interaction names an absent definition')
-        for identity in value['identities']:
-            if subjects.get(identity['subject_id'], {}).get('model') != 'persona':
-                errors.append('an identity image names no Persona subject: ' + identity['subject_id'])
-        if value['identities'] and value['medium'] != 'image':
-            errors.append('only an image material records an identity image')
-        for revision in value['review']['revisions']:
-            if revision['source_id'] not in sources:
-                errors.append('a recorded revision names a missing source: ' + revision['source_id'])
-        source_commitments = [{'source_id': s['source_id'], 'sha256': s['sha256']} for s in value['sources']]
-        if m.content_hash(source_commitments) != value['source_set_sha256']:
-            errors.append('whole-source set hash mismatch')
-        if value['review']['decision'] == 'ready' and any(a['kind'] == 'unresolved' for a in applications.values()):
-            # Intentional unknowns can remain ready if their scope is explicitly acknowledged.
-            if not value['review']['limitations']:
-                errors.append('ready material with unresolved applications needs explicit review limitations')
-    except (KeyError, TypeError, ValueError) as exc:
-        errors.append(str(exc))
-    return errors
+    """Check the material with its sealed protocol rules."""
+    from protocol_contract import _persona_material_errors
+    return _persona_material_errors(value)
 
 
 def follows_form(found: list[dict]) -> bool:

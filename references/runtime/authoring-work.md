@@ -216,6 +216,14 @@ the prompt without it. If the intended scene is already clear, its work is
 done. If something is missing, develop that visible consequence at its place
 in the composition. Use this test while writing the prompt itself.
 
+For a saved wording edit, read the existing prompt, the applied brief and
+criteria shown with it, and the actual references. Keep each image's assigned
+subject and visible contribution as you edit around its markers. The selected
+model card gives the supported wording, parser, channels and vocabulary
+requirements. Use the active writing guide and perform the required vocabulary
+search for a tag-based target. A change to reference uses, target or controls
+belongs in the corresponding editable inputs.
+
 Read the whole delivered input as someone seeing only that text and its
 attachments. Reconstruct the picture it asks for, then compare it with the
 commission. If a phrase needs the edit conversation to make sense, find its

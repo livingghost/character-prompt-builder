@@ -120,8 +120,7 @@ def _saved_knowledge(root: Path, loaded) -> dict:
     prepared, directory = loaded.prepared, loaded.directory
     reading = prepared.get('route_reading') or {}
     result = {'model': reading.get('model'),
-        'instruction': 'Use these retained originals to interpret the saved request. '
-            'They preserve its selected model edition; current catalog changes do not redefine it.'}
+        'instruction': 'Use the prepared target and its selected offering to interpret this saved request.'}
     if reading:
         result['reading_record'] = {'path': str(directory / 'prepared.json'), 'pointer': '/route_reading'}
     if prepared['task'].get('authored_basis'):
@@ -132,14 +131,10 @@ def _saved_knowledge(root: Path, loaded) -> dict:
                             'model_pointer': '/model',
                             'offering_pointer': execution_target.offering_pointer(loaded.artifacts['execution-target.json'])}
     descriptor = prepared.get('runtime_snapshot')
-    binding = (descriptor or {}).get('binding', {})
     if descriptor is not None:
         import runtime_snapshot
         snapshot = runtime_snapshot.path(root, descriptor)
         result['runtime_snapshot'] = {'path': str(snapshot / 'snapshot.json'), 'sha256': descriptor['sha256']}
-    result['resources'] = [{**row,
-        'saved_path': str(snapshot / 'packs' / row['pack'] / row['path'])}
-        for row in binding.get('resources', []) if row.get('role') == 'guide']
     return result
 
 

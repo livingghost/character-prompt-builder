@@ -231,7 +231,7 @@ def bind_work_basis(root: Path, spec: dict, *, request: str | None = None,
     directory = 'fixture-authoring/' + c.content_id(basis)
     projected, files, _ = production_authoring_work.project(basis, choices, directory)
     files['work-basis.json'] = c.encoded(basis)
-    production_authoring_work.publish_sources(root, directory, files)
+    production_authoring_work.publish_sources(root, directory, files, durable=False)
     spec.update(projected['authoring']['task'])
     return basis
 

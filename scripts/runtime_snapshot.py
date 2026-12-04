@@ -183,26 +183,36 @@ class CompileRuntime:
             raise ValueError('selected model has no unique acquired provider')
         return '@pack/'+found[0].source_pack
 
-    def read_resource(self,name:str):
+    def _resource(self, name: str, read):
         from pack_cache import resource_warning
-        problem=resource_warning(self.catalog,name)
+        problem = resource_warning(self.catalog, name)
         if problem:
             raise ValueError(problem)
-        resource=self.catalog.resources.get(name)
+        resource = self.catalog.resources.get(name)
         if resource is None:
             return None
+        raw = read(resource.source_pack, resource.relative_path)
+        return {'source_pack': resource.source_pack, 'path': resource.relative_path,
+                'sha256': c.digest(raw)}, raw
+
+    def read_guidance(self, name: str):
+        """Display authoring resources from this pack acquisition."""
+        return self._resource(name, self._read)
+
+    def read_resource(self, name: str):
+        """Bind a resource used to construct the request to its fixed runtime."""
         self.resources.add(name)
-        raw=self.read_pack(resource.source_pack,resource.relative_path)
-        return {'source_pack':resource.source_pack,'path':resource.relative_path,'sha256':c.digest(raw)},raw
+        return self._resource(name, self.read_pack)
 
     @contextlib.contextmanager
-    def using(self):
-        """Adapt standalone lookup APIs to these already acquired inputs."""
+    def using(self, *, authoring: bool = False):
+        """Use this catalog for authoring or for binding request inputs."""
         from catalog_retrieval import runtime
         previous=(runtime._PACK_SETTINGS,runtime._PACK_CATALOG_CACHE)
         runtime._PACK_SETTINGS=self.settings
         runtime._PACK_CATALOG_CACHE=dataclasses.replace(self.catalog,
-            resources=_Lookups(self.catalog.resources,self.resources),resource_reader=self.read_resource)
+            resources=self.catalog.resources if authoring else _Lookups(self.catalog.resources,self.resources),
+            resource_reader=self.read_guidance)
         try:
             yield self
         finally:
@@ -266,7 +276,7 @@ def require_retained(root:Path,inputs:CompileInputs,descriptor:dict,*,run:str|No
 
 
 def capture_compilation(source:CompileRuntime,destination:Path|None,*,target:dict,package:dict,
-                        reading_resources:Mapping[str,Any],evidence_bytes:Mapping[str,bytes]|None=None) -> tuple[dict,FixedRuntimeRead|None]:
+                        evidence_bytes:Mapping[str,bytes]|None=None) -> tuple[dict,FixedRuntimeRead|None]:
     """Bind the compilation and fix the runtime inputs it used.
 
     Live inputs are serialized only after semantic compilation. The fixed
@@ -284,8 +294,8 @@ def capture_compilation(source:CompileRuntime,destination:Path|None,*,target:dic
                                       phase='runtime-binding',file=locator,
                                       required_action='Finish the pack edit, then run the same command again.')
     index=acquired_index(source.catalog)
-    binding=bind(index,source.resources,target=target,package=projection,reading_resources=reading_resources)
-    payload,files=fixed_inputs(source,index,binding,looked_up={*source.resources,*reading_resources,'service-profiles'})
+    binding=bind(index,source.resources,target=target,package=projection)
+    payload,files=fixed_inputs(source,index,binding,looked_up=source.resources | {'service-profiles'})
     result,owned=_write_runtime(payload,files,source.settings,destination)
     result['binding']=binding
     return result,owned
@@ -630,13 +640,12 @@ def _pinned(payload:dict) -> dict:
     return {(pack['pack_id'],item['path']):item['sha256'] for pack in payload['packs'] for item in pack['files']}
 
 
-def bind(index:dict, looked_up:set[str], *, target:dict, package:dict, reading_resources:Mapping[str,Any]) -> dict:
+def bind(index:dict, looked_up:set[str], *, target:dict, package:dict) -> dict:
     """The pack records, named resources and evidence files one preparation used.
 
     `index` describes the acquired catalogue. `target` is the resolved
     execution target, `package` the compiled package with its retrieval
-    record, reference use plan and pack evidence, and `reading_resources` the
-    named resources of the issued reading. `looked_up` holds the named
+    record, reference use plan and pack evidence. `looked_up` holds the named
     resources looked up while compiling. A pack-owned reference binds its
     canonical record, its asset record and the artifact file it delivers.
     """
@@ -697,8 +706,7 @@ def bind(index:dict, looked_up:set[str], *, target:dict, package:dict, reading_r
                                                   'again with reference_runtime.py execute, use that delivery in the task, '
                                                   'then run the same command again.')
         artifacts['@pack/'+source['pack_id']+'/'+relative]=row
-    roles={name:'guide' for name in reading_resources}
-    roles['service-profiles']='service'
+    roles={'service-profiles':'service'}
     for name in looked_up:roles.setdefault(name,'lookup')
     resources=[]
     for name in sorted(roles):

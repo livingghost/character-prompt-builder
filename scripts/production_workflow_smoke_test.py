@@ -545,11 +545,11 @@ class ProductionTests(unittest.TestCase):
         with self.assertRaises(FileExistsError): c.atomic(folder/'record.json',b'second\n')
         self.assertEqual((folder/'record.json').read_bytes(),b'first\n')
         self.assertEqual([p.name for p in folder.iterdir()],['record.json'])
-    def test_exclusive_write_raises_other_link_errors(self):
+    def test_exclusive_write_preserves_publication_errors(self):
         folder=self.published()
-        if os.name=='nt': failure=OSError(None,'Too many links',None,1142)
-        else: failure=OSError(errno.EMLINK,'Too many links')
-        with patch.object(c.os,'link',side_effect=failure):
+        owner, name = (c, '_rename_exclusive') if os.name == 'nt' else (c.os, 'link')
+        failure = OSError(errno.EIO, 'Synthetic publication failure')
+        with patch.object(owner, name, side_effect=failure):
             with self.assertRaises(OSError) as raised: c.atomic(folder/'record.json',b'{}\n')
         self.assertIs(raised.exception,failure); self.assertEqual(list(folder.iterdir()),[])
     def test_failed_publication_without_hard_links_leaves_no_file(self):
@@ -894,11 +894,9 @@ class PackageIntegrationTests(unittest.TestCase):
 
     def test_real_verifier_bound_input(self):
         from generation_payload_validation import verify
-        import runtime_snapshot
-        descriptor=self.data[1]['runtime_snapshot'];directory=self.data[0]
-        with runtime_snapshot.using(runtime_snapshot.path(self.root,descriptor),descriptor):
-            self.assertTrue(verify(self.package,package_root=directory,studio=self.root,
-                                  reading_ledgers=[directory/'reads.jsonl'])['verified'])
+        directory = self.data[0]
+        self.assertTrue(verify(self.package, package_root=directory, studio=self.root,
+                               reading_ledgers=[directory/'reads.jsonl'])['verified'])
 
     def test_cross_run_binding(self):
         with self.assertRaises(ValueError):binding.validate_live(self.root,w.prepare(self.root,'task.json')['run'],self.package)

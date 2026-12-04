@@ -16,7 +16,7 @@ from production_diagnostics import same_json
 RETAIN_SCOPES = ('identity', 'source-authority', 'depiction', 'rendition', 'finish',
                  'target', 'controls', 'references', 'recording')
 CHANGE_SCOPES = ('definition', 'source-authority', 'depiction', 'depiction.view',
-                 'references', 'rendition', 'controls', 'controls.parameters',
+                 'references', 'rendition', 'rendition.prompt', 'controls', 'controls.parameters',
                  'controls.render-intent', 'target', 'recording', 'recording.slot')
 PROFILE_BY_SCOPE = {
     'definition': 'amend-definition', 'source-authority': 'amend-definition',
@@ -66,7 +66,7 @@ def _read(root: Path, path: str, read_source=None) -> bytes:
             # Reference and pack owners declare absolute original sources.
             # They retain their own provenance and byte validation; the task
             # reader's Studio-relative namespace cannot identify these files.
-            return c.read(selected)
+            return getattr(read_source, 'read_external', c.read)(selected)
     return read_source(path) if read_source is not None else c.read(c.local(root, path))
 
 
@@ -464,6 +464,10 @@ def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=
             if (observed == {'rendition'} and declaration['change'] == ['rendition']
                     and _matches_requested_passage(basis['request'], previous['rendition'], current['rendition'])):
                 observed = {'rendition.passage'}
+            if (observed == {'rendition'} and declaration['change'] == ['rendition.prompt']
+                    and same_json({**previous['rendition'], 'delivery': current['rendition']['delivery']},
+                                  current['rendition'])):
+                observed = {'rendition.prompt'}
     except (ValueError, OSError, TypeError, KeyError, AttributeError, IndexError) as exc:
         # Unknown sources cannot be treated as proof of unchanged content.
         observed.add('unknown')

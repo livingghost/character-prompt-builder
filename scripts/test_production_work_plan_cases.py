@@ -560,7 +560,7 @@ class RetainedSourcePlanCases(unittest.TestCase):
     setUpClass = classmethod(adoption_cases.AdoptionTests.setUpClass.__func__)
     setUp = adoption_cases.AdoptionTests.setUp
 
-    def test_workspace_model_and_guide_locations_use_the_retained_edition(self):
+    def test_workspace_uses_the_prepared_model_and_offering(self):
         import production_workspace
         with patch('generation_references.resolve_model_record',
                    side_effect=AssertionError('Saved interpretation must not select a live model')):
@@ -569,9 +569,10 @@ class RetainedSourcePlanCases(unittest.TestCase):
         target = c.load(Path(knowledge['target']['path']))
         self.assertEqual(target['model_id'], knowledge['model']['id'])
         self.assertEqual(c.sha256_file(Path(knowledge['target']['path'])), knowledge['target']['sha256'])
-        self.assertTrue(knowledge['resources'])
-        for resource in knowledge['resources']:
-            self.assertEqual(c.sha256_file(Path(resource['saved_path'])), resource['sha256'])
+        import request_validation
+        offering = request_validation.pointer(target, knowledge['target']['offering_pointer'])
+        self.assertEqual(offering['service'], target['selected_service'])
+        self.assertNotIn('resources', knowledge)
 
     def test_from_run_variant_keeps_execution_and_source_bytes_after_original_removal(self):
         source = next(row for row in self.task['sources'] if (self.root / row['path']).is_file())

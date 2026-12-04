@@ -268,9 +268,9 @@ One interface never inherits another interface's capabilities implicitly.
 ### Prompt input
 
 Model records retain their `prompt_input` declaration as evidence and an
-authoring workflow. Model cards, selected route reads and `target_knowledge`
-also return script-derived `prompt_authoring`; the author supplies no advance
-prose/tag classification. The stored workflows have these meanings:
+authoring workflow. Model cards and selected route reads present the derived
+`prompt_authoring`. The draft's `target_knowledge` identifies the target, prompt
+input contract and vocabulary requirement. The stored workflows have these meanings:
 
 | Mode | Input and authoring consequence |
 | --- | --- |

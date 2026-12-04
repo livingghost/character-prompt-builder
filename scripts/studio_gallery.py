@@ -370,11 +370,11 @@ def _script_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False).replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
 
 
-def _write_changed(path: Path, raw: bytes) -> dict:
+def _write_changed(path: Path, raw: bytes, *, durable: bool) -> dict:
     if path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError(f'gallery output is not a regular file: {path}')
     if not path.is_file() or c.read(path) != raw:
-        c.atomic(path, raw, replace=True)
+        c.atomic(path, raw, replace=True, durable=durable)
     return {'sha256': c.digest(raw), 'size': len(raw)}
 
 
@@ -558,7 +558,7 @@ def publish(root: Path, index: dict, out: Path | None = None) -> tuple[Path, Pat
                 'files': {}, 'entries': {}}
     def emit(relative: str, raw: bytes) -> None:
         path = c.local(assets, relative, exists=False)
-        manifest['files'][relative] = _write_changed(path, raw)
+        manifest['files'][relative] = _write_changed(path, raw, durable=out is not None)
     emit('runtime.js', _template('studio-gallery.js'))
     emit('style.css', _template('studio-gallery.css'))
     cards = []
@@ -583,9 +583,9 @@ def publish(root: Path, index: dict, out: Path | None = None) -> tuple[Path, Pat
     emit('diagnostics.html', (f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Gallery diagnostics</title>'
                               f'<pre>{_escape(json.dumps(index.get("diagnostics") or [], ensure_ascii=False, indent=2))}</pre></html>').encode('utf-8'))
     emit('index.js', ('CPBGallery.start(' + _script_json({'revision': index['revision'], 'cards': cards}) + ');\n').encode('utf-8'))
-    _write_changed(json_path, _json_bytes(index))
-    _write_changed(html_path, _shell(index, root, html_path).encode('utf-8'))
-    _write_changed(manifest_path, _json_bytes(manifest))
+    _write_changed(json_path, _json_bytes(index), durable=out is not None)
+    _write_changed(html_path, _shell(index, root, html_path).encode('utf-8'), durable=out is not None)
+    _write_changed(manifest_path, _json_bytes(manifest), durable=out is not None)
     return html_path, json_path
 
 

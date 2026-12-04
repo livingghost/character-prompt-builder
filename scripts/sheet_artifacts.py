@@ -12,6 +12,7 @@ from datetime import datetime
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import tempfile
@@ -206,18 +207,11 @@ def _package_files(package: Path, *, model_record: Mapping[str, Any] | None = No
     return result
 
 
-def publish(sheet_root: Path, image: Path | bytes, *, kind: str, recipe: dict,
-            sources: Sequence[dict] = (), package: Path | None = None,
-            origin: dict | None = None, attachments: Mapping[str, bytes] | None = None,
-            model_record: Mapping[str, Any] | None = None) -> dict:
-    """Freeze image, complete provenance and portable package in one immutable directory.
-
-    Source artifacts must already be present in this sheet's store. Copying from
-    another sheet uses copy_artifact first, retaining the source content ID.
-    Publication may leave an unselected immutable object after interruption;
-    retrying uses that same object, and never overwrites another result.
-    """
-    sheet_root = sheet_root.resolve(strict=True)
+def artwork_files(sheet_root: Path, image: Path | bytes, *, kind: str, recipe: dict,
+                  sources: Sequence[dict] = (), package: Path | None = None,
+                  origin: dict | None = None, attachments: Mapping[str, bytes] | None = None,
+                  model_record: Mapping[str, Any] | None = None) -> tuple[dict, dict[str, bytes]]:
+    """Build the image, its portable package and the records that identify it."""
     if kind not in KINDS or not isinstance(recipe, dict):
         raise ValueError('unknown sheet artwork kind or recipe')
     raw = c.read(image) if isinstance(image, Path) else image
@@ -243,6 +237,30 @@ def publish(sheet_root: Path, image: Path | bytes, *, kind: str, recipe: dict,
                   'files': {name: c.digest(contents) for name, contents in sorted(files.items())}}
     prov_raw = c.encoded(provenance)
     descriptor = _descriptor(metadata, c.digest(prov_raw), kind)
+    image_name = 'image' + metadata['suffix']
+    if files.keys() & {image_name, 'provenance.json', 'publication.json'}:
+        raise ValueError('attachment collides with immutable artwork')
+    from studio_activity import timestamp
+    files.update({image_name: raw, 'provenance.json': prov_raw,
+                  'publication.json': c.encoded({'artifact_id': descriptor['artifact_id'],
+                                     'recorded_at': timestamp(), 'origin': copy.deepcopy(origin)})})
+    return descriptor, files
+
+
+def publish(sheet_root: Path, image: Path | bytes, *, kind: str, recipe: dict,
+            sources: Sequence[dict] = (), package: Path | None = None,
+            origin: dict | None = None, attachments: Mapping[str, bytes] | None = None,
+            model_record: Mapping[str, Any] | None = None) -> dict:
+    """Publish complete artwork once. A retry verifies the existing content.
+
+    Source artifacts must already be present in this sheet's store. Copying from
+    another sheet uses copy_artifact first, retaining the source content ID.
+    """
+    from publication_artifacts import StagedArtifacts
+    sheet_root = sheet_root.resolve(strict=True)
+    descriptor, files = artwork_files(sheet_root, image, kind=kind, recipe=recipe, sources=sources,
+                                      package=package, origin=origin, attachments=attachments,
+                                      model_record=model_record)
     parent = _safe_directory(sheet_root, STORE)
     destination = c.local(sheet_root, f'{STORE}/{descriptor["artifact_id"]}', exists=False)
     if destination.exists():
@@ -250,16 +268,11 @@ def publish(sheet_root: Path, image: Path | bytes, *, kind: str, recipe: dict,
         return descriptor
     staging = Path(tempfile.mkdtemp(prefix='.publish-', dir=parent))
     try:
-        c.atomic(staging / ('image' + metadata['suffix']), raw)
-        c.atomic(staging / 'provenance.json', prov_raw)
-        from studio_activity import timestamp
-        c.atomic(staging / 'publication.json', c.encoded({'artifact_id': descriptor['artifact_id'],
-                 'recorded_at': timestamp(), 'origin': copy.deepcopy(origin)}))
+        artifacts = StagedArtifacts(staging)
         for name, contents in files.items():
-            path = c.local(staging, name, exists=False)
-            if name in {'provenance.json', 'image' + metadata['suffix']}:
-                raise ValueError('attachment collides with immutable artwork')
-            c.atomic(path, contents)
+            artifacts.write(name, contents)
+        artifacts.flush_files()
+        artifacts.flush_directories()
         try:
             c.publish_directory(staging, destination)
         except ValueError as exc:
@@ -370,21 +383,39 @@ def copy_artifact(artifact: dict, source_root: Path, target_root: Path) -> dict:
 @mutation
 def register_candidates(sidecar: Path, values: Sequence[tuple[str, dict]]) -> dict:
     """Atomically add fully verified candidates to any number of slots."""
-    for slot_id, artifact in values:
-        if not isinstance(slot_id, str) or not __import__('re').fullmatch(r'[a-z0-9][a-z0-9._-]*', slot_id):
+    def verify(candidate):
+        slot_id, artifact = candidate
+        if not isinstance(slot_id, str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]*', slot_id):
             raise ValueError('invalid sheet slot ID')
         verify_artifact(artifact, sidecar.parent)
+
+    if len(values) >= 16:
+        from concurrent.futures import ThreadPoolExecutor
+        from contextvars import copy_context
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs = [pool.submit(copy_context().run, verify, candidate) for candidate in values]
+            for job in jobs:
+                job.result()
+    else:
+        for candidate in values:
+            verify(candidate)
     with sheet_lock(sidecar):
         state = _read(sidecar)
-        original_sha = c.content_id(state)
+        existing = {}
+        changed = False
         for slot_id, artifact in values:
-            slot = state['slots'].setdefault(slot_id, empty_slot())
-            current = current_artifact(slot)
-            if current is not None and current['artifact_id'] == artifact['artifact_id']:
-                continue
-            if not any(item['artifact_id'] == artifact['artifact_id'] for item in slot['candidates']):
+            if slot_id not in existing:
+                slot = state['slots'].setdefault(slot_id, empty_slot())
+                existing[slot_id] = {item['artifact_id'] for item in slot['candidates']}
+                current = current_artifact(slot)
+                if current is not None:
+                    existing[slot_id].add(current['artifact_id'])
+            if artifact['artifact_id'] not in existing[slot_id]:
+                slot = state['slots'][slot_id]
                 slot['candidates'].append(copy.deepcopy(artifact))
-        if c.content_id(state) != original_sha:
+                existing[slot_id].add(artifact['artifact_id'])
+                changed = True
+        if changed:
             _write(sidecar, state)
         import studio_activity as activity
         projection_status = activity.changed(sidecar, 'sheet-candidates-recorded', revision=c.content_id(state),

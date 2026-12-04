@@ -636,8 +636,9 @@ class InitialAuthoringContinuationTests(input_cases.SourceInputFixture, unittest
             drafted, _ = self.initial()
         context_path = Path(drafted['choices_file']).parent / 'context.json'
         original_context = (self.root / context_path).read_bytes()
-        stored = c.decode(original_context)['authoring_guide']
-        self.assertEqual(Path(stored['explain_action']['argv'][1]).resolve(),
+        self.assertNotIn('authoring_guide', c.decode(original_context))
+        self.assertNotIn('target_knowledge', c.decode(original_context))
+        self.assertEqual(Path(drafted['authoring_guide']['explain_action']['argv'][1]).resolve(),
                          (old_skill / 'scripts/production_workflow.py').resolve())
         with tempfile.TemporaryDirectory() as temporary:
             moved = Path(temporary) / 'relocated-studio'

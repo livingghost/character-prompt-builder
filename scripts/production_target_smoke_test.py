@@ -112,12 +112,11 @@ class TargetProjectionTests(unittest.TestCase):
         for field in ('direction', 'criteria', 'authority'):
             self.assertEqual(result['task'][field], self.task[field])
         knowledge = result['knowledge']
-        self.assertEqual(knowledge['model_cards'][0]['model_identifier'], 'synthetic:alternate')
-        self.assertEqual(knowledge['offering'], result['resolved_target'].offering)
+        self.assertEqual(result['resolved_target'].offering['model_identifier'], 'synthetic:alternate')
+        self.assertEqual(knowledge['service'], result['resolved_target'].offering['service'])
         self.assertEqual(knowledge['parameter_schema'], result['resolved_target'].parameter_schema)
-        self.assertEqual(knowledge['prompt_authoring'], knowledge['model_cards'][0]['prompt_authoring'])
-        self.assertEqual(knowledge['prompt_authoring']['preferred_wording'], 'natural-language')
-        self.assertFalse(knowledge['prompt_authoring']['vocabulary']['required'])
+        self.assertIn('natural-language', knowledge['prompt_input']['forms'])
+        self.assertFalse(knowledge['requires_vocabulary_search'])
         self.assertIsNone(knowledge['assessment'])
         self.assertNotIn('reading_key', knowledge)
         self.assertNotIn('authorization', knowledge)
@@ -227,7 +226,6 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(readiness['validation_evidence']['status'], 'required')
         self.assertEqual(readiness['request_check']['status'], 'not-performed')
         self.assertEqual([row['code'] for row in readiness['unresolved']], ['VALIDATION_EVIDENCE_REQUIRED'])
-        self.assertEqual(result['knowledge']['model_cards'][0]['readiness'], readiness)
 
     def test_selector_only_task_remains_supported(self):
         self.task['generation']['production_spec'] = 'original-spec.json'
@@ -250,7 +248,8 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(result['unresolved'], [])
         self.assertEqual(result['task']['authored']['target'], {
             'model_file': 'acquired.json', 'parameters': {'explicit': 'authored'}, 'syntax': 'literal'})
-        self.assertEqual(result['knowledge']['model_record'], record)
+        self.assertEqual(result['resolved_target'].model, record)
+        self.assertNotIn(record['prompt_style'], str(result['knowledge']))
         self.assertIn('acquired.json', self.reader.read_paths)
 
     def test_explicit_portable_choice_clears_only_prior_compiled_target(self):
@@ -340,9 +339,7 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(model['catalog_status'], 'missing')
         knowledge = result['knowledge']
         self.assertEqual(knowledge['prompt_input'], expected)
-        self.assertEqual(knowledge['prompt_authoring'], knowledge['model_cards'][0]['prompt_authoring'])
-        self.assertEqual(knowledge['prompt_authoring']['text_surface'], 'unknown')
-        self.assertEqual(knowledge['prompt_authoring']['evidence_status'], 'unresolved')
+        self.assertEqual(knowledge['prompt_input']['mode'], 'unresolved')
         with self.source.using():
             files, trace = external_inputs.build(result['choices']['external'], task, self.reader,
                 self.root, 'built', fixtures.PROMPT.encode(), derived_files=result['files'])
@@ -364,7 +361,7 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(model['catalog_status'], 'defined')
         self.assertEqual(model['catalog_model'], fixtures.MODEL_ID)
         self.assertEqual(model['prompt_input'], result['resolved_target'].model['prompt_input'])
-        self.assertEqual(result['knowledge']['prompt_authoring']['evidence_status'], 'declared')
+        self.assertEqual(result['knowledge']['prompt_input']['mode'], 'descriptive')
         with self.source.using():
             files, trace = external_inputs.build(result['choices']['external'], task, self.reader,
                 self.root, 'built', fixtures.PROMPT.encode(), derived_files=result['files'])
@@ -382,7 +379,7 @@ class TargetProjectionTests(unittest.TestCase):
         model = result['choices']['external']['image_input']['model']
         self.assertEqual(model['catalog_model'], fixtures.UPSCALE_MODEL_ID)
         self.assertEqual(model['prompt_input']['mode'], 'none')
-        self.assertEqual(result['knowledge']['prompt_authoring']['text_surface'], 'absent')
+        self.assertEqual(result['knowledge']['prompt_input']['mode'], 'none')
         with self.source.using(), self.assertRaisesRegex(ValueError, 'no instruction prompt surface'):
             external_inputs.build(result['choices']['external'], task, self.reader,
                 self.root, 'built', fixtures.PROMPT.encode(), derived_files=result['files'])

@@ -634,10 +634,10 @@ def stable_bytes(root: Path, path: str) -> bytes:
     what it finds at that path, including an absent file.
     """
     try:
-        selected = c.local(root, path, exists=False)
+        selected, entry = c._located(root, path, False)
     except (OSError, ValueError) as exc:
         raise _capture_failed(path, exc) from exc
-    return stable_read(selected, path)
+    return stable_read(selected, path, entry=entry)
 
 
 def stable_read(selected: Path, path: str, *, entry: os.stat_result | None = None) -> bytes:

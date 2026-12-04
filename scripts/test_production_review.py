@@ -90,15 +90,17 @@ class ReviewCase(unittest.TestCase):
 
     @classmethod
     def build_template(cls, base):
-        case = fixtures.create(base / 'studio', base / 'runtime')
-        metadata = {}
-        if getattr(cls, 'share_prepared_case', False):
-            inputs = {}
-            def configure(task):
-                if cls.fixture_inputs is not None:
-                    inputs.update(cls.fixture_inputs(case['root'], task))
-            metadata = cls.prepare_case(case, cls.count, configure)
-            metadata['fixture_inputs'] = inputs
+        from studio_activity import operation
+        with operation(base / 'studio'):
+            case = fixtures.create(base / 'studio', base / 'runtime')
+            metadata = {}
+            if getattr(cls, 'share_prepared_case', False):
+                inputs = {}
+                def configure(task):
+                    if cls.fixture_inputs is not None:
+                        inputs.update(cls.fixture_inputs(case['root'], task))
+                metadata = cls.prepare_case(case, cls.count, configure)
+                metadata['fixture_inputs'] = inputs
         return case, metadata
 
     @classmethod
@@ -198,26 +200,27 @@ class ReviewTests(ReviewCase):
         captured = workflow.find(original_rows, 'candidate', candidate)
         relative = Path('production/runs') / run / 'objects' / captured['data']['files'][0]['sha256']
         original_media = (source['root'] / relative).read_bytes()
-        for index in range(2):
+        self.assertEqual(self.candidates, [candidate])
+        self.assertEqual(workflow.read_run(self.root, run).rows, original_rows)
+        self.assertEqual((self.root / relative).read_bytes(), original_media)
+        value = workflow.draft_disposition(self.root, run, candidate)
+        value.update(actor='Synthetic fixture selector', reason='Private copy decision.')
+        fixtures.write(self.root / 'disposition.json', value)
+        workflow.disposition(self.root, run, 'disposition.json')
+        self.assertNotEqual(store.event_rows(self.root, run), original_rows)
+        (self.root / relative).write_bytes(b'Private copy corruption.')
+        self.candidates.append('private-candidate')
+
+        with tempfile.TemporaryDirectory() as temporary:
             owner = unittest.FunctionTestCase(lambda: None)
-            with tempfile.TemporaryDirectory() as temporary:
-                try:
-                    case, metadata = fixtures.CaseTemplate.for_test(
-                        owner, Path(temporary), self.build_template, template)
-                    root = case['root']
-                    self.assertEqual(metadata['candidates'], [candidate])
-                    self.assertEqual(workflow.read_run(root, run).rows, original_rows)
-                    self.assertEqual((root / relative).read_bytes(), original_media)
-                    if index == 0:
-                        value = workflow.draft_disposition(root, run, candidate)
-                        value.update(actor='Synthetic fixture selector', reason='Private copy decision.')
-                        fixtures.write(root / 'disposition.json', value)
-                        workflow.disposition(root, run, 'disposition.json')
-                        self.assertNotEqual(store.event_rows(root, run), original_rows)
-                        (root / relative).write_bytes(b'Private copy corruption.')
-                        metadata['candidates'].append('private-candidate')
-                finally:
-                    owner.doCleanups()
+            try:
+                case, metadata = fixtures.CaseTemplate.for_test(
+                    owner, Path(temporary), self.build_template, template)
+                self.assertEqual(metadata['candidates'], [candidate])
+                self.assertEqual(workflow.read_run(case['root'], run).rows, original_rows)
+                self.assertEqual((case['root'] / relative).read_bytes(), original_media)
+            finally:
+                owner.doCleanups()
         self.assertEqual(store.event_rows(source['root'], run), original_rows)
         self.assertEqual((source['root'] / relative).read_bytes(), original_media)
         self.assertEqual(saved['candidates'], [candidate])

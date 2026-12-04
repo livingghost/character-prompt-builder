@@ -154,7 +154,7 @@ def reference_publication(root: Path, characters: set[str] | None, *, read=None)
             contested = False
             for character, path in missing:
                 try:
-                    c.atomic(path, c.encoded(current.reference_index(character)))
+                    c.atomic(path, c.encoded(current.reference_index(character)), durable=False)
                 except FileExistsError:
                     # A first publisher completed while this model was built.
                     # Its new file becomes an ordinary owner on the next pass.
@@ -180,7 +180,7 @@ def timeline_owner(root: Path) -> Path:
         rows, _ = read_events(root)
         raw = b''.join((json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n').encode('utf-8') for row in rows)
         try:
-            c.atomic(target, raw)
+            c.atomic(target, raw, durable=False)
         except FileExistsError:
             pass
     return target
@@ -385,23 +385,33 @@ def event(root: Path, kind: str, subject: str, *, revision: str | None = None,
     # Every emission owns its receipts, including an idempotent event retry.
     # A retry during projection must not merge into the receipt being consumed.
     receipt = identity + '-' + uuid.uuid4().hex
-    for view in set({'activity-timeline'} if views is None else views):
-        if view not in ALL_VIEWS:
-            raise ValueError('unknown Studio projection: ' + str(view))
+    selected = set({'activity-timeline'} if views is None else views)
+    if unknown := selected - ALL_VIEWS:
+        raise ValueError('unknown Studio projection: ' + str(next(iter(unknown))))
+
+    def publish_receipt(view):
+        scoped = characters is not None and view in {'gallery', 'active-references'}
+        raw = c.encoded({'characters': sorted(characters)}) if scoped else b''
+        receipt_path = root / 'work/activity/dirty' / view / receipt
         try:
-            raw = (c.encoded({'characters': sorted(characters)})
-                   if characters is not None and view in {'gallery', 'active-references'} else b'')
-            receipt_path = root / 'work/activity/dirty' / view / receipt
             c.atomic(receipt_path, raw)
         except FileExistsError:
-            pass
-        else:
-            if owned is not None:
-                owned['receipts'][receipt_path] = (
-                    frozenset(characters) if characters is not None and view in {'gallery', 'active-references'}
-                    else None)
+            return
+        if owned is not None:
+            owned['receipts'][receipt_path] = frozenset(characters) if scoped else None
+
+    if len(selected) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        from contextvars import copy_context
+        with ThreadPoolExecutor(max_workers=len(selected)) as pool:
+            jobs = [pool.submit(copy_context().run, publish_receipt, view) for view in selected]
+            for job in jobs:
+                job.result()
+    else:
+        for view in selected:
+            publish_receipt(view)
     dirty = root / 'work/activity/projections-pending.json'
-    c.atomic_write_json(dirty, {'event_id': identity, 'at': value['at']})
+    c.atomic_write_json(dirty, {'event_id': identity, 'at': value['at']}, durable=False)
     return value
 
 
@@ -440,14 +450,14 @@ def _write_timeline(root: Path) -> dict:
     target = root / 'work/activity'
     target.mkdir(parents=True, exist_ok=True)
     raw = b''.join((json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n').encode('utf-8') for row in rows)
-    c.atomic(target / 'timeline.jsonl', raw, replace=True)
+    c.atomic(target / 'timeline.jsonl', raw, replace=True, durable=False)
     lines = ['# Activity timeline', '', 'Generated from immutable operator events. Approval evidence remains with its owner.', '']
     for row in rows:
         text = json.dumps(row['details'], ensure_ascii=False, sort_keys=True).replace('\n', ' ')
         lines.extend([f"## {row['at']} | {row['event']}", '', f"Subject: `{row['subject']}`", '', text, ''])
     if diagnostics:
         lines.extend(['## Unavailable event records', '', json.dumps(diagnostics, ensure_ascii=False, indent=2), ''])
-    c.atomic(target / 'timeline.md', '\n'.join(lines).encode('utf-8'), replace=True)
+    c.atomic(target / 'timeline.md', '\n'.join(lines).encode('utf-8'), replace=True, durable=False)
     return {'events': len(rows), 'diagnostics': diagnostics}
 
 
@@ -541,7 +551,7 @@ def refresh(root: Path, *, read=None, views=None, scoped: bool = False,
                                 continue
                             try:
                                 reference_view = studio.character_dir(root, character) / 'sheet/active-references.json'
-                                c.atomic_write_json(reference_view, read.reference_index(character))
+                                c.atomic_write_json(reference_view, read.reference_index(character), durable=False)
                             except (ValueError, OSError, KeyError, TypeError) as exc:
                                 projection_errors.append({'projection': 'active-references', 'character': character,
                                                           'message': str(exc)})

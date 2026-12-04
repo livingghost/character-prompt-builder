@@ -114,15 +114,121 @@ def _basis(rows: list[dict], run: str, candidates: Sequence[str]) -> list[dict]:
     return basis
 
 
+def _reading_action(root, task, plan, scope, settings, options, *, draft=None, reason=None, task_id=None):
+    import io
+    import secrets
+    import route_reading
+    from cli_invocation import python_argv, shown
+    runtime = {'state_file': str(settings.state_file), 'cache_dir': str(settings.cache_dir),
+               'managed_root': str(settings.managed_root), 'extra_roots': [str(path) for path in settings.roots]}
+    index = route_reading.read_page(route=task['route'], features=task['features'], studio=root,
+        operation='prepare', execution=task['execution'], model=plan['model'], service=plan['service'],
+        authoring_scope=scope, runtime=runtime, navigation=True,
+        reading_context=options.get('reading_context') or secrets.token_hex(16),
+        page_bytes=options.get('page_bytes'),
+        host_page_bytes=options.get('host_page_bytes'), stream=io.StringIO())
+    action = index['actions']['all']
+    action['argv'].extend(['--view', 'text'])
+    action['shown'] = shown(action['argv'])
+    if draft is None:
+        return action
+    from pack_manager import pack_runtime_arguments
+    argv = python_argv(Path(__file__).with_name('production_workflow.py'), 'variant', '--root', str(root),
+                       '--from', draft['source_run_id'], '--prompt-file', draft['draft_file'],
+                       '--reading-snapshot', index['snapshot'], *pack_runtime_arguments(settings))
+    if task_id:
+        argv.extend(['--task-id', task_id])
+    preview = {'reason': 'After editing the file, preview the complete model request.'}
+    if reason:
+        argv.extend(['--reason', reason])
+    else:
+        preview.update(append=['--reason', 'TEXT'],
+                       reason='After editing the file, append --reason and your reason to preview the complete model request.')
+    draft['preview_action'] = {**preview, 'argv': argv, 'shown': shown(argv)}
+    if options.get('page_bytes') is None and options.get('host_page_bytes') is None:
+        remaining = index['progress']['remaining_bytes']
+        documents = sum(row['remaining_bytes'] for row in index['index'] if row['kind'] == 'document')
+        # The first display also carries the saved prompt, references and criteria.
+        half = (remaining - len(c.encoded(draft))) // 2
+        opening = remaining if remaining <= route_reading.DEFAULT_PAGE_BYTES else max(documents, half)
+        if opening > 0:
+            draft['opening_read'] = {'snapshot_id': index['snapshot'], 'reading_context': index['reading_context'],
+                                     'page_bytes': min(opening, route_reading.DEFAULT_PAGE_BYTES)}
+    return action
+
+
+def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dict, settings=None,
+                 reason: str | None = None, task_id: str | None = None) -> dict:
+    """Open the sealed prompt and its current writing guidance before the author edits it."""
+    from catalog_retrieval import runtime
+    from generation_references import host_reference_transports
+    from model_rendition import reference_text_slots
+    from production_operations import read_run
+    from production_reading_scope import selection, task_selection
+    from reference_delivery import bindings
+
+    root = c._root(root)
+    source = read_run(root, run)
+    task = source.prepared['task']
+    plan = source.artifacts.get('execution-plan.json') or {}
+    if task['execution'] != 'dispatcher' or 'prompt' not in plan.get('mutable_fields', {}):
+        raise ProductionError('VARIANT_NOT_APPLICABLE', 'The selected run has no editable dispatcher prompt.',
+            phase='variation', run=run, required_action='Use draft-inputs --from-run for this source.')
+    target = c.local(root, destination, exists=False)
+    if root / 'work' not in target.parents:
+        raise ValueError('Choose a new editable prompt file under the Studio work directory.')
+    if target.exists():
+        raise FileExistsError(f'{destination} already exists. Resume the edited file with --prompt-file or choose a new draft path.')
+    from production_saved_inputs import CapturedInputs, SavedReferenceReader
+    captured = CapturedInputs(root, source)
+    references = captured.references()
+    read = SavedReferenceReader(captured, captured.bytes)
+    prompt = read(task['delivery']['path'])
+    choices = task_selection(root, task, read, compare_amend=True, saved_references=references)
+    basis = {**c.decode(read(task['work_basis'])), 'operation': 'amend', 'baseline': choices,
+             'change_scope': {'change': ['rendition.prompt'], 'retain': []}}
+    scope = selection(root, choices, task, basis=basis, selected_stage='prepare', read_source=read)
+    package = source.artifacts['package.json']
+    refs = package['prepared_reference_set']
+    slots = reference_text_slots(bindings(refs['transport_mode'], refs['selected_references'], refs['single_board']))
+    images = host_reference_transports(refs, package_root=source.directory) if slots else []
+    materials = []
+    for row in task['sources']:
+        source_data = basis['sources'].get(row['id'], {})
+        if row['role'] == 'brief' and row['disposition'] == 'applied' and source_data.get('format') == 'text':
+            row = {**row, 'text': read(row['path']).decode('utf-8')}
+        materials.append(row)
+    result = {'ok': True, 'state': 'prompt-draft', 'draft_file': destination, 'source_run_id': run,
+              'model': plan['model'], 'service': plan['service'], 'prompt_source': prompt.decode('utf-8'),
+              'render_expression': package['render_contract']['prompt_expression'],
+              'reference_text_slots': slots, 'reference_images': [
+                  {'attachment_number': number, 'file': image['resolved_path']} for number, image in enumerate(images, 1)],
+              'criteria': task['criteria'], 'source_materials': materials,
+              'formal_run_created': False, 'external_effect': False}
+    result['next_action'] = _reading_action(root, task, plan, scope, settings or runtime.selected_pack_settings(),
+                                            reading_options, draft=result, reason=reason, task_id=task_id)
+    c.atomic(target, prompt)
+    return result
+
+
 def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bool = False,
            candidates: Sequence[str] = (), replace_text: Sequence[str] | None = None,
-           reason: str | None = None, task_id: str | None = None, reading_key: str | None = None,
+           prompt_file: str | None = None, reason: str | None = None, task_id: str | None = None,
+           reading_key: str | None = None, reading_snapshot: str | None = None,
            reading_options: dict | None = None, settings=None) -> dict:
     import production_operations as workflow
     import production_compiler as compiler
     import runtime_snapshot
     from state_protocol import validate_against_schema
 
+    inputs = sum(item is not None for item in (changes_file, replace_text, prompt_file))
+    if inputs > 1:
+        raise ValueError('Select one of --changes-file, --replace-text or --prompt-file.')
+    if replace_text is not None or prompt_file is not None:
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError('Supply the reason for this prompt revision with --reason.')
+    elif reason is not None:
+        raise ValueError('--reason accompanies --replace-text or --prompt-file. A changes file supplies its own reason.')
     root = c._root(root)
     loaded = workflow.read_run(root, run)
     directory, prepared, _, rows = loaded
@@ -130,7 +236,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         raise ProductionError('VARIANT_NOT_APPLICABLE', 'Input derivation needs a compiled model request.', phase='variation',
             required_action='Derive a variant or repeat from a dispatcher run. Revise this run through draft-inputs --from-run, '
                             'then follow inspect-inputs for that draft.')
-    variant = changes_file is not None or replace_text is not None
+    variant = inputs == 1
     basis = _basis(rows, run, candidates)
     plan = loaded.artifacts['execution-plan.json']
     task = copy.deepcopy(prepared['task'])
@@ -149,7 +255,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
     changes = {}
     request = None
     if replace_text is not None:
-        if changes_file is not None or len(replace_text) != 2 or not (isinstance(reason, str) and reason.strip()):
+        if len(replace_text) != 2:
             raise ValueError('Supply one OLD and NEW passage with --replace-text and its --reason.')
         old, new = replace_text
         if 'prompt' not in fields:
@@ -164,8 +270,14 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
                 phase='variation', run=run, file=task['delivery']['path'],
                 required_action='Read the source run\'s delivery.txt and supply one unique, nonempty OLD passage, including enough surrounding text to locate it.') from exc
         request = c.encoded({'replace_text': {'old': old, 'new': new}, 'reason': reason}).decode('utf-8')
-    elif reason is not None:
-        raise ValueError('--reason belongs to --replace-text. Supply the reason for a changes file in that file.')
+    elif prompt_file is not None:
+        try:
+            prompt = c.read_input_bytes(prompt_file, root=root).decode('utf-8-sig')
+        except (OSError, ValueError) as exc:
+            raise ProductionError('INPUT_SCHEMA_INVALID', str(exc), phase='variation', file=str(prompt_file),
+                required_action='Supply the complete revised prompt as a UTF-8 text file, or pass it on stdin with --prompt-file -.') from exc
+        changes = {'prompt': prompt}
+        request = c.encoded({'changes': changes, 'reason': reason}).decode('utf-8')
     elif changes_file is not None:
         try:
             request_raw = c.read_input_bytes(changes_file, root=root)
@@ -216,8 +328,9 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         if errors:
             raise ProductionError('CHANGES_TYPE_INVALID', '; '.join(errors), phase='variation', pointer='$.changes.' + field,
                 expected=schema,
-                required_action='Give this field a value accepted by expected; schema references resolve under schemas/. '
-                                'Correct --changes-file and run variant again.')
+                required_action=('Supply a complete prompt accepted by the source run in --prompt-file and run variant again.'
+                                 if prompt_file is not None else 'Give this field a value accepted by expected; schema references '
+                                 'resolve under schemas/. Correct --changes-file and run variant again.'))
         checks.update(fields[field]['checks'])
         if field in TASK_FIELDS:
             name = TASK_FIELDS[field]
@@ -358,11 +471,12 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         path = materialize_file(task, derived, prefix, field=field, filename=file, raw=raw)
         _redirect_source(task, before, path, acquired=prior_work['sources'])
     task_path = prefix + '/task.json'
-    if reading_key is not None:
-        if not variant or 'route-reading' in changes:
-            raise ValueError('Use one reading selector for a variant: --reading-key or a route-reading field.')
+    if reading_key is not None or reading_snapshot is not None:
+        if not variant or 'route-reading' in changes or (reading_key is not None and reading_snapshot is not None):
+            raise ValueError('Select one reading for the variant with --reading-key, --reading-snapshot or the route-reading field.')
         import route_reading
-        issued = route_reading.resolve_issuance(reading_key, studio=root)
+        issued = (route_reading.issued_for_snapshot(root, reading_snapshot) if reading_snapshot is not None
+                  else route_reading.resolve_issuance(reading_key, studio=root))
         replaced.add(task['route_reading'])
         derived['route-reading.json'] = c.encoded(route_reading.draft_record(issued))
         task['route_reading'] = prefix + '/route-reading.json'
@@ -375,7 +489,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
     # Select each unchanged input owner from the captured parent revision.
     # Explicit replacements acquire their own current source graphs.
     import shutil
-    from production_saved_inputs import CapturedInputs
+    from production_saved_inputs import CapturedInputs, SavedReferenceReader
     current_fields = {TASK_FIELDS.get(field, DOCUMENT_FIELDS.get(field, field)) for field in changes}
     if {'prompt', 'upscale-input'} & changes.keys():
         current_fields.add('delivery')
@@ -400,10 +514,12 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
             return _captured(loaded, path)
 
         change_scope = None
-        if replace_text is not None:
+        if set(changes) == {'prompt'}:
             from production_reading_scope import task_selection
-            before = task_selection(root, prepared['task'], read_parent, compare_amend=True)
-            change_scope = {'change': ['rendition'], 'retain': []}
+            references = retained.captured.references()
+            before = task_selection(root, prepared['task'], SavedReferenceReader(retained.captured, read_parent),
+                                    compare_amend=True, saved_references=references)
+            change_scope = {'change': ['rendition' if replace_text is not None else 'rendition.prompt'], 'retain': []}
         else:
             before = content(prepared['task'], read_parent)
         current = content(task, read_current)
@@ -420,28 +536,14 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
                                      runtime_inputs=runtime_inputs, derived=derived, retained_inputs=retained)
     if not compiled.report['publishable']:
         if variant and any(row['code'] == 'READING_SOURCES_CHANGED' for row in compiled.report['diagnostics']):
-            import io
-            import secrets
-            import route_reading
             from production_reading_scope import from_task
-            pack = runtime_inputs.runtime.settings
-            options = reading_options or {}
-            runtime = {'state_file': str(pack.state_file), 'cache_dir': str(pack.cache_dir),
-                       'managed_root': str(pack.managed_root), 'extra_roots': [str(path) for path in pack.roots]}
             with runtime_inputs.runtime.using():
-                selection = from_task(root, task, read_source=read_current)
-                index = route_reading.read_page(route=task['route'], features=task['features'], studio=root,
-                    operation='prepare', execution=task['execution'], model=plan['model'], service=plan['service'],
-                    authoring_scope=selection, runtime=runtime, navigation=True,
-                    reading_context=options.get('reading_context') or secrets.token_hex(16),
-                    page_bytes=options.get('page_bytes') or route_reading.DEFAULT_PAGE_BYTES,
-                    host_page_bytes=options.get('host_page_bytes'), stream=io.StringIO())
-            action = index['actions']['all']
-            action['argv'].extend(['--view', 'text'])
+                selection = from_task(root, task, read_source=read_current, retained_inputs=retained)
+                action = _reading_action(root, task, plan, selection, runtime_inputs.runtime.settings, reading_options or {})
             compiled.report['next_action'] = action
             for row in compiled.report['diagnostics']:
                 if row['code'] == 'READING_SOURCES_CHANGED':
-                    row['required_action'] = ('Follow next_action through the complete reading, then repeat this variant '
+                    row['required_action'] = ('Run the reading action and read the displayed originals, then repeat this variant '
                                               'with --reading-key and the returned reading.key.')
         raise CompilationError(compiled.report)
     try:
@@ -583,8 +685,16 @@ def command(args, parser):
     from pack_runtime_cli import has_pack_runtime_arguments, resolve_pack_runtime
     settings = resolve_pack_runtime(parser, args).settings if has_pack_runtime_arguments(args) else None
     from route_reading import resolve_context_options
+    if getattr(args, 'draft_prompt', None) is not None:
+        if args.prepare or args.reading_key or args.reading_snapshot or args.candidate:
+            parser.error('Use --prepare, --reading-key, --reading-snapshot and --candidate with the edited input. '
+                         '--draft-prompt opens the source and gives the command to preview your edit.')
+        return draft_prompt(args.root, args.source_run, args.draft_prompt, settings=settings, reason=args.reason, task_id=args.task_id,
+                            reading_options=resolve_context_options(args))
     return derive(args.root, args.source_run, changes_file=getattr(args, 'changes_file', None), prepare=args.prepare,
+                  prompt_file=getattr(args, 'prompt_file', None),
                   candidates=getattr(args, 'candidate', []), replace_text=getattr(args, 'replace_text', None),
                   reason=getattr(args, 'reason', None), task_id=args.task_id,
-                  reading_key=getattr(args, 'reading_key', None), reading_options=resolve_context_options(args),
+                  reading_key=getattr(args, 'reading_key', None), reading_snapshot=getattr(args, 'reading_snapshot', None),
+                  reading_options=resolve_context_options(args),
                   settings=settings)

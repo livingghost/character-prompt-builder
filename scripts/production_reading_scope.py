@@ -321,7 +321,8 @@ def from_choices(root: Path, path: str, *, selected_stage: str | None = None,
     return (*result, choices) if include_choices else result
 
 
-def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool = False) -> dict:
+def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool = False,
+                   saved_references: dict | None = None) -> dict:
     """Read a completed task's actual selectors, without a reading receipt."""
     from production_authoring import DOCUMENTS, TEXT_DOCUMENTS, GENERATED_TASK_FIELDS
     from production_target import extract
@@ -352,8 +353,9 @@ def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool =
     if compare_amend:
         if task.get('execution') == 'dispatcher' and prepared is not None:
             import production_reference_inputs
-            references = production_reference_inputs.draft(prepared,
-                package_root=c.local(root, prepared_path, exists=False).parent, root=root,
+            references = production_reference_inputs.draft(saved_references['prepared'] if saved_references else prepared,
+                package_root=saved_references['root'] if saved_references else c.local(root, prepared_path, exists=False).parent,
+                source_archive=saved_references['source_archive'] if saved_references else None, root=root,
                 mirrored_input=plan is not None and plan.get('prepared_references') == prepared_path)
             authored['references'] = references
         documents.update({name: (read_source(generation[name]).decode('utf-8') if name in TEXT_DOCUMENTS
@@ -383,7 +385,7 @@ def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool =
             'external': external, 'task_changes': {}}
 
 
-def from_task(root: Path, task: dict, *, read_source=None) -> dict:
+def from_task(root: Path, task: dict, *, read_source=None, retained_inputs=None) -> dict:
     """Derive final-input knowledge from actual task sources at publication.
 
     Editable choices, exported tasks and direct task preparation share this
@@ -393,7 +395,13 @@ def from_task(root: Path, task: dict, *, read_source=None) -> dict:
     """
     read_source = read_source or (lambda path: c.read(c.local(root, path)))
     basis = c.decode(read_source(task['work_basis']))
-    choices = task_selection(root, task, read_source, compare_amend=basis.get('change_scope') is not None)
+    compare = basis.get('change_scope') is not None
+    retained = None
+    if compare and retained_inputs is not None and retained_inputs.selected_field('references'):
+        from production_saved_inputs import SavedReferenceReader
+        retained = retained_inputs.captured.references()
+        read_source = SavedReferenceReader(retained_inputs.captured, read_source)
+    choices = task_selection(root, task, read_source, compare_amend=compare, saved_references=retained)
     context = None
     baseline = basis.get('baseline') or {}
     previous_task = (baseline.get('authoring') or {}).get('task') or baseline.get('task')

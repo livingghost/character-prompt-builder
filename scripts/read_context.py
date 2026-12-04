@@ -216,7 +216,6 @@ def call_scope() -> dict|None:
     the outermost open production transaction. Fixed runtime and execution
     journal owners share this operation lifetime as well.
     """
-    import production_store as store
     resources = _RESOURCES.get()
     if resources is not None and not resources.usable:
         return None
@@ -228,6 +227,7 @@ def call_scope() -> dict|None:
         scope=getattr(operation,'_verified_content',None)
         if scope is None:scope=operation._verified_content={}
         return scope
+    import production_store as store
     connections=store._CONNECTIONS.get()
     return _transaction_scope(next(iter(connections.values()))) if connections else None
 

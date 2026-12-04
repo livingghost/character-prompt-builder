@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+import sys
 import operation_context as _operation_context
 from production_cli_arguments import (INPUT_COMMANDS, CRAFT_COMMANDS, add_input_arguments, add_craft_arguments, add_variation_arguments)
 
@@ -161,8 +162,8 @@ OPTION_HELP = {
     ('revise', 'task'): 'Studio-relative revised task JSON file; a file only, not stdin.',
     ('revision-intent', 'task'): 'Studio-relative revised task JSON file; a file only, not stdin.',
 }
-# Arguments that name one JSON input file and accept - for stdin.
-STDIN_INPUTS = ('decisions_file', 'file', 'request', 'intent', 'outcome_file', 'registration_record', 'changes_file')
+# File inputs that accept - for stdin.
+STDIN_INPUTS = ('decisions_file', 'file', 'request', 'intent', 'outcome_file', 'registration_record', 'changes_file', 'prompt_file')
 # Arguments that name a studio file.
 FILE_ARGUMENTS = STDIN_INPUTS + ('task', 'choices', 'artifact', 'artifacts', 'response_file', 'submission_file',
                                'source_row', 'instruction_file', 'approval_evidence', 'value_file')
@@ -466,12 +467,19 @@ def _print_report(args, result: dict, *, runtime_arguments: dict | None = None) 
             unclassified_failure=result.get('ok') is False and (unclassified or not codes
                 or any(not isinstance(row.get('code'), str) for row in errors)),
             state=result.get('state'))
+    opening_read = result.pop('opening_read', None) if result.get('state') == 'prompt-draft' else None
     if getattr(args, 'view', 'full') == 'summary' and args.root is not None:
         from production_report_view import present
         result = present(args.root, result, command=args.command,
             run=getattr(args, 'run', None), choices=getattr(args, 'choices', None),
             runtime_arguments=runtime_arguments)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if opening_read is not None:
+        import route_reading
+        from route_reading_output import PromptDraftOutput
+        route_reading.read_page(studio=args.root, stream=PromptDraftOutput(sys.stdout, result),
+                                publish_record=True, **opening_read)
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def _studio_arguments(root: Path, args) -> None:
@@ -588,7 +596,7 @@ def _stdin_inputs(root: Path, args) -> None:
     from production_binding import single_stdin
     single_stdin({'--' + name.replace('_', '-'): getattr(args, name, None) for name in STDIN_INPUTS})
     dashed = [name for name in STDIN_INPUTS if getattr(args, name, None) == '-']
-    if not dashed or dashed[0] == 'changes_file':
+    if not dashed or dashed[0] in ('changes_file', 'prompt_file'):
         return
     import execution_contract as c
     import production_operations as operations
@@ -884,7 +892,8 @@ def main() -> int:
             _print_report(args, exc.report, runtime_arguments=runtime_arguments)
             return result_exit(exc.report['diagnostics'])
         diagnostic = from_exception(exc, phase='cli')
-        _print_report(args, {'ok': False, 'diagnostics': [diagnostic]}, runtime_arguments=runtime_arguments)
+        if not getattr(exc, 'reading_result_written', False):
+            _print_report(args, {'ok': False, 'diagnostics': [diagnostic]}, runtime_arguments=runtime_arguments)
         return exit_code(diagnostic['code'])
 
 

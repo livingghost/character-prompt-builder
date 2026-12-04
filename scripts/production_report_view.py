@@ -812,6 +812,10 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
                         'required_action': 'Assess this stop condition from actual evidence.'})
         if authored.get('owner_acceptance') is not None:
             result['owner_acceptance'] = brief(authored['owner_acceptance'])
+    elif report.get('state') == 'prompt-draft':
+        result = fields(report, ('state', 'draft_file', 'source_run_id', 'model', 'service', 'prompt_source',
+            'render_expression', 'reference_text_slots', 'reference_images', 'criteria', 'source_materials', 'formal_run_created',
+            'external_effect', 'next_action', 'preview_action'))
     elif report.get('artifact_type') == 'external-execution-instruction':
         result = fields(report, ('artifact_type', 'run', 'state', 'external_effect', 'instruction'))
         result['host_request'] = fields(report['host_request'], ('claim', 'service', 'model', 'count', 'request_sha256'))

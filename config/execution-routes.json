@@ -4798,101 +4798,41 @@
         ]
       }
     },
-    "prompt-passage": {
+    "saved-prompt": {
       "documents": {
         "references/runtime/authoring-work": [
           {
             "sections": [
-              "apply-sources-to-this-candidate",
-              "compose-or-amend-actual-content",
-              "inspect-and-deliver"
-            ],
-            "reason": "Compare the selected passage and its intended meaning with the retained original and its source applications."
-          },
-          {
-            "sections": [
               "write-the-revised-image"
             ],
-            "reason": "Construct the revised frame and check the complete delivered image instruction against the commission."
+            "reason": "Read the actual prompt beside the commission, construct the revised frame and review what the model will receive."
           }
         ],
-        "references/runtime/production-authoring": [
+        "references/prompt-knowledge-boundary": [
           {
             "sections": [
-              "declare-a-retained-amendment",
-              "rebuild-knowledge-in-a-fresh-context",
-              "use-the-delivered-knowledge",
-              "preserve-authored-authority"
+              "host-authority-applies-at-every-stage",
+              "composition-boundary"
             ],
-            "reason": "An exact saved-text amendment retains its source choices. Read its scope, current knowledge and authority."
-          }
-        ],
-        "references/runtime/production-workflow": [
-          {
-            "sections": [
-              "change-direction-without-losing-prior-work",
-              "continue-according-to-the-actual-result"
-            ],
-            "reason": "The verified baseline and its one text change determine how to continue the same work."
-          }
-        ],
-        "references/runtime/production-preparation": [
-          {
-            "sections": [
-              "what-the-saved-content-establishes",
-              "unpublished-staging-and-interrupted-publication"
-            ],
-            "reason": "Compilation rechecks the inherited owners. Inspect the new saved input and recover its publication if interrupted."
-          }
-        ],
-        "references/runtime/generation-package": [
-          {
-            "sections": [
-              "preview-a-prepared-request",
-              "failure-policy"
-            ],
-            "reason": "Inspect the complete request after substitution, with the same delivery controls and source carriers."
-          }
-        ],
-        "references/runtime/image-generation": [
-          {
-            "sections": [
-              "prompt-rendition-gate",
-              "model-and-negative-transport",
-              "delivery-geometry",
-              "explicit-rendering-and-controls"
-            ],
-            "reason": "Apply the existing target, prompt grammar, geometry and rendering constraints to the revised text."
-          }
-        ],
-        "references/runtime/production-permissions": [
-          {
-            "sections": [
-              "protected-criteria-across-runs",
-              "stored-decisions-and-current-authority"
-            ],
-            "reason": "Keep protected criteria and verify the scope of any later execution decision."
-          }
-        ],
-        "references/runtime/studio": [
-          {
-            "sections": [
-              "validation",
-              "what-leaves-a-studio"
-            ],
-            "reason": "Prepare within the selected Studio and inspect the local result and its effect boundary."
-          }
-        ],
-        "references/runtime/reference-delivery": [
-          {
-            "sections": [
-              "selection-and-authority",
-              "author-the-consumed-reference-direction",
-              "retain-source-and-carrier-evidence"
-            ],
-            "reason": "Check every existing reference use in the changed wording and retain its original carrier and authority."
+            "reason": "Apply host authority and preserve the selected source meaning in the edited prompt. Acquisition, cataloging and execution have separate owners."
           }
         ]
+      },
+      "deferred_documents": {
+        "references/runtime/production-authoring": "The saved run supplies the source choices, retained scope and criteria. Opening or changing those owners uses draft-inputs.",
+        "references/runtime/production-workflow": "The prompt opens on its selected run. Plan and stage navigation applies when reopening the wider production task.",
+        "references/runtime/production-preparation": "The compiler owns staging and publication. A publication failure identifies the recovery operation.",
+        "references/runtime/production-diagnostic-navigation": "The reported diagnostic identifies its repair when an operation fails.",
+        "references/runtime/production-image-inputs": "The saved request supplies its input files and semantic bindings. Changing their uses reopens the input plan.",
+        "references/runtime/production-permissions": "The draft supplies the protected criteria. Checking authority to submit or adopt belongs to those operations.",
+        "references/runtime/generation-package": "The variant returns the exact compiled request. Package dispatch and its recovery belong to execution.",
+        "references/runtime/studio": "The selected Studio and run already exist. Studio registration, validation and export have their own operations.",
+        "references/runtime/production-direction": "The run supplies the adopted direction, source applications and independent criteria. Reopening those choices selects the direction stage.",
+        "references/runtime/image-generation": "The target, geometry and controls are fixed. The complete model card and active writing guide supply their requirements for editing the wording.",
+        "references/runtime/prompt-writing-guide": "For an edit of the saved prompt field, the revised-image section, active writing guide and target card govern the wording. Changing the target or construction uses the broader rendition route.",
+        "references/runtime/prompt-weighting": "The selected model card and active guide govern the existing parser and channels. Choosing a different parser or control reopens the corresponding rendition or parameter work.",
+        "references/runtime/render-contract": "The draft shows the bound rendering phrase and the reader supplies the complete current model card. Selecting rendering or changing controls reopens the rendering contract.",
+        "references/runtime/reference-delivery": "The saved draft shows the actual bound contributions, markers and image positions. Reassigning reference uses or changing their transport opens the reference inputs."
       }
     }
   }

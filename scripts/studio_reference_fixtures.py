@@ -6,7 +6,9 @@ synthetic decision, and the synthetic transport performs no network request.
 from __future__ import annotations
 import copy
 import base64
+import os
 from dataclasses import dataclass
+from functools import partial
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
@@ -58,31 +60,26 @@ class AdoptionCase:
                               self.row['iteration_id'], 'approval.json', token)
 
 
-class AdoptionTemplate:
+def _reviewed_candidates(base, *, companions=()):
+    from studio_activity import operation
+    with operation(base / 'studio'):
+        reviewed = fixture.reviewed_adoption_case(base / 'studio', base / 'runtime')
+        case = AdoptionCase.from_case(reviewed)
+        others = [{**reviewed_second(case, character), 'work_id': identity}
+                  for character, identity in companions]
+    return reviewed, {'companions': others}
+
+
+class AdoptionTemplate(fixture.CaseTemplate):
     """Own reviewed candidates; each private Studio performs its own adoptions."""
-
-    def __init__(self, owner, *, class_scope=False, companions=()):
-        self.companions = tuple(companions)
-
-        def build(base):
-            reviewed = fixture.reviewed_adoption_case(base / 'studio', base / 'runtime')
-            self.case = AdoptionCase.from_case(reviewed)
-            companions = [{**reviewed_second(self.case, character), 'work_id': identity}
-                          for character, identity in self.companions]
-            return reviewed, {'companions': companions}
-
-        cleanup = owner.addClassCleanup if class_scope else owner.addCleanup
-        self.template = fixture.CaseTemplate(cleanup, build)
 
     @classmethod
     def for_class(cls, owner, *, companions=()):
-        return cls(owner, class_scope=True, companions=companions)
+        return cls(owner.addClassCleanup, partial(_reviewed_candidates, companions=tuple(companions)))
 
-    def copy(self, owner):
-        temporary = tempfile.TemporaryDirectory()
-        owner.addCleanup(temporary.cleanup)
-        case, metadata = self.template.copy(owner, Path(temporary.name))
-        return AdoptionCase.from_case(case), metadata['companions']
+    @property
+    def case(self):
+        return AdoptionCase.from_case(self.prepared[0])
 
 
 def adopted_case(test, *, work_id: str = 'C01', template: AdoptionTemplate | None = None):
@@ -92,18 +89,19 @@ def adopted_case(test, *, work_id: str = 'C01', template: AdoptionTemplate | Non
     precondition; selection, authorization and adoption run after the copy.
     Companion adoptions also belong to this private Studio.
     """
-    method = getattr(type(test), getattr(test, '_testMethodName', ''), None)
-    if template is None or getattr(method, 'cold_case', False):
-        from reading_fixtures import cold_reading_content
-        test.enterContext(cold_reading_content())
-        companions = template.companions if template is not None else ()
-        template = AdoptionTemplate(test, companions=companions)
-    case, companions = template.copy(test)
+    base = Path(test.enterContext(tempfile.TemporaryDirectory())).resolve()
+    build = template.build if template is not None else _reviewed_candidates
+    reviewed, metadata = fixture.CaseTemplate.for_test(test, base, build, template)
+    case = AdoptionCase.from_case(reviewed)
+    os.environ['CPB_READS_LEDGER'] = str(case.root / 'work/reads.jsonl')
     case.approval['continuity_decision']['character_id'] = work_id
     fixture.write(case.root / 'approval.json', case.approval)
-    case.select(); case.adopt(case.authorize_adoption())
-    for reviewed in companions:
-        adopt_reviewed_second(case, reviewed, work_id=reviewed['work_id'])
+    from studio_activity import operation
+    with operation(case.root):
+        case.select()
+        case.adopt(case.authorize_adoption())
+        for companion in metadata['companions']:
+            adopt_reviewed_second(case, companion, work_id=companion['work_id'])
     return case
 
 
@@ -164,8 +162,10 @@ def adopt_reviewed_second(case, reviewed: dict, *, work_id: str) -> dict:
 
 def adopt_second(case, character: str, *, work_id: str, pixels: bytes | None = None) -> dict:
     """Generate, review and adopt another synthetic image in the current Studio."""
-    reviewed = reviewed_second(case, character, pixels=pixels)
-    return adopt_reviewed_second(case, reviewed, work_id=work_id)
+    from studio_activity import operation
+    with operation(case.root):
+        reviewed = reviewed_second(case, character, pixels=pixels)
+        return adopt_reviewed_second(case, reviewed, work_id=work_id)
 
 
 def scope(binding_id: str = 'BIND-STUDIO') -> dict:

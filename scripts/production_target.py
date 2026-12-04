@@ -329,35 +329,23 @@ def _resolve(selection: dict, task: dict, root: Path, reader, source):
     return AcquiredTarget(record['id'], record, offering, external_model=model), source
 
 
-def _knowledge(resolved, selection: dict, source, *, validation_choices=None) -> dict:
-    """Expose full acquired guidance; this is not a route delivery receipt."""
-    import render_contract_lib
-    from model_prompt_input import prompt_input_card
+def _knowledge(resolved, selection: dict, *, validation_choices=None) -> dict:
+    """Expose the current target choices. The stage reading displays the original model card and guides."""
+    from model_prompt_input import resolve_prompt_input
     from request_validation import target_readiness
     record = resolved.model
-    offerings = ([resolved.offering] if resolved.offering is not None else
-                 list(record.get('offerings') or [None]))
-    readiness = target_readiness(resolved, choices=validation_choices)
-    knowledge = {'model': resolved.model_id, 'model_record': copy.deepcopy(record),
-                 'offering': copy.deepcopy(resolved.offering),
+    prompt_input = resolve_prompt_input(record)
+    knowledge = {'model': resolved.model_id, 'service': selection.get('service'),
                  'parameter_schema': copy.deepcopy(resolved.parameter_schema),
-                 'model_cards': [render_contract_lib.model_card(record, offering,
-                    readiness=readiness if offering is resolved.offering else None) for offering in offerings],
-                 'readiness': readiness,
-                 **prompt_input_card(record), 'resources': {}, 'assessment': None}
-    if source is not None:
-        from route_reading import _family
-        for name in ('prompt-dialects', 'prompt-writing-guide'):
-            selected = source.read_resource(name)
-            if selected is not None:
-                origin, raw = selected
-                knowledge['resources'][name] = {'source': origin,
-                    'content': c.decode(_family(name, c.decode(raw), record.get('prompt_dialect')))}
+                 'readiness': target_readiness(resolved, choices=validation_choices),
+                 'prompt_input': prompt_input, 'prompt_dialect': record.get('prompt_dialect'),
+                 'requires_vocabulary_search': prompt_input['mode'] == 'tag-based', 'assessment': None}
     assessment = selection.get('assessment')
     if assessment is not None:
         import model_suitability
         c.exact(assessment, {'use_cases', 'mode', 'reference_count'} |
                 ({'operation'} if 'operation' in assessment else set()), 'target assessment conditions')
+        offerings = [resolved.offering] if resolved.offering else record.get('offerings') or [None]
         knowledge['assessment'] = [model_suitability.assess(record, offering, **assessment)
                                    for offering in offerings]
     return knowledge
@@ -437,7 +425,7 @@ def project(choices: dict, task: dict, root: Path, reader, out_dir: str, source=
                 acquisition['model']['evidence']['sha256'] = pins[evidence['path']]
         resolved, source = _resolve(acquisition, task, root, reader, source)
         with source.using() if source is not None else nullcontext():
-            result['knowledge'] = _knowledge(resolved, selected, source, validation_choices=choices.get('validation'))
+            result['knowledge'] = _knowledge(resolved, selected, validation_choices=choices.get('validation'))
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result['unresolved'].append(choice_required('target', 'target-evidence-required',
             'target does not resolve to a usable model and offering: ' + str(exc),

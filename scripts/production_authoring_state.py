@@ -838,9 +838,11 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
                            '--reading-ledger', details['ledger'],
                            '--root', str(c._root(root)),
                            '--page-bytes', str(details['page_bytes']), '--all')
-        runtime = route_reading._runtime_context(details['runtime'])
+        runtime = details['runtime']
         if runtime is not None:
-            argv.extend(runtime.command_arguments())
+            from runtime_paths import selection_arguments
+            argv.extend(selection_arguments(runtime['state_file'], runtime['cache_dir'],
+                                            runtime['managed_root'], runtime['extra_roots']))
         action = {'argv': argv, 'command': shown(argv), 'reason': reason}
         return {**base, 'state': 'unpublished', 'publication_diagnostic': reason,
                 'next_actions': [action], 'actions': {'restart': action}}
@@ -875,22 +877,23 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
                         cursor=restart_cursor)
         result.update(state='recorded', records=present, fresh_context_action=fresh['next_actions'][0])
         return result
-    if not pages:
-        return restart('The snapshot has no delivered page receipt. Start its declared route reading; the existing snapshot stays available for inspection.')
     continuation = folder / 'continuation.json'
     if not continuation.is_file():
         argv = python_argv(Path(details['skill_root']) / 'scripts/execution_routes.py', 'read',
             '--snapshot', details['snapshot'], '--reading-ledger', details['ledger'],
             '--root', str(c._root(root)), '--page-bytes', str(details['page_bytes']))
-        runtime = route_reading._runtime_context(details['runtime'])
-        if runtime is not None:
-            argv.extend(runtime.command_arguments())
-        action = {'argv': argv, 'command': shown(argv),
-                  'reason': 'No delivery continuation is selected; inspect the exact retained coverage and choose a source or section.'}
-        result.update(state='partial' if delivered < total else 'delivered', mode='index',
-                      actions={'index': action}, next_actions=[action],
-                      fresh_context_action=restart('Read the current stage when its text is no longer available in this context.',
-                                                   cursor=restart_cursor)['next_actions'][0])
+        if snapshot.get('reading_context') is not None:
+            argv.extend(('--reading-context', snapshot['reading_context']))
+        name = 'index' if pages else 'continue'
+        if not pages:
+            argv.append('--all')
+        action = {'argv': argv, 'command': shown(argv), 'reason': (
+            'Inspect the delivered ranges and choose a section.' if pages else
+            'Read the selection from its first page in this context.')}
+        result.update(state='partial' if delivered < total else 'delivered', mode='index' if pages else 'all',
+                      actions={name: action}, next_actions=[action],
+                      fresh_context_action=route_reading._restart_reading(
+                          ledger, root, details['snapshot'], details['page_bytes'], snapshot.get('reading_context')))
         return result
     selected = c.load(continuation)
     c.exact(selected, {'snapshot', 'page'}, 'selected reading continuation')

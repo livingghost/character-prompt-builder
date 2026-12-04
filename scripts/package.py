@@ -15,6 +15,7 @@ from __future__ import annotations
 import operation_context as _operation_context
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -131,17 +132,31 @@ def copy_runtime_tree(
     ))
     # Both core and full releases use this input boundary. Refuse private
     # state before a copy makes its bytes part of the candidate tree.
+    members = []
+    parents = set()
     for child in children:
         relative = child.relative_to(source)
         assert_public_path(child)
         if is_local_state(relative, directory=False):
             raise ValueError("release input contains local private state: " + relative.as_posix())
-    destination.mkdir(parents=True, exist_ok=False)
-    for child in children:
-        relative = child.relative_to(source)
         target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
+        members.append((child, target))
+        parents.add(target.parent)
+    destination.mkdir(parents=True, exist_ok=False)
+    for directory in sorted(parents):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    def copy_member(member: tuple[Path, Path]) -> None:
+        child, target = member
         _copy_file_writable(child, target, follow_symlinks=False)
+
+    if len(members) < 32:
+        for member in members:
+            copy_member(member)
+    else:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for _ in pool.map(copy_member, members):
+                pass
 
 
 def clean_artifacts(root: Path) -> None:

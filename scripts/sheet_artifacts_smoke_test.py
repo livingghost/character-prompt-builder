@@ -12,23 +12,34 @@ from PIL import Image
 import execution_contract as c
 import sheet_artifacts as fills
 from character_sheet import validate_sidecar
+from studio_activity import mutation
 
 
 def make_sheet(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     sidecar = root / 'sheet-data.json'
     c.atomic_write_json(sidecar, {'sheet_status': 'identity-ready',
-        'fields': {'identity.name': 'Synthetic character', 'identity.species_domain': 'robot'}, 'tables': {}, 'slots': {}})
+        'fields': {'identity.name': 'Synthetic character', 'identity.species_domain': 'robot'}, 'tables': {}, 'slots': {}},
+        durable=False)
     return sidecar
 
 
-def make_artifact(sheet: Path, *, color=(40, 100, 170), size=(80, 100), marker='first') -> dict:
+def make_artifact(sheet: Path, *, color=(40, 100, 170), size=(80, 100), marker='first', existing=False) -> dict:
     image = io.BytesIO(); Image.new('RGB', size, color).save(image, format='PNG')
     package = sheet.parent / (marker + '.package.json')
     c.atomic_write_json(package, {'status': 'ready', 'model': 'synthetic-sheet-model',
-        'generation_payload': {'marker': marker}, 'generation_contract': {}, 'generation_input_sha256': c.digest(marker.encode())})
-    return fills.publish(sheet.parent, image.getvalue(), kind='generation', recipe={'marker': marker}, package=package,
-                         origin={'kind': 'external-import', 'note': 'Synthetic test fixture only.'})
+        'generation_payload': {'marker': marker}, 'generation_contract': {}, 'generation_input_sha256': c.digest(marker.encode())},
+        durable=False)
+    options = dict(kind='generation', recipe={'marker': marker}, package=package,
+                   origin={'kind': 'external-import', 'note': 'Synthetic test fixture only.'})
+    if not existing:
+        return fills.publish(sheet.parent, image.getvalue(), **options)
+    descriptor, files = fills.artwork_files(sheet.parent, image.getvalue(), **options)
+    directory = sheet.parent / fills.STORE / descriptor['artifact_id']
+    directory.mkdir(parents=True)
+    for name, raw in files.items():
+        (directory / name).write_bytes(raw)
+    return descriptor
 
 
 def decision(sheet: Path, slot: str, artifact: dict) -> dict:
@@ -40,6 +51,7 @@ def decision(sheet: Path, slot: str, artifact: dict) -> dict:
     return data
 
 
+@mutation(receipt=False)
 def accepted(sheet: Path, *, slot='canon.primary', marker='source', color=(40,100,170), size=(80,100)) -> dict:
     artifact = make_artifact(sheet, marker=marker, color=color, size=size)
     fills.register_candidates(sheet, [(slot, artifact)])

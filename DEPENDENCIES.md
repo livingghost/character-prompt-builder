@@ -52,6 +52,12 @@ Tools that install requirements files can use the generated `requirements.txt` w
 
 ## Environment check and installation
 
+On Windows, Studio sends service requests with the system copy of curl when it
+supports Schannel and private request headers (curl 8.3 or later). Other
+installations use Python's HTTPS client. Studio chooses the client before
+sending a request. An interrupted submission retains its existing recovery
+record.
+
 Run `python scripts/check_dependencies.py` with the selected environment's interpreter. It verifies Python, every declared direct version, imports and minimal functional operations. External prerequisites follow the operation being used:
 
 ```bash

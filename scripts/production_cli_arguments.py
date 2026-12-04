@@ -174,7 +174,7 @@ def add_craft_arguments(subparsers) -> None:
             parser.add_argument('--spec', required=True)
 
 VARIATION_HELP = {
-    'variant': 'Revise a saved input with declared field changes or one exact prompt passage. Use --prepare to publish it.',
+    'variant': 'Open a saved prompt for editing and preview the complete revised model request. Add --prepare to publish a run.',
     'repeat': 'Reuse the saved input and its published authoring reading. Check the current target and request '
               'for another run with its own claim and authorization.',
     'retarget': 'Prepare a run from another one against a reassessed target or the current pack runtime.'}
@@ -184,7 +184,7 @@ def add_variation_arguments(subparsers) -> None:
         parser = subparsers.add_parser(name, help=VARIATION_HELP[name], description=VARIATION_HELP[name])
         parser.add_argument('--root', type=Path, required=True, help='The studio directory that owns the run.')
         parser.add_argument('--from', dest='source_run', required=True, metavar='RUN', help='The prepared run to derive from.')
-        parser.add_argument('--prepare', action='store_true', help='Publish the new run; without it the result is a check only.')
+        parser.add_argument('--prepare', action='store_true', help='Publish a new run. By default the command previews the model request.')
         from pack_runtime_cli import add_pack_runtime_arguments
         add_pack_runtime_arguments(parser)
         if name in {'variant', 'repeat'}:
@@ -193,13 +193,19 @@ def add_variation_arguments(subparsers) -> None:
             from route_reading import add_context_arguments
             add_context_arguments(parser)
             edits = parser.add_mutually_exclusive_group(required=True)
+            edits.add_argument('--draft-prompt', metavar='FILE',
+                               help='Open the saved prompt under work/. Read the displayed instructions and remaining originals. Supply --reason now for a ready-to-run preview_action after editing.')
             edits.add_argument('--changes-file', metavar='FILE',
                                 help='JSON {"changes": {FIELD_ID: value}, "reason": text}, studio-relative, absolute, or - for stdin.')
+            edits.add_argument('--prompt-file', metavar='FILE',
+                               help='Complete revised prompt as UTF-8 text. Use a file in the Studio or - for stdin, and supply --reason.')
             edits.add_argument('--replace-text', nargs=2, metavar=('OLD', 'NEW'),
                                help='Replace one unique literal passage when it covers the whole effect on the picture. '
                                     'Write NEW for the resulting image. An empty NEW removes the passage.')
-            parser.add_argument('--reason', help='The actual reason for --replace-text. A changes file carries its own reason.')
-            parser.add_argument('--reading-key', help='Use a completed current reading for this amendment. A reading gap returns its reading action.')
+            parser.add_argument('--reason', help='Why the wording is changing. Supply it when opening the prompt or applying the edit. A changes file carries its own reason.')
+            reading = parser.add_mutually_exclusive_group()
+            reading.add_argument('--reading-key', help='Use a completed current reading for this amendment. A reading gap returns its reading action.')
+            reading.add_argument('--reading-snapshot', help='Use the issued reading for the opened draft. Its preview_action supplies this value.')
             parser.add_argument('--candidate', action='append', default=[], metavar='CANDIDATE_ID',
                                 help='A captured candidate of the source run that this change answers; repeat for each.')
         elif name == 'retarget':

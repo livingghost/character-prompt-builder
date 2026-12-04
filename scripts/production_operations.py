@@ -1069,7 +1069,8 @@ def _current_draft_notices(root: Path, run: str, loaded: RunView,
                 routes={prepared['task']['route']},features=prepared['task']['features'],
                 execution=prepared['task']['execution'],
                 operation='author' if prepared['task']['execution'] == 'authored' else 'prepare',
-                resource_reader=fixed.read_resource if fixed is not None else None,
+                resource_reader=route_reading._live_resource_reader(settings=runtime_snapshot.settings_from(descriptor['settings']))
+                    if descriptor is not None and prepared['route_reading']['resources'] else None,
                 read_source=sources.skill_bytes)
         except (ValueError,OSError) as exc:
             # The reading was issued for this run's preparation. Changed

@@ -19,13 +19,15 @@ import json
 import os
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
 from package_identity import PACKAGE_NAME
 import protocol_contract as public_contract
 from protocol_contract import (
-    SHA256_RE, UTC_RFC3339_RE, ZERO_SHA256, artifact_type, canonical_json,
+    PROCESS_LIFECYCLE_OPERATIONS, STATE_MUTATION_OPERATIONS, SHA256_RE, UTC_RFC3339_RE,
+    ZERO_SHA256, artifact_type, canonical_json,
     find_non_finite_numbers, find_placeholder_hashes, is_concrete_sha256,
     is_valid_utc_rfc3339, load_json, load_jsonl, parse_json, sha256_json, sha256_text,
 )
@@ -130,16 +132,6 @@ ENTITY_BUCKETS = {
     "prop": "props",
     "world": "world",
 }
-
-STATE_MUTATION_OPERATIONS = frozenset({
-    "set", "replace", "merge", "remove", "append", "increment",
-})
-PROCESS_LIFECYCLE_OPERATIONS = frozenset({
-    "interrupt-process", "restart-process",
-})
-
-
-
 
 STATE_SECTION_NAMES = (
     "physical_state",
@@ -375,8 +367,20 @@ def validate_cross_invariants(
     contracts = contracts or public_contract.contract_set()
     if data.get("artifact_type") in contracts.artifact_types:
         return public_contract.validate_cross_invariants(data, allow_placeholder_hashes=allow_placeholder_hashes, contracts=contracts)
-    errors: list[str] = []
     kind = artifact_type(data)
+    if kind in {
+        "adoption-receipt", "state-event", "state-process", "character-state-schema",
+        "species-morphology-profile", "individual-morphology-contract", "character-identity-contract",
+        "visual-authority", "semantic-region-map", "visual-evidence-bundle", "appearance-variant-contract",
+        "visual-state-projection", "observed-render-state", "reference-bundle-plan",
+    }:
+        # These types have the same structural rules in both validators. A type
+        # outside the selected public registry binds its product-owned self hash.
+        if contracts.self_hash_fields.get(kind) != SELF_HASH_FIELDS.get(kind):
+            contracts = replace(contracts, self_hash_fields=SELF_HASH_FIELDS)
+        return public_contract._state_invariants(data, allow_placeholder_hashes=allow_placeholder_hashes,
+                                                 contracts=contracts)
+    errors: list[str] = []
 
     if kind == "state-aware-reference-binding":
         story_range = data.get("effective_story_range")
@@ -394,391 +398,6 @@ def validate_cross_invariants(
                     "state-aware reference binding effective_story_range.to_order "
                     "must be greater than or equal to from_order"
                 )
-
-    if kind == "adoption-receipt":
-        if not is_valid_utc_rfc3339(data.get("issued_at")):
-            errors.append("adoption receipt issued_at must be a valid UTC RFC3339 timestamp")
-        for index, adoption in enumerate(data.get("adoptions", [])):
-            if not isinstance(adoption, dict):
-                continue
-            story_range = adoption.get("effective_story_range")
-            if not isinstance(story_range, dict):
-                continue
-            start = story_range.get("from_order")
-            end = story_range.get("to_order")
-            if (
-                isinstance(start, int)
-                and not isinstance(start, bool)
-                and isinstance(end, int)
-                and not isinstance(end, bool)
-                and end < start
-            ):
-                errors.append(
-                    f"adoptions[{index}].effective_story_range.to_order must be "
-                    "greater than or equal to from_order"
-                )
-    if kind == "state-event":
-        changes = data.get("changes", [])
-        evidence = data.get("evidence", [])
-        if data.get("canon_status") == "approved" and not evidence:
-            errors.append("approved state-event requires at least one evidence record")
-        entity_pairs = {
-            (str(change.get("entity_type")), str(change.get("entity_id")))
-            for change in changes if isinstance(change, dict)
-        }
-        if len(entity_pairs) > 1 and data.get("atomic") is not True:
-            errors.append("multi-entity state-event must set atomic=true")
-        target_ids = {str(item) for item in data.get("targets", [])}
-        changed_ids = {pair[1] for pair in entity_pairs}
-        if not changed_ids.issubset(target_ids):
-            errors.append(
-                "state-event targets omit changed entities: "
-                f"{sorted(changed_ids - target_ids)}"
-            )
-        has_scene_local = any(
-            isinstance(change, dict) and change.get("persistence") == "scene-local"
-            for change in changes
-        )
-        if has_scene_local and not data.get("scene_context_id"):
-            errors.append("scene-local state-event requires scene_context_id")
-        if data.get("scene_context_id") and not has_scene_local:
-            errors.append("state-event scene_context_id is only valid with a scene-local change")
-        for index, change in enumerate(changes):
-            if not isinstance(change, dict):
-                continue
-            operation = change.get("operation")
-            if operation in PROCESS_LIFECYCLE_OPERATIONS:
-                continue
-            persistence = change.get("persistence")
-            until = change.get("effective_until_order")
-            if until is not None and int(until) <= int(data.get("effective_order", 0)):
-                errors.append(
-                    f"changes[{index}]: effective_until_order must be later than the event"
-                )
-            if persistence == "temporary-until-cleared":
-                if until is None and not change.get("clear_event_id"):
-                    errors.append(
-                        f"changes[{index}]: temporary state requires effective_until_order or clear_event_id"
-                    )
-            if persistence == "scene-local":
-                forbidden = sorted(
-                    field for field in ("process_id", "clear_event_id", "effective_until_order")
-                    if field in change
-                )
-                if forbidden:
-                    errors.append(
-                        f"changes[{index}]: scene-local change cannot declare {forbidden}"
-                    )
-            if persistence in {"decaying", "progressive"}:
-                if not change.get("process_id"):
-                    errors.append(
-                        f"changes[{index}]: {persistence} state requires process_id"
-                    )
-                if operation not in {"set", "replace"}:
-                    errors.append(
-                        f"changes[{index}]: {persistence} state requires set or replace"
-                    )
-            elif change.get("process_id"):
-                errors.append(
-                    f"changes[{index}]: process_id is only valid for decaying or progressive state"
-                )
-            if persistence in {"persistent-until-superseded", "era-level", "form-level"}:
-                forbidden = sorted(
-                    field for field in ("clear_event_id", "effective_until_order")
-                    if field in change
-                )
-                if forbidden:
-                    errors.append(
-                        f"changes[{index}]: {persistence} change cannot declare {forbidden}"
-                    )
-            if operation in {"set", "replace", "merge", "append", "increment"} and "value" not in change:
-                errors.append(f"changes[{index}]: operation {operation} requires value")
-
-    if kind == "state-process":
-        offsets = [item.get("offset") for item in data.get("milestones", []) if isinstance(item, dict)]
-        if offsets != sorted(offsets) or len(offsets) != len(set(offsets)):
-            errors.append("state-process milestone offsets must be unique and ascending")
-        if offsets and offsets[0] != 0:
-            errors.append("state-process milestones must begin at offset 0")
-        until = data.get("effective_until_order")
-        if until is not None and int(until) <= int(data.get("started_order", 0)):
-            errors.append("state-process effective_until_order must be later than started_order")
-        if data.get("canon_status") == "approved" and not data.get("evidence"):
-            errors.append("approved state-process requires evidence")
-
-    if kind == "character-state-schema":
-        value_required_operators = {
-            "equals", "not-equals", "contains", "greater-than",
-            "greater-or-equal", "less-than", "less-or-equal",
-        }
-        seen_rule_ids: set[str] = set()
-        for rule_index, rule in enumerate(data.get("environment_adaptation_rules", [])):
-            if not isinstance(rule, dict):
-                continue
-            rule_id = str(rule.get("rule_id") or "")
-            if rule_id in seen_rule_ids:
-                errors.append(
-                    f"environment_adaptation_rules[{rule_index}]: duplicate rule_id {rule_id!r}"
-                )
-            seen_rule_ids.add(rule_id)
-            for condition_index, condition in enumerate(rule.get("when", [])):
-                if not isinstance(condition, dict):
-                    continue
-                operator = str(condition.get("operator") or "")
-                if operator in value_required_operators and "value" not in condition:
-                    errors.append(
-                        "environment_adaptation_rules"
-                        f"[{rule_index}].when[{condition_index}]: operator {operator!r} requires value"
-                    )
-
-    if kind == "species-morphology-profile":
-        feature_ids = [str(item.get("feature_id") or "") for item in data.get("standard_features", []) if isinstance(item, dict)]
-        if len(feature_ids) != len(set(feature_ids)):
-            errors.append("species-morphology-profile feature IDs must be unique")
-        region_ids = [
-            str(item.get("region_id") or "")
-            for item in _mapping(data.get("body_plan")).get("region_map", [])
-            if isinstance(item, dict)
-        ]
-        if len(region_ids) != len(set(region_ids)):
-            errors.append("species-morphology-profile region IDs must be unique")
-        coverage_ids = [str(item.get("requirement_id") or "") for item in data.get("coverage_requirements", []) if isinstance(item, dict)]
-        if len(coverage_ids) != len(set(coverage_ids)):
-            errors.append("species-morphology-profile coverage requirement IDs must be unique")
-        feature_set = set(feature_ids)
-        region_set = set(region_ids)
-        relationship_ids: list[str] = []
-        for index, relationship in enumerate(data.get("feature_relationships", [])):
-            if not isinstance(relationship, dict):
-                continue
-            relationship_id = str(relationship.get("relationship_id") or "")
-            relationship_ids.append(relationship_id)
-            unknown = sorted(set(str(item) for item in relationship.get("feature_refs", [])) - feature_set)
-            if unknown:
-                errors.append(f"feature_relationships[{index}]: unknown feature refs {unknown}")
-        if len(relationship_ids) != len(set(relationship_ids)):
-            errors.append("species-morphology-profile relationship IDs must be unique")
-        for index, feature in enumerate(data.get("standard_features", [])):
-            if not isinstance(feature, dict):
-                continue
-            for parent in _mapping(feature.get("attachment_topology")).get("parent_feature_refs", []):
-                if str(parent) not in feature_set and str(parent) not in region_set:
-                    errors.append(f"standard_features[{index}]: unknown attachment parent {parent!r}")
-            for dependency in feature.get("cross_feature_dependencies", []):
-                if not isinstance(dependency, dict):
-                    continue
-                unknown = sorted(set(str(item) for item in dependency.get("related_feature_refs", [])) - feature_set)
-                if unknown:
-                    errors.append(f"standard_features[{index}]: unknown cross-feature refs {unknown}")
-        for index, capability in enumerate(data.get("functional_capabilities", [])):
-            if not isinstance(capability, dict):
-                continue
-            unknown = sorted(set(str(item) for item in capability.get("carrier_feature_refs", [])) - feature_set)
-            if unknown:
-                errors.append(f"functional_capabilities[{index}]: unknown carrier feature refs {unknown}")
-        reviewed = set(str(item) for item in _mapping(data.get("inventory_completeness")).get("reviewed_feature_groups", []))
-        used_groups = set(str(item.get("feature_group")) for item in data.get("standard_features", []) if isinstance(item, dict))
-        if not used_groups.issubset(reviewed):
-            errors.append(f"inventory_completeness omits used feature groups: {sorted(used_groups-reviewed)}")
-        frame_model = data.get("frame_character_model", {})
-        if isinstance(frame_model, dict):
-            variants = [frame_model.get("default")] + list(frame_model.get("allowed_individual_variants", []))
-            frame_ids = [str(item.get("frame_character_id") or "") for item in variants if isinstance(item, dict)]
-            if len(frame_ids) != len(set(frame_ids)):
-                errors.append("species-morphology-profile frame character IDs must be unique")
-
-    if kind == "individual-morphology-contract":
-        feature_ids = [str(item.get("feature_id") or "") for item in data.get("feature_realizations", []) if isinstance(item, dict)]
-        if len(feature_ids) != len(set(feature_ids)):
-            errors.append("individual-morphology-contract feature IDs must be unique")
-        for index, item in enumerate(data.get("feature_realizations", [])):
-            if not isinstance(item, dict):
-                continue
-            absent = item.get("status") == "absent"
-            resolved = item.get("resolved_feature")
-            if absent and (item.get("actual_count") not in (0, "0", "absent") or resolved is not None):
-                errors.append(f"feature_realizations[{index}]: absent feature requires count zero and resolved_feature=null")
-            if not absent and not isinstance(resolved, dict):
-                errors.append(f"feature_realizations[{index}]: present feature requires resolved_feature")
-            if item.get("status") == "additional" and item.get("species_feature_ref") is not None:
-                errors.append(f"feature_realizations[{index}]: additional feature must not cite a species feature")
-            if item.get("status") not in {"additional", "absent"} and not item.get("species_feature_ref"):
-                errors.append(f"feature_realizations[{index}]: inherited or modified feature requires species_feature_ref")
-        coverage_ids = [str(item.get("requirement_id") or "") for item in data.get("coverage_requirements", []) if isinstance(item, dict)]
-        if len(coverage_ids) != len(set(coverage_ids)):
-            errors.append("individual-morphology-contract coverage requirement IDs must be unique")
-        feature_set = set(feature_ids)
-        instance_ids: list[str] = []
-        for index, item in enumerate(data.get("feature_realizations", [])):
-            if not isinstance(item, dict):
-                continue
-            instance_ids.extend(str(value) for value in item.get("instance_ids", []))
-            attachment = item.get("attachment_realization", {})
-            for parent in attachment.get("parent_feature_refs", []) if isinstance(attachment, dict) else []:
-                if str(parent) not in feature_set:
-                    errors.append(f"feature_realizations[{index}]: unknown individual attachment parent {parent!r}")
-        if len(instance_ids) != len(set(instance_ids)):
-            errors.append("individual-morphology-contract instance IDs must be globally unique")
-        relationship_ids: list[str] = []
-        known_refs = feature_set | set(instance_ids)
-        for index, relationship in enumerate(data.get("feature_relationship_realizations", [])):
-            if not isinstance(relationship, dict):
-                continue
-            relationship_ids.append(str(relationship.get("relationship_id") or ""))
-            unknown = sorted(set(str(item) for item in relationship.get("feature_instance_refs", [])) - known_refs)
-            if unknown:
-                errors.append(f"feature_relationship_realizations[{index}]: unknown feature instance refs {unknown}")
-        if len(relationship_ids) != len(set(relationship_ids)):
-            errors.append("individual-morphology-contract relationship IDs must be unique")
-        measurement_ids = [
-            str(item.get("measurement_id") or "")
-            for item in data.get("load_bearing_part_measurements", [])
-            if isinstance(item, dict)
-        ]
-        if len(measurement_ids) != len(set(measurement_ids)):
-            errors.append("individual-morphology-contract measurement IDs must be unique")
-        inventory = data.get("inventory_completeness", {})
-        if isinstance(inventory, dict):
-            if inventory.get("individual_features_resolved") != len(data.get("feature_realizations", [])):
-                errors.append("inventory_completeness.individual_features_resolved must equal feature_realizations length")
-            if inventory.get("unresolved_count") != len(data.get("unresolved_features", [])):
-                errors.append("inventory_completeness.unresolved_count must equal unresolved_features length")
-
-    if kind == "character-identity-contract":
-        for field in ("species_morphology_profile_ref", "individual_morphology_contract_ref"):
-            ref = data.get(field)
-            if not isinstance(ref, dict) or not ref.get("id") or not ref.get("sha256"):
-                errors.append(f"character-identity-contract requires {field}")
-
-    if kind == "visual-authority":
-        if data.get("mode") == "text-only":
-            if data.get("archival_vector") is not None:
-                errors.append("text-only visual authority must not contain archival_vector")
-        else:
-            for field in ("source_sha256", "source_media_type", "source_dimensions"):
-                if data.get(field) in (None, ""):
-                    errors.append(f"source-derived visual authority requires {field}")
-            archival = data.get("archival_vector")
-            if not isinstance(archival, dict):
-                errors.append("source-derived visual authority requires archival_vector")
-            else:
-                if archival.get("source_payload_embedded") is not False:
-                    errors.append("archival vector must not embed raster payload")
-                if archival.get("external_raster_reference") is not False:
-                    errors.append("archival vector must not reference external raster")
-
-    if kind == "semantic-region-map":
-        region_ids = [str(item.get("region_id") or "") for item in data.get("regions", []) if isinstance(item, dict)]
-        if len(region_ids) != len(set(region_ids)):
-            errors.append("semantic-region-map region IDs must be unique")
-        width = float(_mapping(data.get("coordinate_space")).get("width") or 0)
-        height = float(_mapping(data.get("coordinate_space")).get("height") or 0)
-        for index, region in enumerate(data.get("regions", [])):
-            if not isinstance(region, dict):
-                continue
-            box = region.get("bounding_box", {})
-            if isinstance(box, dict) and (
-                float(box.get("x") or 0) + float(box.get("width") or 0) > width
-                or float(box.get("y") or 0) + float(box.get("height") or 0) > height
-            ):
-                errors.append(f"regions[{index}]: bounding box exceeds coordinate space")
-
-    if kind == "visual-evidence-bundle":
-        artifacts = [item for item in data.get("artifacts", []) if isinstance(item, dict)]
-        artifact_ids = [str(item.get("artifact_id") or "") for item in artifacts]
-        if len(artifact_ids) != len(set(artifact_ids)):
-            errors.append("visual-evidence-bundle artifact IDs must be unique")
-        roles = {str(item.get("role") or "") for item in artifacts}
-        required_roles = {
-            "faithful-archival-vector", "vectorization-result", "semantic-region-map",
-            "subject-mask", "structural-line-tone", "color-audit", "saturation-rescue",
-            "specular-audit", "palette-probes", "audit-extraction-set",
-            "runtime-attachment-build",
-        }
-        missing_roles = sorted(required_roles - roles)
-        extra_roles = sorted(roles - required_roles)
-        if missing_roles:
-            errors.append(f"visual-evidence-bundle omits three-layer roles: {missing_roles}")
-        if extra_roles:
-            errors.append(f"visual-evidence-bundle has unknown roles: {extra_roles}")
-        svg_roles = {
-            "faithful-archival-vector", "subject-mask", "structural-line-tone",
-            "color-audit", "saturation-rescue", "specular-audit",
-        }
-        for index, item in enumerate(artifacts):
-            role = str(item.get("role") or "")
-            media_type = str(item.get("media_type") or "")
-            expected = "image/svg+xml" if role in svg_roles else "application/json"
-            if media_type != expected:
-                errors.append(f"artifacts[{index}]: {role} requires {expected}")
-        layers = data.get("layers")
-        if not isinstance(layers, dict) or set(layers) != {"A", "B", "C"}:
-            errors.append("visual-evidence-bundle must declare Layers A, B, and C")
-
-    if kind == "appearance-variant-contract":
-        if data.get("variant_class") == "grooming" and not isinstance(data.get("growth_geometry"), dict):
-            errors.append("grooming appearance variant requires growth_geometry")
-
-    if kind == "visual-state-projection":
-        resolved = data.get("resolved_morphology", {})
-        if isinstance(resolved, dict):
-            visible_ids = [str(item.get("feature_id") or "") for item in resolved.get("visible_feature_instances", []) if isinstance(item, dict)]
-            if len(visible_ids) != len(set(visible_ids)):
-                errors.append("visual-state-projection resolved morphology feature IDs must be unique")
-            hidden_ids = [str(item) for item in resolved.get("hidden_or_out_of_frame_feature_refs", [])]
-            overlap = sorted(set(visible_ids) & set(hidden_ids))
-            if overlap:
-                errors.append(f"visual-state-projection morphology cannot be both visible and hidden: {overlap}")
-            measurement_ids = [
-                str(item.get("measurement_id") or "")
-                for item in resolved.get("load_bearing_part_measurements", [])
-                if isinstance(item, dict)
-            ]
-            if len(measurement_ids) != len(set(measurement_ids)):
-                errors.append("resolved morphology measurement IDs must be unique")
-            inventory = resolved.get("inventory_proof", {})
-            if isinstance(inventory, dict):
-                if inventory.get("declared_visible_count") != len(visible_ids):
-                    errors.append("resolved morphology declared_visible_count differs from visible feature count")
-                if inventory.get("declared_hidden_count") != len(hidden_ids):
-                    errors.append("resolved morphology declared_hidden_count differs from hidden feature count")
-        for group_name in ("visible_identity_features", "visible_state_deltas"):
-            for index, item in enumerate(data.get(group_name, [])):
-                if not isinstance(item, dict):
-                    continue
-                if item.get("priority") == "signature" and not item.get("carriers"):
-                    errors.append(f"{group_name}[{index}]: visible signature item requires carriers")
-
-    if kind == "observed-render-state" and data.get("canonized") is not False:
-        errors.append("observed-render-state cannot canonize output automatically")
-
-    if kind == "reference-bundle-plan":
-        assets = [item for item in data.get("assets", []) if isinstance(item, dict)]
-        asset_ids = [str(item.get("asset_id")) for item in assets]
-        if len(asset_ids) != len(set(asset_ids)):
-            errors.append("reference-bundle-plan asset IDs must be unique")
-        render_spec_files = [str(item.get("render_spec_file")) for item in assets]
-        if len(render_spec_files) != len(set(render_spec_files)):
-            errors.append("reference-bundle-plan render specification files must be unique")
-        render_spec_hashes = [str(item.get("render_spec_sha256")) for item in assets]
-        if len(render_spec_hashes) != len(set(render_spec_hashes)):
-            errors.append("reference-bundle-plan render_spec_sha256 values must be unique")
-        if data.get("unresolved_requirements"):
-            errors.append("reference-bundle-plan has unresolved coverage requirements")
-        expected_matrix: dict[str, list[str]] = {}
-        for asset in assets:
-            asset_id = asset.get("asset_id")
-            requirement_ids = asset.get("coverage_requirement_ids")
-            if not isinstance(asset_id, str) or not isinstance(requirement_ids, list):
-                continue
-            for requirement_id in requirement_ids:
-                if isinstance(requirement_id, str):
-                    expected_matrix.setdefault(requirement_id, []).append(asset_id)
-        if data.get("coverage_matrix") != expected_matrix:
-            errors.append(
-                "reference-bundle-plan coverage_matrix must exactly match the ordered "
-                "asset coverage_requirement_ids projection"
-            )
 
     if kind == "state-lineage":
         mode = data.get("mode")

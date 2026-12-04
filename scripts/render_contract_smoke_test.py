@@ -745,15 +745,18 @@ class ExternalPackGuidanceTests(unittest.TestCase):
                 studio = self.root / ('studio-' + model_id)
                 studio.mkdir(exist_ok=True)
                 output = self.command('execution_routes.py','read','generation','--execution','external','--feature','prompt-dialect',
-                    '--model',model,*service,'--root',str(studio),'--page-bytes','32768').stdout
+                    '--model',model,*service,'--root',str(studio)).stdout
                 indexed = json.loads(output)
                 self.assertEqual(indexed['mode'], 'index')
                 self.assertEqual(indexed['body'], [])
                 self.assertIsNone(indexed['reading'])
                 model_source = next(item for item in indexed['index'] if item['kind'] == 'model')
                 self.assertEqual(model_source['path'], 'model-guidance/' + model_id)
-                argv = indexed['actions']['all']['argv']
+                # Split the final model card across two real CLI invocations.
+                budget = indexed['remaining_bytes'] - model_source['size'] // 2
+                argv = [*indexed['actions']['all']['argv'], '--page-bytes', str(budget)]
                 model_bytes = b''
+                model_segments = 0
                 for page_number in range(64):
                     completed = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
                         encoding='utf-8', timeout=60)
@@ -761,6 +764,7 @@ class ExternalPackGuidanceTests(unittest.TestCase):
                     result = json.loads(completed.stdout)
                     for body in result['body']:
                         if body['metadata']['kind'] == 'model':
+                            model_segments += 1
                             self.assertEqual(body['metadata']['start'], len(model_bytes))
                             model_bytes += body['text'].encode('utf-8')
                             self.assertEqual(body['metadata']['end'], len(model_bytes))
@@ -770,6 +774,7 @@ class ExternalPackGuidanceTests(unittest.TestCase):
                 else:
                     self.fail('Returned continuation commands did not finish the model-scoped route reading')
                 self.assertGreater(page_number, 0)
+                self.assertEqual(model_segments, 2)
                 self.assertEqual(result['metadata']['route'], 'generation')
                 self.assertTrue(result['reading']['key'])
                 self.assertIsNone(result['actions']['continue'])

@@ -403,7 +403,13 @@ class OperationTests(unittest.TestCase):
         import execution_contract as c
         root = self.new_studio(); self._fake_operation(root, 'exported')
         out = root/'exports/diagnostics'
-        with patch.object(c, '_rename_exclusive', side_effect=OSError(errno.EXDEV, 'Invalid cross-device link')), \
+        rename = c._rename_exclusive
+        def cross_device(staging, target):
+            if target == out:
+                raise OSError(errno.EXDEV, 'Invalid cross-device link')
+            rename(staging, target)
+
+        with patch.object(c, '_rename_exclusive', cross_device), \
                 self.assertRaises(ProductionError) as caught:
             ops.export_logs(root, out)
         told = caught.exception.diagnostic
@@ -411,7 +417,9 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(told.details, {'published': False, 'actual': {'errno': errno.EXDEV, 'winerror': None}})
         self.assertIn('run logs-export again', told.required_action)
         self.assertEqual(list(out.parent.iterdir()), [])
-        def another_writer(_staging, target):
+        def another_writer(staging, target):
+            if target != out:
+                return rename(staging, target)
             Path(target).mkdir(); (Path(target)/'theirs.txt').write_text('another export', encoding='utf-8')
             raise FileExistsError(errno.EEXIST, 'File exists', str(target))
         with patch.object(c, '_rename_exclusive', another_writer), self.assertRaises(ProductionError) as caught:

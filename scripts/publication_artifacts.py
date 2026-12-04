@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 import execution_contract as c
@@ -204,18 +205,35 @@ class StagedArtifacts(ArtifactSet):
     """
 
     def _write(self, path: Path, raw: bytes, *, replace: bool) -> None:
-        c.atomic(path, raw, replace=replace, durable=False)
+        if replace:
+            c.atomic(path, raw, replace=True, durable=False)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        c._create(path, raw, durable=False)
+        c.register_write(path, raw)
 
     def flush_files(self) -> None:
         """Persist every declared file before publishing the tree or its links."""
+        paths = []
         for name in sorted(self._files):
             path = c.local(self.root, name)
             if not path.is_file():
                 self._invalid('A staged artifact is not a regular file.', path=name)
+            paths.append(path)
+
+        def flush(path: Path) -> None:
             # Windows requires write access when flushing file buffers. The
             # owner created these private files; opening them never truncates.
             with path.open('r+b' if os.name == 'nt' else 'rb') as stream:
                 os.fsync(stream.fileno())
+
+        if len(paths) <= 1:
+            for path in paths:
+                flush(path)
+            return
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for _ in pool.map(flush, paths):
+                pass
 
     def flush_directories(self, *, controls=()) -> None:
         directories = {'.'}

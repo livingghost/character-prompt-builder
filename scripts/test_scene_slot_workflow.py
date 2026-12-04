@@ -27,6 +27,8 @@ from test_production_review import ReviewCase
 
 
 class SceneSlotWorkflowTests(ReviewCase):
+    share_prepared_case = True
+
     def move(self, destination: str) -> dict:
         decision = studio_placement.draft(self.root, 'robot', self.iteration, destination)
         decision.update(by=fixture.ACTOR, at='2000-01-02T00:00:00Z',

@@ -40,23 +40,45 @@ class StatusViewTests(unittest.TestCase):
     def build_case(base):
         return fixtures.create(base / 'studio', base / 'runtime'), {}
 
+    @staticmethod
+    def capture(root):
+        run = workflow.prepare(root, 'task.json')['run']
+        result = execution.execute(root, run, decisions_file=decisions(root, run))
+        return run, result['runs'][0]['candidates'][0]
+
+    @classmethod
+    def build_captured(cls, base):
+        from studio_activity import operation
+        with operation(base / 'studio'):
+            case, _ = cls.build_case(base)
+            return case, cls.capture(case['root'])
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.template = fixtures.CaseTemplate.for_class(cls, cls.build_case)
+        cls.captured_template = fixtures.CaseTemplate.for_class(cls, cls.build_captured)
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        base = Path(temporary.name)
-        self.base = base
-        self.case, _ = fixtures.CaseTemplate.for_test(
-            self, base, self.build_case, getattr(type(self), 'template', None))
-        self.root = self.case['root']
+        self.base = Path(temporary.name)
+        self._case = None
+
+    @property
+    def case(self):
+        if self._case is None:
+            self._case, _ = fixtures.CaseTemplate.for_test(
+                self, self.base, self.build_case, getattr(type(self), 'template', None))
+        return self._case
+
+    @property
+    def root(self):
+        return self.case['root']
 
     def cli(self, *arguments):
-        result = subprocess.run([sys.executable, str(Path(production_workflow_cli.__file__)), *arguments],
-            capture_output=True, text=True, encoding='utf-8', env=dict(os.environ), check=False)
+        result = production_fixtures.run_entrypoint(
+            [sys.executable, production_workflow_cli.__file__, *arguments], cwd=Path.cwd())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
@@ -65,9 +87,11 @@ class StatusViewTests(unittest.TestCase):
         return action_values(report, report['runs'][0]['next_action'])
 
     def captured(self):
-        run = workflow.prepare(self.root, 'task.json')['run']
-        result = execution.execute(self.root, run, decisions_file=decisions(self.root, run))
-        return run, result['runs'][0]['candidates'][0]
+        if self._case is not None:
+            return self.capture(self.root)
+        self._case, result = fixtures.CaseTemplate.for_test(
+            self, self.base, self.build_captured, getattr(type(self), 'captured_template', None))
+        return result
 
     def review(self, run, candidate, *, assessed=True, conclusion='The observed fixture is retained.'):
         value = workflow.draft_review(self.root, run, candidate)

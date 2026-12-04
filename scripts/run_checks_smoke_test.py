@@ -141,13 +141,13 @@ class Runner(unittest.TestCase):
             json.dumps({"fixture": "synthetic runner source inventory"}) + "\n", encoding="utf-8")
         return source
 
-    def run_quietly(self, selected, jobs, *, source=None):
+    def run_quietly(self, selected, jobs, *, source=None, precompile=True):
         source = self.runner_source() if source is None else source
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed), \
                 mock.patch.object(run_checks, "ROOT", source), \
                 mock.patch.object(run_checks, "DEFAULT_PACK_STATE", source / "config/default-pack-state.json"):
-            code = run_checks.run(selected, jobs=jobs, out=self.out)
+            code = run_checks.run(selected, jobs=jobs, out=self.out, precompile=precompile)
         return code, printed.getvalue()
 
     def source_with_nonrelease_pack(self):
@@ -170,7 +170,7 @@ class Runner(unittest.TestCase):
             encoding="utf-8")
         with mock.patch.object(run_checks, "ROOT", source), \
                 mock.patch.object(run_checks, "SCRIPTS", source / "scripts"), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()) as console:
             for method, expected in (("test_selected", 0), ("test_absent", 1)):
                 with self.subTest(method=method):
                     name = "test_focused.Focus." + method
@@ -179,7 +179,11 @@ class Runner(unittest.TestCase):
                     summary = json.loads((out / "summary.json").read_bytes())
                     self.assertEqual(summary["bytecode_files"], 0)
                     self.assertEqual([(row["label"], row["exit"]) for row in summary["commands"]], [(name, expected)])
-                    self.assertIn("Ran 1 test", Path(summary["commands"][0]["log"]).read_text(encoding="utf-8"))
+                    log = Path(summary["commands"][0]["log"]).read_text(encoding="utf-8")
+                    self.assertIn("Ran 1 test", log)
+                    if expected == 0:
+                        self.assertIn("Slowest test durations", log)
+                        self.assertIn("test method including setup and cleanup: ", console.getvalue())
 
     def test_commands_run_at_the_same_time(self):
         folder = self.work / "barrier"
@@ -326,15 +330,17 @@ class Runner(unittest.TestCase):
         selected = [preparation,
                     ("explicit reader", [sys.executable, probe, run_checks.PACK_RUNTIME, str(barrier), "first"]),
                     ("default reader", [sys.executable, probe, "", str(barrier), "second"])]
-        code, printed = self.run_quietly(selected, jobs=2, source=ROOT)
-        self.assertEqual(code, 0, printed)
-        summary = json.loads((self.out / "summary.json").read_text(encoding="utf-8"))
-        seed = Path(summary["commands"][0]["runtime_home"])
-        self.assertIsNone(summary["commands"][0]["runtime_seed"])
+        self.out.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            commands = run_checks._run(selected, jobs=2, child_workers=1, out=self.out, root=ROOT)
+        for command in commands:
+            self.assertEqual(command['exit'], 0, Path(command['log']).read_text(encoding='utf-8'))
+        seed = Path(commands[0]["runtime_home"])
+        self.assertIsNone(commands[0]["runtime_seed"])
         self.assertEqual(json.loads((seed / "pack-state.json").read_text(encoding="utf-8")),
                          json.loads((ROOT / "config/default-pack-state.json").read_text(encoding="utf-8")))
         for index, owner in ((2, "first"), (3, "second")):
-            command = summary["commands"][index - 1]
+            command = commands[index - 1]
             self.assertEqual(command["runtime_seed"], str(seed))
             observed = json.loads((self.out / f"{index:03d}.log").read_text(encoding="utf-8"))
             self.assertEqual(observed["home"], command["runtime_home"])
@@ -357,7 +363,8 @@ class Runner(unittest.TestCase):
         original = {path: path.read_bytes() for path in (owner_state, pack / "pack.json", pack / "records/record.json")}
         probe = self.program("catalog", CATALOG)
         with mock.patch.dict(os.environ, {"CPB_HOME": str(owner_home)}):
-            code, printed = self.run_quietly([("catalog", [sys.executable, probe])], jobs=1, source=source)
+            code, printed = self.run_quietly([("catalog", [sys.executable, probe])], jobs=1,
+                                             source=source, precompile=False)
         self.assertEqual(code, 0, printed)
         observed = json.loads((self.out / "001.log").read_text(encoding="utf-8"))
         metadata = run_checks.load_package_metadata(source)
@@ -624,7 +631,7 @@ class Inventory(unittest.TestCase):
 
     def test_case_selection_names_a_method_in_one_of_the_listed_test_modules(self):
         name = "run_checks_smoke_test.Inventory.test_list_prints_every_command_without_running_one"
-        self.assertEqual(["cd scripts && python -m unittest -v " + name], self.list_output("--case", name))
+        self.assertEqual(["cd scripts && python -m unittest -v --durations=1 " + name], self.list_output("--case", name))
         for options in (["--case", "test_missing.Tests.test_work"], ["--case", "run_checks_smoke_test.Inventory"],
                         ["--case", name, "--only", "smoke"]):
             with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

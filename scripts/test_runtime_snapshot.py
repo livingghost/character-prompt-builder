@@ -165,42 +165,25 @@ class RuntimeMembershipTests(unittest.TestCase):
             with self.assertRaisesRegex(ProductionError,'RUNTIME_SNAPSHOT_CORRUPT'):
                 runtime_snapshot.acquire_runtime(directory,descriptor,previous=owned)
 
-    def test_route_reads_owned_resource_bytes_without_catalogue_or_source_reopens(self):
-        import route_reading
-        from knowledge_documents import record_path
-        from live_source_read import LiveSourceRead
-        directory,descriptor=self.snapshot('named-resources')
-        payload=c.load(directory/'snapshot.json')
-        payload['resources']={}
-        for name,value in [('prompt-writing-guide',{'sections':[]}),('prompt-dialects',{'dialects':[]})]:
-            relative='resources/'+name+'.json'
-            raw=c.encoded(value)
-            c.atomic(directory/'packs'/fixtures.PACK_ID/relative,raw)
-            payload['packs'][0]['files'].append({'path':relative,'sha256':c.digest(raw),'size':len(raw)})
-            payload['resources'][name]={'pack_id':fixtures.PACK_ID,'path':relative,'media_type':'application/json'}
-        c.atomic(directory/'snapshot.json',c.encoded(payload),replace=True)
-        descriptor['sha256']=c.content_id(payload)
-        skill=self.base/'synthetic-skill'
-        manifest={'routes':{'synthetic':{'default_operation':'prepare','features':['prompt-dialect'],'reads':['guide'],'stages':[]}},
-                  'features':{'prompt-dialect':{'reads':[],'source_roles':[]}},
-                  'operation_contexts':{'prepare':{'reads':[], 'executions':{'dispatcher':[]}}}}
-        guide={'sections':[{'id':'route','body':'Complete synthetic route.\n'}]}
-        inputs={'config/execution-routes.json':c.encoded(manifest),
-                record_path('guide'):c.encoded(guide)}
-        for path,raw in inputs.items():c.atomic(skill/path,raw)
-        sources=LiveSourceRead(self.root,skill,[{'space':'skill','path':path} for path in inputs])
+    def test_request_resource_uses_its_acquired_bytes_until_forced_verification(self):
+        directory, descriptor = self.snapshot('named-resource')
+        payload = c.load(directory / 'snapshot.json')
+        name, relative = 'service-profiles', 'resources/service.json'
+        raw = c.encoded({'service': 'synthetic'})
+        member = directory / 'packs' / fixtures.PACK_ID / relative
+        c.atomic(member, raw)
+        payload['packs'][0]['files'].append({'path': relative, 'sha256': c.digest(raw), 'size': len(raw)})
+        payload['resources'] = {name: {'pack_id': fixtures.PACK_ID, 'path': relative, 'media_type': 'application/json'}}
+        c.atomic(directory / 'snapshot.json', c.encoded(payload), replace=True)
+        descriptor['sha256'] = c.content_id(payload)
         with read_context.public_call():
-            owned=runtime_snapshot.acquire_runtime(directory,descriptor)
-            removed=directory/'packs'/fixtures.PACK_ID/'resources/prompt-writing-guide.json'
-            removed.unlink()
-            with patch.object(c,'read',side_effect=AssertionError('route reopened acquired bytes')), \
-                    patch.object(route_reading,'_live_resource_reader',side_effect=AssertionError('route rebuilt a catalogue')):
-                reading,bodies=route_reading.capture('synthetic',execution='dispatcher',root=skill,
-                    resource_reader=owned.read_resource,read_source=sources.skill_bytes)
-            self.assertEqual(reading['resources']['prompt-writing-guide']['status'],'present')
-            self.assertEqual(len(bodies),3)
-            with self.assertRaisesRegex(ProductionError,'PINNED_RESOURCE_MISSING'):
-                runtime_snapshot.acquire_runtime(directory,descriptor,force_verify=True)
+            owned = runtime_snapshot.acquire_runtime(directory, descriptor)
+            member.unlink()
+            origin, actual = owned.read_resource(name)
+            self.assertEqual(actual, raw)
+            self.assertEqual(origin['source_pack'], fixtures.PACK_ID)
+            with self.assertRaisesRegex(ProductionError, 'PINNED_RESOURCE_MISSING'):
+                runtime_snapshot.acquire_runtime(directory, descriptor, force_verify=True)
 
     def test_file_flush_failure_keeps_the_private_stage_without_shared_objects(self):
         from publication_artifacts import StagedArtifacts
@@ -449,16 +432,24 @@ class RuntimeSnapshotTests(unittest.TestCase):
             with self.assertRaisesRegex(ProductionError,'RUNTIME_SNAPSHOT_CORRUPT'):
                 runtime_snapshot.acquire_runtime(directory,self.descriptor,force_verify=True)
 
-    def test_run_binds_the_model_service_and_guides_it_used(self):
+    def test_run_fixes_execution_inputs_and_reads_writing_guidance_from_the_pack(self):
         binding = self.descriptor['binding']
         self.assertEqual((binding['model'], binding['service']), (fixtures.MODEL_ID, 'synthetic'))
         self.assertEqual([(row['id'], row['role'], row['pack'], row['path']) for row in binding['records']],
                          [(fixtures.MODEL_ID, 'model', fixtures.PACK_ID, 'records/models.json')])
         roles = {(row['name'], row['role'], row['pack']) for row in binding['resources']}
-        self.assertTrue({('service-profiles', 'service', fixtures.PACK_ID),
-                         ('prompt-writing-guide', 'guide', COMMONS)} <= roles, roles)
-        payload = runtime_snapshot.read(runtime_snapshot.path(self.root, self.descriptor), self.descriptor)
+        self.assertIn(('service-profiles', 'service', fixtures.PACK_ID), roles)
+        self.assertFalse({'prompt-writing-guide', 'prompt-dialects', 'model-selection-preferences'} & {name for name, _, _ in roles})
+        snapshot = runtime_snapshot.path(self.root, self.descriptor)
+        payload = runtime_snapshot.read(snapshot, self.descriptor)
         pinned = {(pack['pack_id'], item['path']): item['sha256'] for pack in payload['packs'] for item in pack['files']}
+        self.assertFalse(any('prompt-writing-guide' in path for _, path in pinned))
+        import route_reading
+        _, original = route_reading._live_resource_reader()('prompt-writing-guide')
+        rule = c.decode(original)['sections'][0]['rules'][0].encode()
+        for path in self.root.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(rule, path.read_bytes(), str(path.relative_to(self.root)))
         for row in runtime_snapshot.dependencies(binding):
             self.assertEqual(pinned[(row['pack'], row['path'])], row['sha256'])
         self.assertNotIn('warnings', payload)
@@ -478,7 +469,7 @@ class RuntimeSnapshotTests(unittest.TestCase):
         target={'model_id':fixtures.MODEL_ID,'offering':{'service':'synthetic'}}
         projection={'retrieval_record':{'elements':[]},'input_snapshots':{}}
         checked,none=runtime_snapshot.capture_compilation(source,None,target=target,package=projection,
-            reading_resources={},evidence_bytes=evidence)
+            evidence_bytes=evidence)
         self.assertIsNone(none)
         for relative in values:
             (self.case['pack']/relative).unlink()
@@ -486,7 +477,7 @@ class RuntimeSnapshotTests(unittest.TestCase):
         # Pack text belongs to the acquired inputs even if its live path
         # disappears; the publication boundary must reject that drift.
         descriptor,owned=runtime_snapshot.capture_compilation(source,destination,target=target,package=projection,
-            reading_resources={},evidence_bytes=evidence)
+            evidence_bytes=evidence)
         self.assertEqual(checked,descriptor)
         expected={(fixtures.PACK_ID,relative) for relative in values}
         self.assertEqual({(row['pack'],row['path']) for row in descriptor['binding']['evidence']},expected)
@@ -501,8 +492,7 @@ class RuntimeSnapshotTests(unittest.TestCase):
         with self.assertRaisesRegex(ProductionError,'RECORD_NOT_FOUND'):
             runtime_snapshot.capture_compilation(source,destination,
                 target={'model_id':fixtures.MODEL_ID,'offering':{'service':'synthetic'}},
-                package={'input_snapshots':{'@pack/'+fixtures.PACK_ID+'/resources/missing.json':{}}},
-                reading_resources={})
+                package={'input_snapshots':{'@pack/'+fixtures.PACK_ID+'/resources/missing.json':{}}})
         self.assertFalse(destination.exists())
 
     @fixtures.cold_case
@@ -767,8 +757,13 @@ class RuntimeSnapshotTests(unittest.TestCase):
             self.assertEqual(workflow.load_run(self.root, edited_run)[1]['runtime_snapshot']['sha256'],
                              workflow.load_run(self.root, cold_run)[1]['runtime_snapshot']['sha256'])
             descriptor = workflow.load_run(self.root, edited_run)[1]['runtime_snapshot']
-            view = runtime_snapshot.path(self.root, descriptor) / 'packs' / COMMONS / 'pack.json'
-            self.assertTrue(os.path.samefile(view, objects / c.sha256_file(view)))
+            directory = runtime_snapshot.path(self.root, descriptor)
+            packs = runtime_snapshot.read(directory, descriptor)['packs']
+            self.assertTrue(packs)
+            for pack in packs:
+                for item in pack['files']:
+                    view = directory / 'packs' / pack['pack_id'] / item['path']
+                    self.assertTrue(os.path.samefile(view, objects / item['sha256']))
         self.assertEqual(len({cold_run, warm_run, edited_run}), 3)
 
     def test_file_system_without_hard_links_stores_complete_copies(self):

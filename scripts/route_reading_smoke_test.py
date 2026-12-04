@@ -683,17 +683,19 @@ class ReadingTests(unittest.TestCase):
         retained = cls.__dict__.get('_paged_installation')
         if retained is not None:
             return retained
-        from package import copy_runtime_tree
-        from package_metadata import load_package_metadata
-        from production_fixtures import prepare_fixture_bytecode
+        import shutil
 
         temporary = tempfile.TemporaryDirectory(prefix='cpb-paged-installation-')
         cls.addClassCleanup(temporary.cleanup)
         base = Path(temporary.name)
         installation = base / "Synthetic installation with spaces and an apostrophe's"
-        metadata = load_package_metadata(r.ROOT)
-        copy_runtime_tree(r.ROOT, installation, metadata.release_include,
-                          exclude_names=metadata.release_exclude_names)
+        shutil.copytree(r.ROOT / 'scripts', installation / 'scripts',
+                        ignore=shutil.ignore_patterns('__pycache__', 'test_*.py', '*_test.py', '*_fixtures.py'))
+        for relative in ('config/pack-initialization.json', 'config/default-pack-state.json',
+                         'schemas/pack-state.schema.json'):
+            target = installation / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(r.ROOT / relative, target)
         documents = {
             'references/testing/paged-operation': ('operation', 140),
             'references/testing/paged-route': ('route', 90),
@@ -702,19 +704,12 @@ class ReadingTests(unittest.TestCase):
         for identifier, (section, repeats) in documents.items():
             body = ('# Synthetic ' + section + ' reading\n\n' + (PARAGRAPH + '\n') * repeats).encode('utf-8')
             _write_document(installation, identifier, _section(section, body))
-        manifest = c.load(installation / 'config/execution-routes.json')
+        manifest = c.load(r.ROOT / 'config/execution-routes.json')
         manifest['operation_contexts']['author']['reads'] = ['references/testing/paged-operation']
         manifest['operation_contexts']['author']['executions']['authored'] = []
         manifest['routes']['development']['reads'] = ['references/testing/paged-route']
         manifest['features']['studio']['reads'] = ['references/testing/paged-studio']
         (installation / 'config/execution-routes.json').write_bytes(c.encoded(manifest))
-        prepare_fixture_bytecode(r.ROOT, installation)
-        built = subprocess.run([sys.executable, str(installation / 'scripts/rebuild_metadata.py')],
-            cwd=installation, env={**os.environ, 'CPB_HOME': str(base / 'metadata-home'),
-                                   'PYTHONDONTWRITEBYTECODE': '1'},
-            capture_output=True, text=True, encoding='utf-8', check=False)
-        if built.returncode:
-            raise RuntimeError('Synthetic reading installation failed: ' + built.stdout + built.stderr)
         cls._paged_installation = installation
         cls.addClassCleanup(delattr, cls, '_paged_installation')
         return installation
@@ -775,7 +770,8 @@ class ReadingTests(unittest.TestCase):
         second_cwd.mkdir()
         home = self.root / 'initial default home'
         environment = {k: v for k, v in os.environ.items() if k != 'CPB_READS_LEDGER'}
-        environment.update(CPB_HOME=str(home), PATH='', PYTHONDONTWRITEBYTECODE='1')
+        environment.update(CPB_HOME=str(home), PATH='')
+        environment.pop('PYTHONDONTWRITEBYTECODE', None)
         page_bytes = 8192
         base = [sys.executable, str(installation / 'scripts/execution_routes.py'), 'read']
         start = [*base, 'development', '--execution', 'authored', '--all', '--page-bytes', str(page_bytes)]
@@ -1620,7 +1616,7 @@ class ReadingTests(unittest.TestCase):
             r.read_page(route='generation', execution='dispatcher', root=self.root, ledger=self.ledger,
                         stream=io.StringIO(), known_reading_keys=[issued['reading_key']])
 
-    def test_paged_output_failure_leaves_only_replayable_start_without_issuance(self):
+    def test_failed_first_output_resumes_the_selection_from_zero_without_recording_a_page(self):
         class Broken(io.StringIO):
             def flush(self):
                 raise OSError('synthetic sink closed')
@@ -1631,9 +1627,8 @@ class ReadingTests(unittest.TestCase):
         snapshots = list((self.ledger.parent / 'reading-snapshots').glob('*/snapshot.json'))
         self.assertEqual(len(snapshots), 1)
         pages = list((snapshots[0].parent / 'pages').glob('*.json'))
-        self.assertEqual(len(pages), 1)
-        self.assertEqual(c.load(pages[0])['from'], c.load(pages[0])['to'])
-        result = r.read_page(cursor=snapshots[0].parent.name + ':' + pages[0].stem,
+        self.assertEqual(pages, [])
+        result = r.read_page(snapshot_id=snapshots[0].parent.name,
                              root=self.root, ledger=self.ledger, stream=io.StringIO(), page_bytes=10000)
         self.assertEqual(result['body'][0]['metadata']['start'], 0)
         self.assertIsNotNone(result['reading'])
@@ -1947,7 +1942,7 @@ class ReadingTests(unittest.TestCase):
         self.assertNotEqual(complete['reading']['key'],first['reading']['key'])
 
     def test_unicode_paging_is_lossless(self):
-        raw=_section('work', (PARAGRAPH+' café\n').encode())
+        raw=_section('work', (PARAGRAPH+' cafﾃｩ\n').encode())
         _write_document(self.root, 'notes/work', raw)
         stream=io.StringIO();result=r.read_page(route='generation',page_bytes=13,root=self.root,ledger=self.ledger,stream=stream, execution='dispatcher')
         ranges=list(result['delivered'])
@@ -2274,32 +2269,18 @@ class SectionIdentityBoundaryTests(unittest.TestCase):
         self.assertEqual(reused['body'], [])
         self.assertEqual(reused['progress']['reused_bytes'], reused['progress']['required_bytes'])
 
-    def test_reuse_checks_every_witness_and_separates_identical_hashes_in_different_stores(self):
+    def test_current_matching_delivery_can_be_reused_from_either_known_key(self):
         first = r.issue('generation', execution='dispatcher', root=self.root,
                         ledger=self.ledger, stream=io.StringIO())
-        second = r.read_page(route='generation', execution='dispatcher', root=self.root,
-            ledger=self.ledger, stream=io.StringIO())
-        section = _document(self.root, 'notes/work').section('work')
-        old_body = self.ledger.parent / 'reading-content/objects' / section.sha256
-        old_body.write_bytes(b'A damaged body in the earlier store.')
-        checked, acquire = [], r._section_content_available
-        def inspect(metadata, issuance, ledger, **kwargs):
-            available = acquire(metadata, issuance, ledger, **kwargs)
-            if metadata.get('document_id') == 'notes/work':
-                checked.append((issuance['key_sha256'], available))
-            return available
-        keys = [first['reading_key'], second['reading']['key']]
-        with patch.object(r, '_section_content_available', side_effect=inspect):
-            reused = r.read_page(route='generation', execution='dispatcher', root=self.root,
-                ledger=self.ledger, stream=io.StringIO(), known_reading_keys=keys, navigation=True)
-        self.assertEqual(checked, [(first['row']['key_sha256'], False),
-                                   (second['issued']['row']['key_sha256'], True)])
-        self.assertEqual(reused['remaining_bytes'], 0)
-        redelivered = r.read_page(route='generation', execution='dispatcher', root=self.root,
-            ledger=self.ledger, stream=io.StringIO(), known_reading_keys=list(reversed(keys)))
-        self.assertEqual([item['metadata']['section_id'] for item in redelivered['body']], ['work'])
-        self.assertEqual(redelivered['body'][0]['text'].encode('utf-8'), section.raw)
-        r.require_route_reading(r.draft_record(redelivered['issued']), root=self.root, ledgers=[self.ledger])
+        other = r.read_page(route='generation', execution='dispatcher', root=self.root,
+                            ledger=self.ledger, stream=io.StringIO())
+        keys = [first['reading_key'], other['reading']['key']]
+        for known in (keys, list(reversed(keys))):
+            current = r.read_page(route='generation', execution='dispatcher', root=self.root,
+                ledger=self.ledger, stream=io.StringIO(), known_reading_keys=known)
+            self.assertEqual(current['body'], [])
+            self.assertEqual(current['progress']['reused_bytes'], current['progress']['required_bytes'])
+            r.require_route_reading(r.draft_record(current['issued']), root=self.root, ledgers=[self.ledger])
 
     def test_reordered_sections_during_delivery_require_a_new_snapshot(self):
         sections = (_section('first', b'# First\nFirst body.\n') +
@@ -2742,17 +2723,13 @@ class ScopedReadingTests(unittest.TestCase):
         with self.assertRaises(r.ReadingSourcesChanged):
             self.finish(indexed)
 
-    def test_receipt_without_retained_bytes_cannot_prove_section_reuse(self):
-        manifest, acquired = r.capture('adoption', operation='adopt', execution='dispatcher', scope='studio-slot',
-                                      source_kind='production-candidate', root=self.root)
-        first = r._issue(manifest, self.ledger, bodies=[dict(metadata) for metadata, _ in acquired])
-        _write_document(self.root, self.document, _section('earlier-note', b'# Earlier note\nA new opening.\n\n') + self.raw)
-        same = self.start(known_reading_keys=[first['reading_key']])
-        self.assertEqual(same['progress']['reused_bytes'], 0)
-        self.assertEqual({row['metadata']['section_id'] for row in same['body']}, {'common', 'slot'})
-        subset = self.start(scope='sheet', known_reading_keys=[first['reading_key']])
-        self.assertEqual(subset['progress']['reused_bytes'], 0)
-        self.assertEqual({row['metadata']['section_id'] for row in subset['body']}, {'common', 'sheet'})
+    def test_scope_change_delivers_only_the_new_originals_to_a_context_with_a_completed_reading(self):
+        first = self.start(scope='studio-slot')
+        updated = self.start(scope='sheet', known_reading_keys=[first['reading']['key']])
+        self.assertGreater(updated['progress']['reused_bytes'], 0)
+        self.assertEqual([row['metadata']['section_id'] for row in updated['body']], ['sheet'])
+        fresh = self.start(scope='sheet')
+        self.assertEqual({row['metadata']['section_id'] for row in fresh['body']}, {'common', 'sheet'})
 
     def test_section_hash_edit_cannot_substitute_for_original_delivered_body_bytes(self):
         whole = r.issue('development', execution='dispatcher', root=self.root, ledger=self.ledger, stream=io.StringIO())
@@ -2768,52 +2745,34 @@ class ScopedReadingTests(unittest.TestCase):
             self.start(scope='sheet', known_reading_keys=[whole['reading_key']])
         self.assertEqual(len(self.ledger.read_text(encoding='utf-8').splitlines()), 1)
 
-    def test_missing_or_damaged_original_body_redelivers_sections_and_allows_fresh_reading(self):
-        for paged, damaged in ((False, False), (False, True), (True, False), (True, True)):
-            with self.subTest(paged=paged, damaged=damaged):
-                _write_document(self.root, self.document, self.raw)
-                if paged:
-                    initial = r.read_page(route='development', execution='dispatcher', root=self.root,
-                        ledger=self.ledger, stream=io.StringIO(), page_bytes=100000)
-                    whole = initial['issued']
-                    folder = self.ledger.parent / 'reading-snapshots' / initial['snapshot']
-                else:
-                    whole = r.issue('development', execution='dispatcher', root=self.root,
-                                    ledger=self.ledger, stream=io.StringIO())
-                    folder = self.ledger.parent / 'reading-content'
-                original = _document(self.root, self.document).section('common')
-                body_file = folder / 'objects' / original.sha256
-                if damaged:
-                    body_file.write_bytes(b'A damaged retained body.')
-                else:
-                    body_file.unlink()
-                _write_document(self.root, self.document, _section('earlier-note', b'# Earlier note\nUnrelated source maintenance.\n\n') + self.raw)
-                current = self.start(scope='sheet', known_reading_keys=[whole['reading_key']])
-                self.assertEqual([item['metadata']['section_id'] for item in current['body']], ['common'])
-                self.assertGreater(current['progress']['reused_bytes'], 0)
-                self.assertEqual(current['progress']['delivered_bytes'], original.size)
-                fresh = self.start(scope='sheet')
-                self.assertEqual(fresh['progress']['reused_bytes'], 0)
-                self.assertEqual(fresh['progress']['delivered_bytes'], fresh['progress']['required_bytes'])
-                if not paged:
-                    _write_document(self.root, self.document, self.raw)
-                    r.issue('development', execution='dispatcher', root=self.root,
-                            ledger=self.ledger, stream=io.StringIO())
-                    self.assertEqual(body_file.read_bytes(), original.raw)
+    def test_cursor_reads_the_originals_and_persists_only_delivery_positions(self):
+        first = self.start(scope='sheet', page_bytes=11)
+        last = r.read_page(cursor=first['cursor'], root=self.root, ledger=self.ledger,
+                           stream=io.StringIO(), page_bytes=10000)
+        actual = ''.join(item['text'] for page in (first, last) for item in page['body'])
+        original = _document(self.root, self.document)
+        self.assertEqual(actual.encode(), original.section('common').raw + original.section('sheet').raw)
+        self.assertEqual(last['issued']['row']['delivery']['snapshot'], first['snapshot'])
+        folder = self.ledger.parent / 'reading-snapshots' / first['snapshot']
+        for path in folder.rglob('*'):
+            if path.is_file():
+                self.assertEqual(path.suffix, '.json')
+                self.assertNotIn(b'The common condition.', path.read_bytes())
+        self.assertFalse((self.ledger.parent / 'reading-content').exists())
 
-    def test_lost_original_body_during_scoped_read_requires_redelivery(self):
-        whole = r.issue('development', execution='dispatcher', root=self.root, ledger=self.ledger, stream=io.StringIO())
-        _write_document(self.root, self.document, _section('earlier-note', b'# Earlier note\nUnrelated source maintenance.\n\n') + self.raw)
-        indexed = self.start(scope='sheet', navigation=True, known_reading_keys=[whole['reading_key']])
-        self.assertGreater(indexed['progress']['reused_bytes'], 0)
-        original = _document(self.root, self.document).section('common')
-        (self.ledger.parent / 'reading-content/objects' / original.sha256).unlink()
-        with self.assertRaisesRegex(ValueError, 'start the current reading again'):
-            self.finish(indexed)
-        recovered = self.start(scope='sheet', known_reading_keys=[whole['reading_key']])
-        self.assertEqual([item['metadata']['section_id'] for item in recovered['body']], ['common'])
-        self.assertGreater(recovered['progress']['reused_bytes'], 0)
-        self.assertEqual(recovered['progress']['delivered_bytes'], original.size)
+    def test_missing_original_stops_continuation_and_offers_restart(self):
+        first = self.start(scope='sheet', page_bytes=11)
+        (self.root / r.record_path(self.document)).unlink()
+        stream = io.StringIO()
+        with self.assertRaises(r.ReadingSourcesChanged):
+            r.read_page(cursor=first['cursor'], root=self.root, ledger=self.ledger,
+                        stream=stream, page_bytes=10000)
+        response = json.loads(stream.getvalue())
+        self.assertFalse(response['ok'])
+        self.assertIsNone(response['reading'])
+        self.assertIn('--restart', response['actions']['restart']['argv'])
+        _write_document(self.root, self.document, self.raw)
+        self.assertIsNotNone(self.start(scope='sheet')['issued'])
 
     def test_actual_curation_contracts_exclude_other_procedures_and_keep_recovery(self):
         expected = {
@@ -3415,8 +3374,28 @@ class TextReadingOutputTests(unittest.TestCase):
         result = self.command(words, stream=stream)
         text = stream.getvalue()
         controls = json.loads(text.rsplit('\n=== READING CONTROL ===\n', 1)[1])
-        response = c.load(Path(controls['response_file']))
+        response = c.load(Path(controls['response_file'])) if 'response_file' in controls else result
         return result, text, controls, response
+
+    def test_one_text_read_delivers_every_outstanding_section_in_order(self):
+        first = b'# First\n' + b'Opening material.\n' * 1200
+        middle = b'## Middle\nPreviously selected section.\n'
+        last = b'## Last\n' + b'Closing material.\n' * 1200
+        _write_document(self.root, 'notes/work',
+                        _section('first', first) + _section('middle', middle) + _section('last', last))
+        index = self.command(['generation', '--execution', 'dispatcher', '--root', str(self.root)])
+        scope = ['--root', str(self.root), '--snapshot', index['snapshot']]
+        self.command([*scope, '--section', 'notes/work#middle'])
+        _, output, controls, _ = self.displayed([*scope, '--all', '--view', 'text'])
+        self.assertIn(first.decode(), output)
+        self.assertIn(last.decode(), output)
+        self.assertLess(output.index(first.decode()), output.index(last.decode()))
+        self.assertNotIn(middle.decode(), output)
+        self.assertEqual(output.count('=== READING CONTROL ==='), 1)
+        self.assertEqual(controls['progress']['remaining_bytes'], 0)
+        self.assertIsNotNone(controls['reading']['key'])
+        self.assertIsNone(controls['next_action'])
+        self.assertNotIn('response_file', controls)
 
     def test_text_index_keeps_stable_section_ids_beside_duplicate_display_titles(self):
         raw = (_section('first-rule', b'# Repeated title\nFirst complete rule.\n\n') +
@@ -3426,7 +3405,7 @@ class TextReadingOutputTests(unittest.TestCase):
                                               '--root', str(self.root), '--view', 'text'])
         source = next(row for row in result['index'] if row['document_id'] == 'notes/work')
         _, text, controls, response = self.displayed([
-            *initial['actions']['index']['argv'][3:], '--index-source', source['selector']])
+            *initial['actions']['index']['argv'][3:], '--index-source', source['selector'], '--view', 'text'])
         display = json.loads(text.split('\n=== READING CONTROL ===\n', 1)[0])
         sections = display['sources'][0]['sections']
         self.assertEqual([row['section_id'] for row in sections], ['first-rule', 'second-rule'])
@@ -3441,7 +3420,7 @@ class TextReadingOutputTests(unittest.TestCase):
                'A path: source\\input.txt\r\n').encode('utf-8'))
         _write_document(self.root, 'notes/work', raw)
         expected = _document_bytes(self.root, 'notes/always') + _body_bytes(raw)
-        result, text, controls, response = self.displayed(['generation', '--execution', 'dispatcher',
+        result, text, controls, response = self.displayed(['generation', '--execution', 'dispatcher', '--response-dir', str(self.root / 'exports'),
             '--root', str(self.root), '--fresh-context', '--view', 'text', '--page-bytes', '80'])
         self.assertEqual(response['body'], [])
         self.assertIsNone(controls['reading'])
@@ -3492,6 +3471,8 @@ class TextReadingOutputTests(unittest.TestCase):
         self.assertNotEqual(fresh['reading_context'], first['reading_context'])
         self.assertEqual(controls['progress']['reused_bytes'], 0)
         self.assertTrue(response['body'])
+        self.assertNotIn('response_file', controls)
+        self.assertFalse((self.ledger.parent / 'reading-responses').exists())
 
     def test_text_display_preserves_source_newlines_on_a_translating_host(self):
         raw = _section('work', b'# Work\r\nOriginal CRLF.\r\nOriginal LF.\n')
@@ -3518,10 +3499,7 @@ class TextReadingOutputTests(unittest.TestCase):
         coverage = r.snapshot_coverage(snapshot_path.parent, c.load(snapshot_path))
         self.assertEqual(coverage['delivered_bytes'], 0)
         self.assertEqual(coverage['remaining_bytes'], coverage['total_bytes'])
-        saved = c.load(next((folder / 'reading-responses').glob('*.json')))
-        self.assertFalse(saved['ok'])
-        self.assertIsNone(saved['reading'])
-        self.assertIn('host body flush failed', saved['error'])
+        self.assertFalse((folder / 'reading-responses').exists())
 
     def test_failed_binding_displays_its_complete_repair_and_preserves_edits(self):
         original = self.choice_owner()
@@ -3538,15 +3516,15 @@ class TextReadingOutputTests(unittest.TestCase):
         self.assertIn('choices-changed', text)
         self.assertEqual(c.load(self.root / 'draft/choices.json'), changed)
 
-    def test_early_read_error_is_retained_and_printed_without_issuing(self):
+    def test_early_read_error_is_displayed_without_creating_a_file(self):
         stream = io.StringIO()
         with self.assertRaisesRegex(ValueError, 'unknown route'):
             self.command(['absent', '--execution', 'dispatcher', '--root', str(self.root),
                           '--all', '--view', 'text'], stream=stream)
         controls = json.loads(stream.getvalue().rsplit('\n=== READING CONTROL ===\n', 1)[1])
-        response = c.load(Path(controls['response_file']))
+        self.assertNotIn('response_file', controls)
         self.assertFalse(controls['ok'])
-        self.assertEqual(controls['error'], response['error'])
+        self.assertIn('unknown route', controls['error'])
         self.assertIsNone(controls['reading'])
         self.assertFalse(self.ledger.exists())
 
@@ -3637,7 +3615,6 @@ class TextReadingOutputTests(unittest.TestCase):
         import contextlib
         output = io.StringIO()
         display = r.TextReadingOutput(self.root / 'responses', output)
-        self.addCleanup(display.close)
         display.begin([], {})
         value = {'ok': True, 'mode': 'all', 'warnings': ['Synthetic evidence limitation.'],
                  'diagnostics': [{'code': 'synthetic-diagnostic', 'required_action': 'Inspect the selected source.',

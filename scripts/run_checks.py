@@ -488,6 +488,12 @@ def print_summary(summary: dict[str, Any], out: Path) -> None:
     print("slowest:")
     for item in sorted(results, key=lambda entry: entry["seconds"], reverse=True)[:10]:
         print(f"  {item['seconds']:7.1f}s  {item['command']}")
+    if len(results) == 1 and "--durations=1" in results[0]["command"] and results[0]["exit"] == 0:
+        lines = tail(results[0]["log"])
+        for index, line in enumerate(lines):
+            if line == "Slowest test durations" and index + 2 < len(lines):
+                print("test method including setup and cleanup: " + lines[index + 2].strip())
+                break
     for item in failed:
         status = "not run" if item["exit"] is None else f"exit {item['exit']}"
         print()
@@ -511,7 +517,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     selection.add_argument("--only", metavar="SUBSTRING",
                            help="run the suites or commands whose label or command contains SUBSTRING")
     selection.add_argument("--case", metavar="MODULE.CLASS.test_METHOD",
-                           help="run one unittest method from scripts/ in a private source copy, compiling imports on demand")
+                           help="run one unittest method in a private source copy and log its duration including setup and cleanup")
     parser.add_argument("--list", action="store_true", help="print the commands without running them")
     args = parser.parse_args(argv)
     if args.jobs is not None and args.jobs < 1:
@@ -522,7 +528,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("--case requires MODULE.CLASS.test_METHOD from a test module in scripts/")
         if parts[0] not in {path.stem for path in (*unittest_modules(), *suite_files())}:
             parser.error(f"no test module named {parts[0]!r} in scripts/")
-        selected = [(args.case, _python("-m", "unittest", "-v", args.case))]
+        selected = [(args.case, _python("-m", "unittest", "-v", "--durations=1", args.case))]
     else:
         selected = select(commands(), args.only)
         if not selected:

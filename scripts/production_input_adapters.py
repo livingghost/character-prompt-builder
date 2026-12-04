@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 from pathlib import Path
 
 import execution_contract as c
@@ -146,6 +147,10 @@ def configure_runtime(args, parser) -> dict:
     from catalog_retrieval.runtime import configure_pack_runtime
     runtime = resolve_pack_runtime(parser, args)
     configure_pack_runtime(runtime.settings)
+    from read_context import call_scope
+    scope = call_scope()
+    if scope is not None:
+        scope['editable-pack-runtime'] = runtime.settings
     return runtime_arguments(runtime.settings, pack_roots=runtime.pack_roots)
 
 
@@ -157,16 +162,33 @@ def runtime_arguments(settings, *, pack_roots=None) -> dict:
             'pack-root': [str(path) for path in roots]}
 
 
+@contextmanager
 def using_runtime(values: dict | None):
-    """Observe inputs within their selected runtime and restore the caller."""
-    from contextlib import nullcontext
+    """Share a selection inside one input operation and restore a different caller."""
     if not values:
-        return nullcontext()
-    from catalog_retrieval.runtime import using_pack_runtime
+        yield
+        return
+    from catalog_retrieval.runtime import selected_pack_settings, using_pack_runtime
     from pack_manager import default_settings
+    from read_context import call_scope
     settings = default_settings(state_file=Path(values['state-file']), cache_dir=Path(values['cache-dir']),
         managed_root=Path(values['managed-root']), extra_roots=[Path(path) for path in values.get('pack-root', [])])
-    return using_pack_runtime(settings)
+    scope = call_scope()
+    previous = scope.get('editable-pack-runtime') if scope is not None else None
+    if settings == previous and settings == selected_pack_settings():
+        yield
+        return
+    with using_pack_runtime(settings):
+        if scope is not None:
+            scope['editable-pack-runtime'] = settings
+        try:
+            yield
+        finally:
+            if scope is not None:
+                if previous is None:
+                    scope.pop('editable-pack-runtime', None)
+                else:
+                    scope['editable-pack-runtime'] = previous
 
 
 def visual_template(task: dict) -> dict | None:

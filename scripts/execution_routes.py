@@ -148,13 +148,16 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
     managed = profile['documents'] if profile is not None else {}
     deferred = profile.get('deferred_documents', {}) if profile is not None else {}
     if (profile_name == 'amendment' and route == 'generation' and execution == 'dispatcher'
-            and authoring_scope.get('observed_changes') == ['rendition.passage']
+            and (authoring_scope['observed_changes'] == ['rendition.passage'] or
+                 (authoring_scope['change_scope']['change'] == ['rendition.prompt'] and
+                  authoring_scope['observed_changes'] in ([], ['rendition.prompt'])))
             and authoring_scope['profiles'] == ['amend-rendition']
             and not set(authoring_scope['conditions']).intersection({'unknown-sources', 'target-change'})):
         # Fixed locators and controls still pass the ordinary publication checks.
         # Only the procedural sections for constructing those owners change here.
-        passage = manifest['reading_scopes']['prompt-passage']
-        managed = {**managed, **passage['documents']}
+        saved_prompt = manifest['reading_scopes']['saved-prompt']
+        managed = {**managed, **saved_prompt['documents']}
+        deferred = {**deferred, **saved_prompt['deferred_documents']}
     documents, document_records, owners, section_owners = [], {}, {}, {}
     # Curation declares its source owners independently of the route defaults.
     # Other operations refine only documents the actual route/features selected;
@@ -250,7 +253,7 @@ def validate(root: Path = ROOT) -> dict[str, Any]:
         if set(context['executions']) != set(EXECUTIONS):
             errors.append(f'{operation}: reading execution scopes do not cover the current contract')
     for operation, profile in d.get('reading_scopes', {}).items():
-        if operation not in (*OPERATIONS, 'authoring', 'amendment', 'prompt-passage'):
+        if operation not in (*OPERATIONS, 'authoring', 'amendment', 'saved-prompt'):
             errors.append('unknown reading profile operation: ' + operation)
         deferred = profile.get('deferred_documents', {})
         if not isinstance(deferred, dict):
@@ -375,10 +378,10 @@ def main() -> int:
     p.add_argument('--source-kind', choices=SOURCE_KINDS, help='Independent owner of the retained image or artifact')
     p.add_argument('--root', type=Path, help='Studio root when selecting editable --choices')
     p.add_argument('--choices', help='Studio-relative input choices; derive the current authoring stage and source conditions')
-    reading = sub.add_parser('read', help='Read exact paged source text with --all, or inspect the source index',
-        description='Deliver complete selected source text in bounded pages. Page budgets count UTF-8 source bytes; '
-                    'the host tool must also allow space for the JSON controls. Follow each returned continuation '
-                    'after reading its complete response; use the index for optional source selection.')
+    reading = sub.add_parser('read', help='Display the selected sources or inspect their index',
+        description='Read the remaining originals in one invocation with --all --view text. '
+                    'JSON and explicit byte limits use pages. A page budget counts UTF-8 source bytes. '
+                    'Allow room for the controls when setting a host limit.')
     from route_reading import ReadingInvocationConflict, ReadingSourcesChanged, add_read_arguments, read_command
     add_read_arguments(reading)
     sub.add_parser('validate')

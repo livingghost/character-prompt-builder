@@ -9623,10 +9623,10 @@
     "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9",
     "negative_transport_instruction": "Use transports.integrated: send its text verbatim through the single prompt field. The author has reviewed its image instructions and necessary exclusions.",
     "visual_continuity_sha256": "ed145435680f3a1b8eb1f3a8b6cff1167f9fe61c4cacf179e19e7f752054feec",
-    "route_reading_sha256": "e5b7279de73ac083c6dbe7a6b25ffb349f5ba60aa36e41773e601db689cf5cce",
+    "route_reading_sha256": "050612963e055dc2353eb11163ae50acdc15d5b385e731eba1d1d43e8494d679",
     "request_validation_sha256": "753a532103432f1ad28f7901525099f1b9379b8e167dbb9549320a8099e12036",
     "input_snapshots_sha256": "b8a4b22d7106b7c2cd541c933a191bfc1d5c651cc53f96050c5f4779333339a1",
-    "generation_input_sha256": "00cbf338161b7989bf4c0a64fdaae173d751f0b0fec084f44ac8fab90401551b"
+    "generation_input_sha256": "919a58db2d3af3e362a6ee6d9a9299ef477de44a41668273bf1d272e760b8bc0"
   },
   "visual_continuity": {
     "purpose": "image",
@@ -9677,8 +9677,8 @@
           },
           {
             "section_id": "write-the-revised-image",
-            "sha256": "7006d0a8977320664193fa103d780b14a2d5d33c17ce358283a557629d88266f",
-            "size": 2262
+            "sha256": "21abb531c090a936bdb10a10a864e99fad0acf9df3ca0b1a953bf92934072247",
+            "size": 2768
           },
           {
             "section_id": "compare-actual-candidates",
@@ -9712,13 +9712,13 @@
           },
           {
             "section_id": "read-the-current-stage",
-            "sha256": "1f48411260182d2ade7f112a1ec366cbcd70925fd1069b7e451f286e2cd99df6",
-            "size": 7055
+            "sha256": "f87d4227b9af1456df9453dc389d4a0e8e116a2bb89d654b5bd4e397dd88e7c8",
+            "size": 7122
           },
           {
             "section_id": "read-an-operation-without-editable-choices",
-            "sha256": "90b1e84f18529845ca536bdf653942e1bf7019e66e04658743462fb70ff2f134",
-            "size": 7089
+            "sha256": "d6a5e8d937363246ae6f9f5961e79dab43248aaaacab16947be18b321f93f106",
+            "size": 6953
           },
           {
             "section_id": "edit-and-produce-the-requested-artifact",
@@ -9832,8 +9832,8 @@
           },
           {
             "section_id": "discover-input-structures",
-            "sha256": "e04843073e85e6b42f1878a5aeb7f7c046ba76cd756d31ca80da6fcb9a5c3696",
-            "size": 3488
+            "sha256": "cd9fb0f4c6ce5b368180f81340faf3d1d63af783dd7986cf875b4750136fdaa1",
+            "size": 3258
           },
           {
             "section_id": "select-a-production-specification",
@@ -9897,8 +9897,8 @@
           },
           {
             "section_id": "read-the-required-source-bodies",
-            "sha256": "214e576e9036e4d53749ed315296fb12e60d1e276fd8ad296dc9aaa9380544c9",
-            "size": 3828
+            "sha256": "2f2f64cbf4eba17f762c46e269f142f39d699d8575daa5bc80dd400f5682918e",
+            "size": 3928
           },
           {
             "section_id": "choose-a-source-range",
@@ -9907,8 +9907,8 @@
           },
           {
             "section_id": "deliver-every-required-byte",
-            "sha256": "369f4dacb2c5e65f115f2f2a49f84ba8f19ebd59dd27b444fbe460436b0c1834",
-            "size": 5138
+            "sha256": "eef4f508c63b3d0311eac20d6aa14bf1169982cc7d61ec1c80be9e9ba5a4f12e",
+            "size": 4884
           },
           {
             "section_id": "recover-an-interrupted-source-delivery",
@@ -9922,8 +9922,8 @@
           },
           {
             "section_id": "reuse-complete-knowledge-in-this-context",
-            "sha256": "8f37120776591ce3860307849fbee86c7439001ec908cb650bf02c24e5bc8943",
-            "size": 4611
+            "sha256": "d1865a5d7d84392faebb39ae98a05715fb9095a5c8df7525b8ab61315a7c8b76",
+            "size": 4383
           },
           {
             "section_id": "rebuild-knowledge-in-a-fresh-context",
@@ -9937,8 +9937,8 @@
           },
           {
             "section_id": "use-the-delivered-knowledge",
-            "sha256": "789a6189b9f19d3d6240d08b4dfbbe171790cdb7485c499be960cb41b55b85d3",
-            "size": 975
+            "sha256": "4e9bd49d6270031e97fa2877b4f5312cc571ea7a6b529a766d46fad04e0613a3",
+            "size": 930
           },
           {
             "section_id": "keep-the-reading-at-its-current-scope",
@@ -10527,8 +10527,8 @@
           },
           {
             "section_id": "prompt-input",
-            "sha256": "bb96cf517bfcdeab50cdcb612409c38103038940a7faa18481e67e714bfe52ca",
-            "size": 6294
+            "sha256": "67618a8e827d08923d7e3037f8dd2aff40010451e88efc3e476f27abfbc6a549",
+            "size": 6314
           },
           {
             "section_id": "apply-the-authors-model-selection-preferences",
@@ -10688,9 +10688,9 @@
     "route": "state-series",
     "scope": null,
     "source_kind": null,
-    "reading_key": "221f0d9b598d76f054abf009557af00c"
+    "reading_key": "22af531b8f5f54f6fd3ee120199d6112"
   },
-  "route_reading_sha256": "e5b7279de73ac083c6dbe7a6b25ffb349f5ba60aa36e41773e601db689cf5cce",
+  "route_reading_sha256": "050612963e055dc2353eb11163ae50acdc15d5b385e731eba1d1d43e8494d679",
   "request_validation": {
     "mode": "target-schema",
     "target": {
@@ -10755,5 +10755,5 @@
     }
   },
   "input_snapshots_sha256": "b8a4b22d7106b7c2cd541c933a191bfc1d5c651cc53f96050c5f4779333339a1",
-  "generation_input_sha256": "00cbf338161b7989bf4c0a64fdaae173d751f0b0fec084f44ac8fab90401551b"
+  "generation_input_sha256": "919a58db2d3af3e362a6ee6d9a9299ef477de44a41668273bf1d272e760b8bc0"
 }

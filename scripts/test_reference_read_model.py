@@ -61,8 +61,10 @@ class ReferenceReadTests(unittest.TestCase):
             prepared=prepared, root=self.root, characters={'C01': 'C01'}, **kwargs)
 
     def test_each_accepted_package_is_verified_once_for_multiple_identity_choices(self):
-        for color, slot in [('red', 'canon.front'), ('green', 'canon.side'), ('blue', 'canon.rear')]:
-            self.accept(color, slot)
+        from studio_activity import operation
+        with operation(self.root):
+            for color, slot in [('red', 'canon.front'), ('green', 'canon.side'), ('blue', 'canon.rear')]:
+                self.accept(color, slot)
         prepared = self.prepared()
         from generation_payload_validation import verify_content
         with (patch.object(adoption, '_reference_index', wraps=adoption._reference_index) as index,
