@@ -6,6 +6,8 @@ Verified: 2026-11-22
 
 A reusable model recommendation is committed only when a model publisher or identifiable model creator provides reusable prompt text or a named provider preset for that exact model or revision. Examples, generic prompting advice, and community folklore stay out of the defaults. User-authored semantic text remains authoritative and keeps its full length whatever room a recommendation needs.
 
+Preserve every recommended term in the selected channel. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. `negative_provenance.recommended_prompt_exclusions` records the exact removed text and its request evidence.
+
 ## Core-owned model decision
 
 The core release evaluates only the model records owned by `packs/commons`.

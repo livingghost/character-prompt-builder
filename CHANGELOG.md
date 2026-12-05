@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.05.1
+
+- Preserve the selected model's complete recommended positive and negative prompt text in the transported channels. Do not silently drop, truncate or weaken recommendations because of model limits or grammar differences.
+- Record each user-authorized recommendation exclusion with its field, exact text and request evidence in `negative_provenance.recommended_prompt_exclusions`. Read and verify that evidence and retain its bytes in the captured input.
+- Preserve authored weighted expressions and text, and require a compatible parser or an explicit exclusion when a recommendation cannot be represented by the selected grammar.
+- Apply the same preservation checks to external image inputs and live saved-package verification, including selected channels, exclusions and evidence snapshots.
+
 ## 2026.12.04.1
 
 - Open a saved dispatcher prompt in an editable UTF-8 file with its brief, criteria, reference markers and writing guidance. Edit and preview through `preview_action`, which carries the completed reading and pack selection; complete prompt files and standard input use the same amendment checks.

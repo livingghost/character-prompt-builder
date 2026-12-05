@@ -735,8 +735,8 @@
         },
         {
           "section_id": "failure-policy",
-          "sha256": "8821b0e2f46ad853926fd1a3629f8f7c0faaf4c2c0c33b72a6db3a358674b8ab",
-          "size": 917
+          "sha256": "09a5a021da112518eca28b3dd3a1bb7bacd2b190a2806999004a779bfe1be560",
+          "size": 1260
         },
         {
           "section_id": "regression",
@@ -780,8 +780,8 @@
         },
         {
           "section_id": "recommendations-and-shared-reference-instructions",
-          "sha256": "161a0f2b14111461f43bbb2334687935a7d00772dbf9811794e0f8b01a25c6b1",
-          "size": 2194
+          "sha256": "0eb3ab862fd8903d22c8a66fc5cccd814ab5d92b621b4cbc25b041dc6fa0bbec",
+          "size": 2030
         },
         {
           "section_id": "approval-recording-and-recovery",
@@ -875,8 +875,8 @@
         },
         {
           "section_id": "read-the-models-guidance",
-          "sha256": "5608e2dd8517edf876c5148be7bdb5a131a387f48f6154cca6859151e9d0233e",
-          "size": 2532
+          "sha256": "f15ed6a6f75e1d3a41cca0b2b1406e20232c5adf38a58797f6f8fdcde3e650ec",
+          "size": 2949
         },
         {
           "section_id": "prompt-input",
@@ -1019,7 +1019,7 @@
     "id": "gpt-image-2.5-flare",
     "record_sha256": "9de6097e64ba8907ef03d61f710694c5d539d1440507e657109be6569a6f6cb7",
     "service": null,
-    "guidance_sha256": "270c2b782dfea88344ef4a7cd24d368550fc266fabbb06b6411c13a537a3877f"
+    "guidance_sha256": "5b2566dccd2b926d85c61b606d97b77d5009d2494d0a80bc9e5e0fe85dd6f51f"
   },
   "operation": "prepare",
   "resources": {
@@ -1027,19 +1027,19 @@
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-writing-guide/guide.json",
-      "sha256": "00ce2b3f033ea030e329b6261706ef63f94e7f804abb4861d9d49a31ea0c0897",
+      "sha256": "fb34eb165de1562b7e9b754abb97237d92b18877980a5749fcd16a222f8204ba",
       "dialect": null
     },
     "prompt-dialects": {
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-dialects/dialects.json",
-      "sha256": "17877ba8514b87530bccc43917d4c865588b726ceaad746226194786dc975dab",
+      "sha256": "800446bcb0ef98fc7ccb1d8ebb8e6f7426a78f64806bf1e1d96c25df0bd56f4e",
       "dialect": null
     }
   },
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "22af531b8f5f54f6fd3ee120199d6112"
+  "reading_key": "2a90957d3b9b065afa762ea37e44a4ee"
 }

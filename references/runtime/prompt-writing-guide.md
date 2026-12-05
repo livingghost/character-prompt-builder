@@ -458,11 +458,9 @@ Four shortcuts are refused:
 - converting a Textual Inversion token into generic prose;
 - assuming a negative channel exists.
 
-The default restriction does not prohibit selecting individual documented controls
-for the current rendition. The author chooses their content, channel, placement
-and supported weight from the intended picture and exact-target evidence, even
-when no reusable recommendation string is declared. Keep that decision distinct
-from an automatic merge and from a claim of measured improvement.
+The author selects documented controls for the current rendition from the intended picture and exact-target evidence, even when no reusable recommendation string is declared. Keep that decision distinct from an automatic merge and from a claim of measured improvement.
+
+Preserve the selected model's complete recommended positive and negative prompt text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. Record each user-authorized removal with exact text and request evidence in `negative_provenance.recommended_prompt_exclusions`.
 
 When guide advice conflicts with a reviewed model record or adapter, the model record and adapter own the transport. When interface behavior is unknown, keep the semantic prompt portable and stop before claiming unsupported syntax or parameters.
 

@@ -309,7 +309,7 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
         return
     if name == 'external.image_input.external_request':
         fragment = _fragment(row, '/properties/external_request/anyOf/0')
-        generated = {'file', 'sha256', 'reference_fields', 'reference_text'}
+        generated = {'file', 'sha256', 'reference_fields', 'reference_text', 'recommendation_exclusions'}
         fragment['required'] = [key for key in fragment['required'] if key not in generated]
         fragment['properties'] = {key: value for key, value in fragment['properties'].items() if key not in generated}
         row['declaration'] = _field_shape(fragment)

@@ -14,18 +14,21 @@ from model_contract import (
     apply_prompt_recommendations,
     model_reference_limit,
     request_instance,
+    require_prompt_recommendations,
     select_offering,
     size_fields,
     validate_generation_parameters,
     validate_model_record,
+    validate_recommendation_audit,
 )
 from render_contract_lib import resolve_parameters
+from generation_payload_builder import normalize_negative_provenance
 from render_contract_fixtures import profile, control
 from model_prompt_input_fixtures import prompt_input
 
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_CHECKS = 70
+EXPECTED_CHECKS = 73
 
 
 def load_core_models() -> tuple[dict[str, dict[str, Any]], list[str]]:
@@ -240,29 +243,46 @@ def main() -> int:
         prompt="best quality, geometric figures",
         negative_prompt="lowres, extra limbs",
     )
-    check("tag-list recommendations deduplicate authored positive tags", merged_positive.count("best quality") == 1, merged_positive)
-    check("tag-list recommendations retain authored semantics", "geometric figures" in merged_positive, merged_positive)
-    check("tag-list recommendations deduplicate authored negative tags", merged_negative.count("lowres") == 1, merged_negative)
+    check("tag-list recommendations preserve the complete positive recommendation and authored text",
+          merged_positive.startswith("masterpiece, best quality") and "geometric figures" in merged_positive, merged_positive)
+    check("tag-list recommendations retain authored text without deduplication", merged_positive.count("best quality") == 2, merged_positive)
+    check("tag-list recommendations preserve the complete negative recommendation and authored text",
+          merged_negative == "worst quality, lowres, lowres, extra limbs", merged_negative)
     check("recommendation audit records application", audit["positive"]["applied"] and audit["negative"]["applied"], audit)
 
     advisory = fixtures["fixture-advisory-generator"]
     advisory_prompt, advisory_negative, advisory_audit = apply_prompt_recommendations(
-        advisory, prompt="geometric composition", negative_prompt=""
+        advisory, prompt="{best quality}, {amazing quality}\n\ngeometric composition", negative_prompt=""
     )
-    check("advisory recommendations do not rewrite authored text", advisory_prompt == "geometric composition" and advisory_negative == "")
+    check("advisory recommendations remain complete in the authored text",
+          advisory_prompt.startswith("{best quality}, {amazing quality}") and advisory_negative == "")
     check("provider preset remains explicit audit data", bool(advisory_audit["negative_preset"]), advisory_audit)
 
     limited = copy.deepcopy(tag_list)
     limited["max_positive_prompt_chars"] = len("authored semantic prompt")
-    limited_prompt, _negative, limited_audit = apply_prompt_recommendations(
-        limited, prompt="authored semantic prompt", negative_prompt=""
-    )
-    check("model limits preserve authored text before recommendations", limited_prompt == "authored semantic prompt")
-    check(
-        "omitted recommendation records the model-limit reason",
-        limited_audit["positive"]["reason"] == "model-limit-preserved-authored-prompt",
-        limited_audit,
-    )
+    check("a model limit cannot silently discard the complete recommendation",
+          expect_error(lambda: apply_prompt_recommendations(
+              limited, prompt="authored semantic prompt", negative_prompt=""),
+              "recommended_positive_prompt must be preserved in full"))
+
+    exclusions = [{"field": "recommended_negative_prompt", "text": "lowres",
+                   "evidence": {"path": "owner-request.txt", "sha256": "0" * 64, "locator": "whole"}}]
+    excluded_positive, excluded_negative, excluded_audit = apply_prompt_recommendations(
+        tag_list, prompt="geometric figures", negative_prompt="extra limbs",
+        recommendation_exclusions=exclusions)
+    check("an explicitly evidenced user exclusion removes only the named recommended term",
+          excluded_negative == "worst quality, extra limbs" and excluded_audit["negative"]["exclusions"] == exclusions,
+          excluded_audit)
+    check("a user-authorized exclusion survives audit verification",
+          validate_recommendation_audit(excluded_audit["negative"], excluded_negative) is None)
+    check("negative provenance requires evidence for each recommendation exclusion",
+          expect_error(lambda: normalize_negative_provenance(
+              {"recommended_prompt_exclusions": [{"field": "recommended_negative_prompt", "text": "lowres"}]}),
+              "requires field, text and evidence"))
+    check("an unauthorized negative reduction is rejected",
+          expect_error(lambda: require_prompt_recommendations(
+              tag_list, prompt="masterpiece, best quality, geometric figures", negative_prompt="extra limbs"),
+              "recommended_negative_prompt must be preserved in full"))
 
     invalid = copy.deepcopy(separate_edit)
     invalid["negative_transport_mode"] = "not-a-transport-mode"

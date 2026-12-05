@@ -160,6 +160,7 @@ NEGATIVE_PROVENANCE = {
     "activated_sources": ["generation-hygiene", *MEDIUM_SOURCES],
     "diagnostic_sources_retained": ["anatomy-review"],
     "semantic_exclusions_user_supplied": [],
+    "recommended_prompt_exclusions": [],
 }
 GENERIC_DISTINCTIVE_DETAIL = {
     "id": "detail-1",
@@ -2840,7 +2841,7 @@ def run() -> dict[str, Any]:
             )
 
             declared_only = {"activated_sources": ["generation-hygiene"], "diagnostic_sources_retained": [],
-                             "semantic_exclusions_user_supplied": []}
+                             "semantic_exclusions_user_supplied": [], "recommended_prompt_exclusions": []}
             medium_package = _package(empty_stateless_reference_set(), readings=readings, negative_provenance=declared_only)
             checked(
                 medium_package["generation_payload"]["negative_provenance"]["activated_sources"]
@@ -3149,6 +3150,90 @@ def run() -> dict[str, Any]:
         catalog_cli.clear_runtime_caches()
 
 
+def run_recommendation_verification() -> dict[str, Any]:
+    """Verify recommendations and their explicit exclusions in saved packages."""
+    import execution_contract as c
+    import generation_payload_validation as payload_validation
+
+    checked = CheckCounter()
+    with tempfile.TemporaryDirectory(prefix="cpb-recommendation-verification-") as temporary:
+        base = Path(temporary).resolve()
+        pack_root = base / "pack"
+        _write_fixture_pack(pack_root)
+        models_path = pack_root / "records" / "models.json"
+        models = json.loads(models_path.read_text(encoding="utf-8"))
+        record = next(row for row in models["records"] if row["id"] == MODEL_ID)
+        record.update(
+            recommended_positive_prompt="best quality",
+            recommended_negative_prompt="worst quality, lowres",
+            recommendation_merge_mode="advisory-only",
+        )
+        atomic_write_json(models_path, models)
+        write_lock(pack_root)
+        settings = default_settings(
+            extra_roots=(pack_root,), state_file=base / "state.json",
+            cache_dir=base / "cache", managed_root=base / "managed", default_enabled_packs=(),
+        )
+        save_state(settings.state_file, {"pack_roots": [], "enabled_packs": [PACK_ID]})
+        configure_pack_runtime(settings)
+        catalog_cli.clear_runtime_caches()
+        try:
+            request_path = fixture_root() / "recommendation-request.txt"
+            request_path.write_text(
+                "Remove only lowres from this synthetic recommendation.", encoding="utf-8"
+            )
+            exclusion = {
+                "field": "recommended_negative_prompt", "text": "lowres",
+                "evidence": {"path": request_path.name, "sha256": sha256_file(request_path), "locator": "whole"},
+            }
+
+            def package(exclusions=()):
+                return _package(
+                    empty_stateless_reference_set(),
+                    prompt=PROMPT + " best quality",
+                    negative_prompt=NEGATIVE + ", worst quality" + ("" if exclusions else ", lowres"),
+                    integrated_prompt=INTEGRATED_PROMPT + " best quality",
+                    negative_provenance={"recommended_prompt_exclusions": list(exclusions)},
+                )
+
+            complete = package()
+            with mock.patch.object(
+                payload_validation, "require_prompt_recommendations",
+                wraps=payload_validation.require_prompt_recommendations,
+            ) as required:
+                checked(payload_validation.verify(complete, studio=fixture_root())["verified"] is True,
+                        "the complete recommendation was refused")
+            arguments = required.call_args.kwargs
+            checked(arguments["prompt"] == complete["generation_payload"]["prompt"]
+                    and arguments["negative_prompt"] == complete["generation_payload"]["negative_prompt"],
+                    "the verifier does not inspect the selected channels")
+            checked(arguments["recommendation_exclusions"] == [], "unexpected exclusions were supplied")
+
+            excluded = package([exclusion])
+            checked(payload_validation.verify(excluded, studio=fixture_root())["verified"] is True,
+                    "the evidenced recommendation exclusion was refused")
+            checked(excluded["generation_payload"]["negative_prompt"].endswith("worst quality"),
+                    "the exclusion did not preserve the remaining recommendation")
+
+            broken = copy.deepcopy(excluded)
+            del broken["input_snapshots"][request_path.name]
+            broken["input_snapshots_sha256"] = c.content_id(broken["input_snapshots"])
+            broken["generation_contract"]["input_snapshots_sha256"] = broken["input_snapshots_sha256"]
+            broken["generation_input_sha256"] = generation_input_sha256(broken)
+            broken["generation_contract"]["generation_input_sha256"] = broken["generation_input_sha256"]
+            try:
+                payload_validation.verify(broken, studio=fixture_root())
+            except ValueError as exc:
+                checked(request_path.name in str(exc) and "not captured" in str(exc),
+                        f"the missing recommendation evidence was not named: {exc}")
+            else:
+                raise SmokeFailure("the verifier accepted an exclusion without its captured evidence")
+        finally:
+            configure_pack_runtime(None)
+            catalog_cli.clear_runtime_caches()
+    return {"ok": True, "checks": checked.count}
+
+
 def run_derived_inputs() -> dict[str, Any]:
     """Derived CLI inputs retain the saved request and validate explicitly supplied inputs."""
     import production_fixtures
@@ -3398,6 +3483,7 @@ def main() -> int:
         result = run()
         derived = run_derived_inputs()
         result["derived_input_checks"] = derived["checks"]
+        result["recommendation_verification_checks"] = run_recommendation_verification()["checks"]
         result["studio_path_checks"] = run_studio_paths()["checks"]
     except (SmokeFailure, ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
         result = {"ok": False, "errors": [str(exc)]}

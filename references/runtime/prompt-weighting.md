@@ -172,23 +172,9 @@ prompt string. Its meaning, channel and parser still need the selected target's
 evidence. A publisher's sample is evidence of that example, not an instruction
 to insert its complete stack into every prompt.
 
-A model's automatic tag-list merge must not flatten commas inside weighted groups
-or duplicate the author's entire compound expression. For a simple weighted
-prompt, additions remain independent tags and the authored fragment retains its
-exact bytes. For `.blend()` or `.and()` expressions, automatic positive/negative
-recommendations stay visible as advisory audit entries, with
-`conditioning-clauses-preserved; author places recommendations explicitly`.
-The author places any necessary shared guidance inside the intended clauses,
-then prepares and approves that complete rendition. Optional recommendations
-are not silently copied into every clause or dropped without a recorded reason.
+A model's tag-list merge preserves complete weighted groups and all authored bytes. For a simple weighted prompt, the complete recommendation precedes the authored fragment. For `.blend()` or `.and()` expressions, the author places the complete recommendation in the intended clauses before preparing and approving the rendition. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction, recorded with exact text and request evidence in `negative_provenance.recommended_prompt_exclusions`.
 
-When the record's optional recommendation itself uses another syntax (for example
-an sdEmbeds `(term:1.2)` recommendation while Compel is selected), it is retained
-as visible advice with `recommendation-syntax-mismatch; author supplies matching
-grammar`. CPB does not translate it, apply its old parser's numeric semantics, or
-rewrite the selected model record. The author can place any wanted guidance in
-the appropriate authored clause and approve the resulting request. Invalid
-**authored** text is still an error, not an advisory recommendation.
+When the record's recommendation uses another syntax (for example an sdEmbeds `(term:1.2)` recommendation while Compel is selected), choose a compatible supported parser or obtain an explicit user instruction for the change. Preparation rejects a rendition that loses the recommendation or retains only an advisory note. Invalid **authored** text is still an error, not an advisory recommendation.
 
 The same boundary applies to authored directions for the actual supplied images.
 Internal binding identifiers and policy records remain outside the prompt.

@@ -422,48 +422,83 @@ def model_reference_limit(record: Mapping[str, Any]) -> int | None:
     return int(value) if _is_nonnegative_integer(value) else None
 
 
-def _split_tags(text: str) -> list[str]:
-    return [part.strip() for part in text.split(",") if part.strip()]
+RECOMMENDATION_FIELDS = frozenset({"recommended_positive_prompt", "recommended_negative_prompt"})
 
 
-def _merge_tag_lists(recommended: str, authored: str) -> str:
-    result: list[str] = []
-    seen: set[str] = set()
-    for item in [*_split_tags(recommended), *_split_tags(authored)]:
-        key = item.casefold()
-        if key in seen:
+def normalize_recommendation_exclusions(value: Any) -> list[dict[str, Any]]:
+    if value is None or value == ():
+        return []
+    if not isinstance(value, list):
+        raise ValueError("recommended_prompt_exclusions must be an array")
+    result = []
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {"field", "text", "evidence"}:
+            raise ValueError("each recommendation exclusion requires field, text and evidence")
+        field = item["field"]
+        if field not in RECOMMENDATION_FIELDS:
+            raise ValueError("recommendation exclusion field must be recommended_positive_prompt or recommended_negative_prompt")
+        if not isinstance(item["text"], str) or not item["text"].strip():
+            raise ValueError("recommendation exclusion text must be nonempty")
+        evidence = item["evidence"]
+        if not isinstance(evidence, dict) or set(evidence) != {"path", "sha256", "locator"}:
+            raise ValueError("recommendation exclusion evidence requires path, sha256 and locator")
+        if any(not isinstance(evidence[key], str) or not evidence[key].strip() for key in evidence):
+            raise ValueError("recommendation exclusion evidence values must be nonempty strings")
+        result.append({"field": field, "text": item["text"], "evidence": dict(evidence)})
+    return result
+
+
+def _apply_recommendation_exclusions(recommended: str, exclusions: Any, field: str) -> str:
+    remaining = recommended
+    changed = False
+    for item in normalize_recommendation_exclusions(exclusions):
+        if item["field"] != field:
             continue
-        seen.add(key)
-        result.append(item)
-    return ", ".join(result)
+        text = item["text"]
+        if text not in remaining:
+            raise ValueError(f"recommendation exclusion text is not present in {field}: {text}")
+        remaining = remaining.replace(text, "")
+        changed = True
+    if not changed:
+        return recommended
+    return ", ".join(part.strip() for part in remaining.split(",") if part.strip())
 
 
-def _merge_one(authored: str, recommended: str, *, mode: str, limit: int | None, field: str, weighting: str = "literal") -> tuple[str, dict[str, Any]]:
-    recommended=recommended.strip()
+def _merge_one(authored: str, recommended: str, *, mode: str, limit: int | None, field: str,
+               weighting: str = "literal", exclusions: Any = (), recommendation_field: str | None = None) -> tuple[str, dict[str, Any]]:
+    original_recommended = recommended.strip()
+    recommended = original_recommended
+    recommendation_field = recommendation_field or ("recommended_positive_prompt" if field == "prompt" else "recommended_negative_prompt")
+    selected_exclusions = [item for item in normalize_recommendation_exclusions(exclusions)
+                           if item["field"] == recommendation_field]
+    recommended = _apply_recommendation_exclusions(recommended, selected_exclusions, recommendation_field)
     # Authored whitespace is part of the exact rendition. Only a declared merge
     # operation may transform it; advisory guidance never rewrites the input.
-    audit={'declared':bool(recommended),'applied':False,'mode':mode,'weighting':weighting,
-        'reason':'not-declared' if not recommended else 'advisory-only', 'recommended_text':recommended,
-        'source_text':authored,'limit':limit,'segments':[]}
+    audit={'declared':bool(original_recommended),'applied':False,'mode':mode,'weighting':weighting,
+        'reason':'not-declared' if not original_recommended else 'advisory-only', 'recommended_text':original_recommended,
+        'source_text':authored,'limit':limit,'segments':[],'exclusions':selected_exclusions,
+        'recommendation_field': recommendation_field}
     if limit is not None and len(authored)>limit:raise ValueError(f'{field} exceeds the model limit of {limit} characters')
     def original():
         audit['segments']=[{'source_kind':'authored','start':0,'end':len(authored),'text':authored}] if authored else []
         return authored,audit
     if not recommended or mode=='advisory-only':return original()
-    from prompt_weighting import parse, split_top_level, SyntaxError as WeightingSyntaxError
+    from prompt_weighting import parse, SyntaxError as WeightingSyntaxError
     if weighting != 'literal':
         authored_form = parse(authored, weighting)
         try:
             recommendation_form = parse(recommended, weighting)
         except WeightingSyntaxError:
-            # An optional record recommendation is not proof of the chosen parser.
-            # Preserve it visibly for review; never convert its syntax or overwrite
-            # the correctly authored rendition. Invalid authored text still fails.
+            # Keep recommendation loss explicit. Final validation requires its
+            # complete text or a compatible parser. Invalid authored text still fails.
             audit['reason'] = 'recommendation-syntax-mismatch; author supplies matching grammar'
             return original()
         if authored_form['operator'] != 'prompt' or recommendation_form['operator'] != 'prompt':
             audit['reason'] = 'conditioning-clauses-preserved; author places recommendations explicitly'
             return original()
+    if recommended and recommended in authored:
+        audit['reason'] = 'already-present'
+        return original()
     parts=[];segments=[];length=0
     def append(text,kind):
         nonlocal length
@@ -472,31 +507,10 @@ def _merge_one(authored: str, recommended: str, *, mode: str, limit: int | None,
     if mode=='prefix':
         append(recommended,'model-setting')
         if authored:append('\n\n','model-setting');append(authored,'authored')
-    elif mode=='tag-list' and weighting != 'literal':
-        # Only add independent recommendation tags. Keep every authored byte and
-        # every nested group intact; no de-duplication inside weighted clauses.
-        present = {tag['text'].strip().casefold() for tag in authored_form['clauses'][0]['tags']}
-        additions = []
-        for start, end in split_top_level(recommended):
-            item = recommended[start:end].strip()
-            tags = parse(item, weighting)['clauses'][0]['tags']
-            names = {tag['text'].strip().casefold() for tag in tags}
-            if names and names <= present:
-                continue
-            if item:
-                additions.append(item); present.update(names)
-        append(', '.join(additions),'model-setting')
-        if additions and authored: append(', ','model-setting')
-        append(authored,'authored')
     elif mode=='tag-list':
-        seen=set()
-        for source,kind in ((recommended,'model-setting'),(authored,'authored')):
-            for item in _split_tags(source):
-                key=item.casefold()
-                if key in seen:continue
-                seen.add(key)
-                if parts:append(', ','model-setting')
-                append(item,kind)
+        append(recommended,'model-setting')
+        if recommended and authored:append(', ','model-setting')
+        append(authored,'authored')
     else:raise ValueError('unsupported recommendation merge mode: '+mode)
     merged=''.join(parts)
     if limit is not None and len(merged)>limit:
@@ -507,8 +521,37 @@ def _merge_one(authored: str, recommended: str, *, mode: str, limit: int | None,
 
 def validate_recommendation_audit(entry: dict, actual: str, *, weighting: str = "literal") -> None:
     if entry['weighting'] != weighting: raise ValueError('recommendation weighting differs from the selected render control')
-    expected,audit=_merge_one(entry['source_text'],entry['recommended_text'],mode=entry['mode'],limit=entry['limit'],field='prompt',weighting=weighting)
+    expected,audit=_merge_one(entry['source_text'],entry['recommended_text'],mode=entry['mode'],limit=entry['limit'],
+                              field='prompt',weighting=weighting,exclusions=entry.get('exclusions', ()),
+                              recommendation_field=entry.get('recommendation_field'))
     if actual!=expected or entry!=audit:raise ValueError('recommendation audit differs from its recorded transformation')
+
+
+def require_recommended_text(record: Mapping[str, Any], field: str, actual: str, exclusions: Any = ()) -> None:
+    required = _apply_recommendation_exclusions(str(record.get(field) or "").strip(), exclusions, field)
+    if required and required not in actual:
+        raise ValueError(
+            f"{field} must be preserved in full in the selected channel, except for exclusions "
+            "authorized by the user's explicit instruction recorded in negative_provenance."
+        )
+
+
+def require_prompt_recommendations(record: Mapping[str, Any], *, prompt: str,
+                                   negative_prompt: str, native_negative: str | None = None,
+                                   recommendation_exclusions: Any = ()) -> None:
+    """Require recommended text after the user's explicitly evidenced exclusions."""
+    require_recommended_text(record, "recommended_positive_prompt", prompt, recommendation_exclusions)
+    required_negative = str(record.get("recommended_negative_prompt") or "").strip()
+    if not required_negative:
+        return
+    mode = record.get("negative_transport_mode")
+    if mode in {"integrated-critical", "retained-only"}:
+        actual_negative = prompt
+    elif mode == "native-subset" and native_negative is None:
+        return
+    else:
+        actual_negative = negative_prompt if native_negative is None else native_negative
+    require_recommended_text(record, "recommended_negative_prompt", actual_negative, recommendation_exclusions)
 
 
 def apply_positive_recommendation(
@@ -516,13 +559,14 @@ def apply_positive_recommendation(
     *,
     prompt: str,
     weighting: str = "literal",
+    recommendation_exclusions: Any = (),
 ) -> tuple[str, dict[str, Any]]:
-    """Apply only the reusable positive recommendation to one prompt rendition."""
+    """Apply a reusable positive recommendation with evidenced user exclusions."""
 
     mode = str(record.get("recommendation_merge_mode") or "advisory-only")
     if mode not in RECOMMENDATION_MERGE_MODES:
         raise ValueError(f"invalid recommendation_merge_mode: {mode!r}")
-    return _merge_one(
+    merged, audit = _merge_one(
         prompt,
         str(record.get("recommended_positive_prompt") or ""),
         mode=mode,
@@ -531,8 +575,10 @@ def apply_positive_recommendation(
             if _is_positive_integer(record.get("max_positive_prompt_chars"))
             else None
         ),
-        field="prompt", weighting=weighting,
+        field="prompt", weighting=weighting, exclusions=recommendation_exclusions,
     )
+    require_recommended_text(record, "recommended_positive_prompt", merged, recommendation_exclusions)
+    return merged, audit
 
 
 def apply_prompt_recommendations(
@@ -541,12 +587,12 @@ def apply_prompt_recommendations(
     prompt: str,
     negative_prompt: str,
     weighting: str = "literal",
+    recommendation_exclusions: Any = (),
 ) -> tuple[str, str, dict[str, Any]]:
-    """Merge only provider-backed reusable recommendations into authored text.
+    """Merge reusable recommendations while preserving every recommended term.
 
-    User-authored text always wins the character budget. If adding a
-    recommendation would exceed a declared model limit, the recommendation is
-    omitted rather than truncating the user's semantic prompt.
+    Removal, replacement and weakening require explicit user authorization.
+    Preparation rejects any result that loses the recommended text.
     """
 
     if record.get("operation_kind") == "upscale":
@@ -563,7 +609,7 @@ def apply_prompt_recommendations(
             if _is_positive_integer(record.get("max_positive_prompt_chars"))
             else None
         ),
-        field="prompt", weighting=weighting,
+        field="prompt", weighting=weighting, exclusions=recommendation_exclusions,
     )
     negative, negative_audit = _merge_one(
         negative_prompt,
@@ -574,7 +620,7 @@ def apply_prompt_recommendations(
             if _is_positive_integer(record.get("max_negative_prompt_chars"))
             else None
         ),
-        field="negative_prompt", weighting=weighting,
+        field="negative_prompt", weighting=weighting, exclusions=recommendation_exclusions,
     )
     audit = {
         "merge_mode": mode,
@@ -583,6 +629,8 @@ def apply_prompt_recommendations(
         "integrated": None,
         "negative_preset": str(record.get("recommended_negative_preset") or ""),
     }
+    require_prompt_recommendations(record, prompt=positive, negative_prompt=negative,
+                                   recommendation_exclusions=recommendation_exclusions)
     return positive, negative, audit
 
 

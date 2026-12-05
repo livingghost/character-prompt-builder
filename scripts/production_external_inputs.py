@@ -258,6 +258,7 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
             carriers.append(carrier)
         selected.pop('prepared_references')
     external = selected['external_request']
+    external.pop('recommendation_exclusions', None)
     fields = external.pop('reference_fields')
     references = selected['references']
     if not isinstance(fields, list) or [row['reference'] for row in fields] != [row['id'] for row in references]:
@@ -681,6 +682,13 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
     for field in ('schema', 'vocabulary_record'):
         if external.get(field) is not None:
             measured(external[field])
+    from generation_payload_builder import normalize_negative_provenance
+    provenance_path = (task.get('generation') or {}).get('negative_provenance')
+    provenance = normalize_negative_provenance(
+        c.decode(measured({'path': provenance_path})) if provenance_path is not None else None)
+    for item in provenance['recommended_prompt_exclusions']:
+        measured(item['evidence'])
+    external['recommendation_exclusions'] = provenance['recommended_prompt_exclusions']
     with tempfile.TemporaryDirectory(prefix='external-reference-inputs-') as temporary:
         validation_root = root
         files = dict(derived_files)

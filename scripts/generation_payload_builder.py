@@ -32,6 +32,8 @@ from catalog_api import configure_pack_runtime
 from model_contract import (
     apply_positive_recommendation,
     apply_prompt_recommendations,
+    normalize_recommendation_exclusions,
+    require_prompt_recommendations,
     generation_media_counts,
     select_offering,
     validate_generation_parameters,
@@ -49,6 +51,7 @@ NEGATIVE_PROVENANCE_FIELDS = {
     "activated_sources",
     "diagnostic_sources_retained",
     "semantic_exclusions_user_supplied",
+    "recommended_prompt_exclusions",
 }
 MEDIA_SUFFIXES = {
     "image/png": ".png",
@@ -366,6 +369,8 @@ def normalize_negative_provenance(value: dict[str, Any] | None) -> dict[str, Any
         item = provenance.setdefault(key, [])
         if not isinstance(item, list):
             raise ValueError(f"negative provenance field must be a list: {key}")
+    provenance["recommended_prompt_exclusions"] = normalize_recommendation_exclusions(
+        provenance.get("recommended_prompt_exclusions"))
     return provenance
 
 
@@ -475,6 +480,7 @@ def prepare_text_transports(
     native_negative: str = "",
     negative_transport: str = "auto",
     critical_avoidance_integrated: bool = False,
+    recommendation_exclusions: Any = (),
     weighting_syntax: str = "literal",
 ) -> dict[str, Any]:
     """Prepare recommendations, exact renditions and selected-channel checks."""
@@ -503,6 +509,7 @@ def prepare_text_transports(
             recommendation_record.pop("max_negative_prompt_chars", None)
         prompt, negative_prompt, recommendation_audit = apply_prompt_recommendations(
             recommendation_record, prompt=prompt, negative_prompt=negative_prompt,
+            recommendation_exclusions=recommendation_exclusions,
             weighting=weighting_syntax,
         )
         recommendation_audit["resolved_model_id"] = model_id
@@ -511,7 +518,8 @@ def prepare_text_transports(
             if mode not in {"integrated-critical", "retained-only"}:
                 integrated_record.pop("max_positive_prompt_chars", None)
             integrated_prompt, integrated_audit = apply_positive_recommendation(
-                integrated_record, prompt=integrated_prompt, weighting=weighting_syntax,
+                integrated_record, prompt=integrated_prompt,
+                recommendation_exclusions=recommendation_exclusions, weighting=weighting_syntax,
             )
             recommendation_audit["integrated"] = integrated_audit
 
@@ -530,6 +538,10 @@ def prepare_text_transports(
     selected_prompt = rendition["text" if mode in {"integrated-critical", "retained-only"} else "prompt"]
     selected_negative = rendition.get("negative", "")
     if model_record is not None:
+        require_prompt_recommendations(
+            model_record, prompt=selected_prompt, negative_prompt=selected_negative,
+            native_negative=selected_negative if mode == "native-subset" else None,
+            recommendation_exclusions=recommendation_exclusions)
         for text, field, label in (
             (selected_prompt, "max_positive_prompt_chars", "prompt"),
             (selected_negative, "max_negative_prompt_chars", "negative prompt"),

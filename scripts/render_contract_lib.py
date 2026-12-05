@@ -341,7 +341,7 @@ def _card_from_profile(record: Mapping, offering: Mapping | None, profile: dict 
             'recommended_negative_prompt': record.get('recommended_negative_prompt', ''),
             'recommendation_merge_mode': record.get('recommendation_merge_mode', 'advisory-only'),
             'size_choices': copy.deepcopy(record.get('size_hints') or {}),
-            'note': 'Recommendations are starting points. Interface validity and observed image quality are separate evidence.'}
+            'note': 'Preserve complete recommended prompt text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them requires an explicit user instruction. Interface validity and observed image quality are separate evidence.'}
 
 
 def model_card(record: Mapping, offering: Mapping | None = None, *, readiness: dict | None = None) -> dict:

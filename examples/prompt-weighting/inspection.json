@@ -79,15 +79,26 @@
           {
             "index": 0,
             "range": {
-              "end": 35,
+              "end": 48,
               "start": 1
             },
             "tags": [
               {
                 "chunk": 0,
                 "range": {
-                  "end": 6,
+                  "end": 13,
                   "start": 2
+                },
+                "text": "masterpiece",
+                "weights": [
+                  1.0
+                ]
+              },
+              {
+                "chunk": 0,
+                "range": {
+                  "end": 19,
+                  "start": 14
                 },
                 "text": "solo",
                 "weights": [
@@ -97,8 +108,8 @@
               {
                 "chunk": 0,
                 "range": {
-                  "end": 18,
-                  "start": 7
+                  "end": 31,
+                  "start": 20
                 },
                 "text": "blue eyes",
                 "weights": [
@@ -108,8 +119,8 @@
               {
                 "chunk": 0,
                 "range": {
-                  "end": 34,
-                  "start": 23
+                  "end": 47,
+                  "start": 36
                 },
                 "text": "long hair",
                 "weights": [
@@ -118,21 +129,21 @@
                 ]
               }
             ],
-            "text": "solo, blue eyes, long hair",
+            "text": "masterpiece, solo, blue eyes, long hair",
             "weight": 1.0
           },
           {
             "index": 1,
             "range": {
-              "end": 60,
-              "start": 37
+              "end": 73,
+              "start": 50
             },
             "tags": [
               {
                 "chunk": 0,
                 "range": {
-                  "end": 44,
-                  "start": 38
+                  "end": 57,
+                  "start": 51
                 },
                 "text": "forest",
                 "weights": [
@@ -142,8 +153,8 @@
               {
                 "chunk": 0,
                 "range": {
-                  "end": 59,
-                  "start": 45
+                  "end": 72,
+                  "start": 58
                 },
                 "text": "soft lighting",
                 "weights": [
@@ -162,16 +173,16 @@
         "weights": [
           {
             "range": {
-              "end": 22,
-              "start": 19
+              "end": 35,
+              "start": 32
             },
             "spelling": "1.2",
             "value": 1.2
           },
           {
             "range": {
-              "end": 34,
-              "start": 33
+              "end": 47,
+              "start": 46
             },
             "spelling": "+",
             "value": 1.1
@@ -296,7 +307,7 @@
       "model": "synthetic:syntax-preview",
       "negative_prompt": "(\"lettering+, watermark\", \"signature\").blend(1, 0.5)",
       "operation": "generate",
-      "prompt": "(\"solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)",
+      "prompt": "(\"masterpiece, solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)",
       "request_id": "00000000-0000-4000-8000-000000000001",
       "steps": 30,
       "width": 1024
@@ -373,7 +384,7 @@
           "prompt"
         ],
         "target_range": {
-          "end": 73,
+          "end": 86,
           "start": 0
         },
         "transform_id": "selected-rendition"
@@ -505,9 +516,11 @@
     "negative": {
       "applied": false,
       "declared": false,
+      "exclusions": [],
       "limit": null,
       "mode": "tag-list",
       "reason": "not-declared",
+      "recommendation_field": "recommended_negative_prompt",
       "recommended_text": "",
       "segments": [
         {
@@ -524,19 +537,21 @@
     "positive": {
       "applied": false,
       "declared": true,
+      "exclusions": [],
       "limit": null,
       "mode": "tag-list",
       "reason": "conditioning-clauses-preserved; author places recommendations explicitly",
+      "recommendation_field": "recommended_positive_prompt",
       "recommended_text": "masterpiece",
       "segments": [
         {
-          "end": 73,
+          "end": 86,
           "source_kind": "authored",
           "start": 0,
-          "text": "(\"solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)"
+          "text": "(\"masterpiece, solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)"
         }
       ],
-      "source_text": "(\"solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)",
+      "source_text": "(\"masterpiece, solo, (blue eyes)1.2, long hair+\", \"forest, soft lighting\").and(1, 0.8)",
       "weighting": "compel"
     }
   },

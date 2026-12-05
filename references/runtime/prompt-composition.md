@@ -593,13 +593,29 @@ the whole record for coherence and update the affected relationships together.
 
 ## Negative output
 
-The optional negative provenance document is a JSON object with three permitted
-keys: `activated_sources`, `diagnostic_sources_retained` and
-`semantic_exclusions_user_supplied`. Each value is an array. Omitted arrays
-normalize to empty; an empty object selects no recorded sources or exclusions.
-This is a provenance object rather than a discriminated public artifact, so
-it has no `artifact_type` field. A prompt plot and a retrieval record each
-retain the discriminator required by their own schema.
+The optional negative provenance document is a JSON object with four permitted
+keys: `activated_sources`, `diagnostic_sources_retained`,
+`semantic_exclusions_user_supplied` and `recommended_prompt_exclusions`.
+Each value is an array. Omitted arrays normalize to empty; an empty object
+selects no recorded sources or exclusions. This is a provenance object rather
+than a discriminated public artifact, so it has no `artifact_type` field. A
+prompt plot and a retrieval record each retain the discriminator required by
+their own schema.
+
+Preserve the complete `recommended_positive_prompt` and
+`recommended_negative_prompt`. Recommendations suppress model-specific failure
+patterns and support image quality. Removing or weakening them can reduce
+quality and strengthen unwanted behavior. Require an explicit user instruction
+for every removal, replacement or reduction.
+
+Each `recommended_prompt_exclusions` entry records one user-authorized removal
+with `field`, `text` and `evidence`. `field` is either
+`recommended_positive_prompt` or `recommended_negative_prompt`. `text` is the
+exact substring to remove. `evidence` contains the actual request's `path`,
+`sha256` and `locator`. The builder reads and verifies that evidence before
+merging and checks the remaining recommendation. A missing or unrelated
+instruction, an absent file, or text outside the recommendation blocks
+preparation. An explicit user instruction is the only authority for a removal.
 
 The [completed synthetic record](../../examples/state-aware-pilot/generated/negative-provenance.json)
 shows filled entries. Keep its editable content in one file and select that

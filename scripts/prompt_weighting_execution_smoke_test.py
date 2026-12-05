@@ -82,7 +82,8 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(self.prepare()['execution_plan']['prompt_check']['syntax'], 'sdEmbeds')
 
     def test_explicit_model_default_is_resolved_before_recommendation(self):
-        self.create(syntax=None, default='compel', recommended_negative='blurry')
+        negative = '("blurry, lettering", "watermark").blend(1, 0.5)'
+        self.create(syntax=None, default='compel', recommended_negative='blurry', negative=negative)
         result = self.prepare()
         package = c.load(workflow.run_dir(self.root, result['run']) / 'package.json')
         self.assertEqual(package['render_contract']['parameters']['controls']['parser'], 'clauses')
@@ -90,13 +91,15 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(audit['weighting'], 'compel')
         self.assertFalse(audit['applied'])
         self.assertIn('conditioning-clauses-preserved', audit['reason'])
+        self.assertEqual(execution.compiled(self.root, result['run'])[5]['request']['negative_prompt'], negative)
 
     def test_no_weighting_control_is_reported_literal_not_inferred(self):
         self.create(prompt='solo, blue eyes', negative='lettering', syntax=None)
         self.assertEqual(self.prepare()['execution_plan']['prompt_check']['syntax'], 'literal')
 
     def test_compound_recommendations_are_visible_not_silently_prepended(self):
-        self.create(recommended_negative='blurry')
+        negative = '("blurry, lettering", "watermark").blend(1, 0.5)'
+        self.create(recommended_negative='blurry', negative=negative)
         result = self.prepare()
         package = c.load(workflow.run_dir(self.root, result['run']) / 'package.json')
         audit = package['generation_payload']['prompt_recommendations']['negative']
@@ -104,17 +107,24 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(audit['recommended_text'], 'blurry')
         self.assertEqual(result['execution_plan']['prompt_check']['recommendations']['negative'], audit)
         self.assertIn('conditioning-clauses-preserved', audit['reason'])
-        self.assertEqual(execution.compiled(self.root, result['run'])[5]['request']['negative_prompt'], fixture.NEGATIVE)
+        self.assertEqual(execution.compiled(self.root, result['run'])[5]['request']['negative_prompt'], negative)
 
-    def test_cross_syntax_recommendation_preserves_authored_text_and_is_visible(self):
+    def test_cross_syntax_recommendation_requires_compatible_grammar(self):
         self.create(recommended_negative='(blurry:1.2)')
+        with self.assertRaises(ValueError) as caught:
+            self.prepare()
+        self.assertIn('recommended_negative_prompt must be preserved in full', str(caught.exception.report))
+        self.assertEqual(workflow.run_ids(self.root), [])
+
+    def test_compatible_recommendation_is_preserved_in_the_selected_channel(self):
+        negative = '(blurry, lettering:1.2), (watermark, signature:1.3)'
+        self.create(prompt='solo, blue eyes', recommended_negative='(blurry, lettering:1.2)', syntax='sdEmbeds', negative=negative)
         result = self.prepare()
-        report = result['execution_plan']['prompt_check']
-        audit = report['recommendations']['negative']
-        self.assertEqual(audit['reason'], 'recommendation-syntax-mismatch; author supplies matching grammar')
-        self.assertEqual(audit['recommended_text'], '(blurry:1.2)')
+        audit = result['execution_plan']['prompt_check']['recommendations']['negative']
         self.assertFalse(audit['applied'])
-        self.assertEqual(execution.compiled(self.root, result['run'])[5]['request']['negative_prompt'], fixture.NEGATIVE)
+        self.assertEqual(audit['reason'], 'already-present')
+        self.assertEqual(audit['recommended_text'], '(blurry, lettering:1.2)')
+        self.assertIn('(blurry, lettering:1.2)', execution.compiled(self.root, result['run'])[5]['request']['negative_prompt'])
 
     def test_native_syntax_change_keeps_saved_request_and_applies_to_new_preparation(self):
         case = self.create(prompt='solo, blue eyes', negative='lettering')

@@ -55,7 +55,8 @@ Keep presentation and subject identity separate. Use scoped overrides for mixed 
 Use complete selected-model `prompt_input`, use-case guidance and author preferences. Saved work receives these through its route; unlisted targets use acquired provider evidence.
 An authored rendering declaration binds its prompt span in `render_intent`. Use the selected Production Specification when it owns that intent; an ordinary editable delivery can own the span directly.
 A Generation Package uses `generation-package` (automatic for dispatcher), with its exact interface profile and mode-valid controls. Record unlisted targets under [Image Generation](references/runtime/image-generation.md#choose-execution). `image_input` binds references and exact external requests; edits add [Semantic instruction editing](references/runtime/semantic-instruction-edit.md). [Model evidence](references/runtime/model-evidence.md) owns schemas, trials, profiles, suitability and failure diagnosis.
-Put execution values in declared controls, not prompt prose. Image shape and framing remain depiction choices. Resolve required scalar recommendations with provenance; choose within ranges. Display unavailable controls without sending them.
+Put execution values in declared controls, not prompt prose. Image shape and framing remain depiction choices. Resolve scalar recommendations with provenance; choose within ranges. Keep unavailable controls unsent.
+Preserve recommended text. User-authorized removals only.
 Show the rendering choice and complete verified request before submission to its named provider.
 
 ## Knowledge use and retrieval records

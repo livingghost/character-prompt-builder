@@ -14,13 +14,15 @@ import execution_contract as c
 import request_contract as rc
 import prompt_weighting
 from model_prompt_input import resolve_prompt_input
+from model_contract import require_prompt_recommendations
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / 'schemas/authoring/image-input-plan.schema.json'
 DERIVED = {'plan_sha256', 'binding_sha256', 'status', 'prepared_reference_set',
            'prepared_references_sha256'}
 PROMPT_CONSTRAINTS = ('max_positive_prompt_chars', 'max_negative_prompt_chars',
-                      'supports_negative_prompt')
+                      'supports_negative_prompt', 'recommended_positive_prompt',
+                      'recommended_negative_prompt', 'negative_transport_mode')
 
 
 def _structure(plan: Any) -> None:
@@ -332,6 +334,9 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file) -> dic
     """Inspect actual external text; tag input also searches its vocabulary."""
     prompt = rc.get(request, external['prompt_field'])
     negative = rc.get(request, external['negative_field']) if external.get('negative_field') is not None else ''
+    require_prompt_recommendations(model_record, prompt=prompt, negative_prompt=negative,
+                                   native_negative=negative,
+                                   recommendation_exclusions=external.get('recommendation_exclusions', ()))
     declaration = external.get('prompt_syntax', {'default': 'literal', 'control': None})
     grammar = prompt_weighting.selected(request, declaration)
     selection = None
@@ -368,8 +373,14 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
     model_id = model['catalog_model'] if model['catalog_status'] == 'defined' else model['target']['model_identifier']
     if report.get('model') != model_id:
         raise ValueError('external prompt check differs from its bound model')
+    constraints = report.get('model_constraints')
+    if not isinstance(constraints, dict) or set(constraints) - set(PROMPT_CONSTRAINTS):
+        raise ValueError('external prompt check requires its bound model constraints')
     prompt = rc.get(request, external['prompt_field'])
     negative = rc.get(request, external['negative_field']) if external.get('negative_field') is not None else ''
+    require_prompt_recommendations(constraints, prompt=prompt, negative_prompt=negative,
+                                   native_negative=negative,
+                                   recommendation_exclusions=external.get('recommendation_exclusions', ()))
     declaration = external.get('prompt_syntax', {'default': 'literal', 'control': None})
     grammar = prompt_weighting.selected(request, declaration)
     if tagged:
@@ -393,8 +404,10 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
     if not isinstance(constraints, dict) or set(constraints) - set(PROMPT_CONSTRAINTS):
         raise ValueError('external prompt check requires its bound model constraints')
     for key, value in constraints.items():
-        valid = value is None or (type(value) is bool if key == 'supports_negative_prompt'
-                                  else type(value) is int and value >= 0)
+        valid = (isinstance(value, str) and bool(value.strip())
+                 if key in {'recommended_positive_prompt', 'recommended_negative_prompt', 'negative_transport_mode'}
+                 else value is None or (type(value) is bool if key == 'supports_negative_prompt'
+                                       else type(value) is int and value >= 0))
         if not valid:
             raise ValueError('invalid bound prompt constraint: ' + key)
     checked = _inspect_prompt(prompt, negative, grammar, constraints,

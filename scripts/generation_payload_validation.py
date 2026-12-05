@@ -10,7 +10,13 @@ from typing import Any, Sequence
 
 from generation_payload_builder import generation_input_sha256, require_concrete_sha256, sha256_json, sha256_text, validate_generation_package_carrier_paths
 from catalog_api import configure_pack_runtime
-from model_contract import generation_media_counts, select_offering, validate_generation_parameters
+from model_contract import (
+    generation_media_counts,
+    normalize_recommendation_exclusions,
+    require_prompt_recommendations,
+    select_offering,
+    validate_generation_parameters,
+)
 from pack_runtime_cli import add_pack_runtime_arguments, resolve_pack_runtime
 from generation_references import host_reference_transports, validate_prepared_reference_set
 from reference_delivery import (delivered_reference_count, reference_selection_lineage_subject,
@@ -125,6 +131,7 @@ NEGATIVE_PROVENANCE_FIELDS = {
     "activated_sources",
     "diagnostic_sources_retained",
     "semantic_exclusions_user_supplied",
+    "recommended_prompt_exclusions",
 }
 
 
@@ -351,6 +358,14 @@ def _verify(
         NEGATIVE_PROVENANCE_FIELDS,
         "generation_payload.negative_provenance",
     )
+    recommendation_exclusions = normalize_recommendation_exclusions(
+        provenance_shape["recommended_prompt_exclusions"]
+    )
+    for exclusion in recommendation_exclusions:
+        evidence_path = input_reader.qualify(exclusion["evidence"]["path"])
+        if evidence_path not in data["input_snapshots"]:
+            raise ValueError("recommendation exclusion evidence is not captured in the generation input: " + evidence_path)
+        input_reader.basis(exclusion["evidence"])
     recommendation_audit = payload.get("prompt_recommendations")
     if not isinstance(recommendation_audit, dict):
         raise ValueError("prompt recommendation audit is missing")
@@ -367,7 +382,7 @@ def _verify(
         "generation_payload.prompt_recommendations",
     )
     recommendation_entry_fields = {
-        "declared", "applied", "mode", "reason", "recommended_text", "source_text", "limit", "segments", "weighting"
+        "declared", "applied", "mode", "reason", "recommended_text", "source_text", "limit", "segments", "weighting", "exclusions", "recommendation_field"
     }
     for name in ("positive", "negative"):
         entry = recommendation_audit.get(name)
@@ -515,6 +530,13 @@ def _verify(
             if type(negative_limit) is int and len(selected_negative) > negative_limit:
                 raise ValueError("selected negative prompt exceeds the active model character limit")
         if model_record is not None:
+            require_prompt_recommendations(
+                model_record,
+                prompt=selected_prompt,
+                negative_prompt=selected_negative,
+                native_negative=selected_negative if mode == "native-subset" else None,
+                recommendation_exclusions=recommendation_exclusions,
+            )
             require_route_reading(data['route_reading'], studio=studio, ledgers=reading_ledgers,
                 package_root=package_root, routes=GENERATION_ROUTES,
                 operation='prepare', execution=execution, model_record=model_record, service=(offering or {}).get('service'),

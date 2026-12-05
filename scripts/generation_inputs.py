@@ -141,8 +141,13 @@ class GenerationInputs:
                           'intent':facts['render-intent']}
                 return render.dispatch_values(contract,seed=authored['seed'],count=authored['count'])
             perform('execution-quantity',quantity)
+        def negative_provenance_document():
+            normalized = builder.normalize_negative_provenance(authored.get('negative_provenance'))
+            for item in normalized['recommended_prompt_exclusions']:
+                evidence.basis(item['evidence'])
+            return freeze(normalized)
         if authored.get('negative_provenance') is not None:
-            perform('negative-provenance',lambda:freeze(builder.normalize_negative_provenance(authored['negative_provenance'])))
+            perform('negative-provenance', negative_provenance_document)
         else:
             facts['negative-provenance']=freeze(builder.normalize_negative_provenance(None))
 
@@ -155,6 +160,7 @@ class GenerationInputs:
                 integrated_prompt=sources['integrated_prompt']['text'],native_negative=sources['native_negative']['text'],
                 negative_transport=authored['negative_transport'],
                 critical_avoidance_integrated=authored['critical_avoidance_integrated'],
+                recommendation_exclusions=facts['negative-provenance']['recommended_prompt_exclusions'],
                 weighting_syntax=selected_weighting(facts['execution-controls'][0],profile['modes'][mode]['prompt_syntax']))
             result['reference_text'] = facts['reference-input']
             return freeze(result)

@@ -104,6 +104,7 @@ Apply scoped model use-case guidance and current author selection preferences.
 Editable `render_intent` records the operation and binds authored rendering to
 its prompt span. A selected Production Specification or ordinary delivery can
 own it directly; external tasks retain selected declarations as applied sources.
+Keep recommended text. Require user-authorized removals.
 Preparation shows the complete request. Dispatcher packages seal resolved
 controls; external bindings pin the authored request and evidence.
 

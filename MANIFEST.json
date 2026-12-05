@@ -1,9 +1,9 @@
 {
   "package": "character-prompt-builder",
-  "version": "2026.12.04.1",
+  "version": "2026.12.05.1",
   "version_scheme": "YYYY.MM.DD.N",
   "release_timezone": "UTC",
-  "generated_at": "2026-12-04",
+  "generated_at": "2026-12-05",
   "license": "GPL-3.0-only",
   "language": "English project content and canonical English retrieval; user-language interpretation belongs to the calling agent",
   "purpose": "state-aware expansion of character ideas into coherent model-aware image prompts",
@@ -82,7 +82,7 @@
     "included_in_archive": false
   },
   "file_count_excluding_manifest": 1302,
-  "total_bytes_excluding_manifest": 27204387,
+  "total_bytes_excluding_manifest": 27228390,
   "files": [
     {
       "path": ".agents/plugins/marketplace.json",
@@ -97,12 +97,12 @@
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 513,
-      "sha256": "b4e10530812cfa69d043d407c7ab084fbecff24730c931fb8033d78767261f9c"
+      "sha256": "a01f468645c6255663e9f1b542da987243938e525363dd944a3015c0b7eb2bdd"
     },
     {
       "path": ".codex-plugin/plugin.json",
       "bytes": 564,
-      "sha256": "bdd5e0f42e36135a40ecb5c02f66904b03cfc6fac9326f88d1089a4ee38eb1f3"
+      "sha256": "ef52c580a8a1ceb1aaed5b718db5670c15c39a14c43fc69dae1e140475cda035"
     },
     {
       "path": ".python-version",
@@ -111,18 +111,18 @@
     },
     {
       "path": "AGENTS.md",
-      "bytes": 31932,
-      "sha256": "8c8b818960739496d1ae27bf60c01e1467006e3771e7095f4b7adc6b75c5dbf0"
+      "bytes": 31989,
+      "sha256": "f9c79f91859a2812e62946eef222b6e7503b52ddd97bcd842ad60c226b3c2cbf"
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 171900,
-      "sha256": "24dc19ade77703096977296cd0c9973f3f4166926504d381169baec642ee5001"
+      "bytes": 172712,
+      "sha256": "1131efbe90988cb606d3fbccf4f90fd8eb71848d569ea006e65418be85b6756b"
     },
     {
       "path": "CLAUDE.md",
-      "bytes": 31932,
-      "sha256": "8c8b818960739496d1ae27bf60c01e1467006e3771e7095f4b7adc6b75c5dbf0"
+      "bytes": 31989,
+      "sha256": "f9c79f91859a2812e62946eef222b6e7503b52ddd97bcd842ad60c226b3c2cbf"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -146,8 +146,8 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 19964,
-      "sha256": "2f94b3bb148b4969ed1801e607f0d217dd625a108cc2ca1b930d4623a92bfbdd"
+      "bytes": 19996,
+      "sha256": "8cd25259366fad935d1a4288c165c56380d9908ecbfa2f5b5b0152fd053244d0"
     },
     {
       "path": "agents/openai.yaml",
@@ -172,7 +172,7 @@
     {
       "path": "config/implementation-files.json",
       "bytes": 38444,
-      "sha256": "1019cd7a9b2055ed733c874daa3727b710c84b2b1c2371131cc40632b5875549"
+      "sha256": "30ee60e6f80e243d5f005cafc6cc94f6d22b2ff7a096a145f8a60c5515290a03"
     },
     {
       "path": "config/integration-capabilities.json",
@@ -586,13 +586,13 @@
     },
     {
       "path": "examples/prompt-weighting/build_example.py",
-      "bytes": 3667,
-      "sha256": "7f7a67b16a58b4712f8e3a6d4c29385113cf4bb7783529efd02baece466d56b7"
+      "bytes": 3680,
+      "sha256": "0a392b0788dda214ae5ea27fed147f1db49062a7a9f0c16e650c4cd370194ba9"
     },
     {
       "path": "examples/prompt-weighting/inspection.json",
-      "bytes": 15430,
-      "sha256": "e856fd166acad2c9cf7dc5ce296bce82b94ec4a04677e7f3502731295224a36d"
+      "bytes": 15928,
+      "sha256": "a84038272feedaa3eb93da13bc391d30101b4b17da6dcd5b7fb7bf6186dfbcaf"
     },
     {
       "path": "examples/prompt-weighting/negative.txt",
@@ -606,8 +606,8 @@
     },
     {
       "path": "examples/prompt-weighting/positive.txt",
-      "bytes": 74,
-      "sha256": "ca391053d2e7105e7408990255d5b5de7889aa0c6164f16a5c13fc05f5c59ce2"
+      "bytes": 87,
+      "sha256": "3fd6243c9c3240e99d6eeadff0ad573a5f6b6de22e18e1fbfb0e3cd4b35d5e73"
     },
     {
       "path": "examples/protocol-exchange/README.md",
@@ -1281,13 +1281,13 @@
     },
     {
       "path": "examples/state-aware-pilot/generated/generation-package-verification.json",
-      "bytes": 165235,
-      "sha256": "29ce93e071959b983d7960e6194b7e05c1e6a8a1ac2829693899606a56afed65"
+      "bytes": 165432,
+      "sha256": "09547cc00808e7e2b613bb83f166012b9e9c6fdc371672c38dfb6b765d6e31c0"
     },
     {
       "path": "examples/state-aware-pilot/generated/generation-package.json",
-      "bytes": 488035,
-      "sha256": "85ccc255647ba5c2327ee54135fe18db8f56ddba04c6d099a546801f9a56a13e"
+      "bytes": 488502,
+      "sha256": "a26bc53fcb5bfc1608ee4a036cde834f770719fd649d9efe9807750d5b95210c"
     },
     {
       "path": "examples/state-aware-pilot/generated/integrated-prompt.txt",
@@ -1331,8 +1331,8 @@
     },
     {
       "path": "examples/state-aware-pilot/generated/reads.jsonl",
-      "bytes": 96253,
-      "sha256": "e4b8a4c855570099230b35ff1ee8e2b9820a9b6d9bdc87d30589abdf04a254fc"
+      "bytes": 96255,
+      "sha256": "f3bbbd2485e80546ab003c2c8cbf6f62f277bcab3805a84835b26e7447498426"
     },
     {
       "path": "examples/state-aware-pilot/generated/reference-bundle/C01-A01-left-three-quarter-bust.render-spec.json",
@@ -1361,8 +1361,8 @@
     },
     {
       "path": "examples/state-aware-pilot/generated/route-reading.json",
-      "bytes": 37806,
-      "sha256": "69862fb595f034366cf3c68a946813f3249824266fa465ab5ebca5b9c83e42fb"
+      "bytes": 37807,
+      "sha256": "bf4fb8aa25f1b963d9174c47e537a4ebc364b656886580423b88b88d0c094894"
     },
     {
       "path": "examples/state-aware-pilot/generated/scene-context-snapshot.json",
@@ -1576,8 +1576,8 @@
     },
     {
       "path": "hosts/shared/repository-guide.md.template",
-      "bytes": 31592,
-      "sha256": "5b6d83686d1513e7f3c483b0b2fe0fd8d66204cfa3ddb87638639e0d265c6782"
+      "bytes": 31649,
+      "sha256": "b52787ce0a630c27a68e3a0a9f04e0e3e12812c73dafc4e79a46da07937e6b80"
     },
     {
       "path": "knowledge/protocols/semantics.json",
@@ -1611,8 +1611,8 @@
     },
     {
       "path": "knowledge/references/adapters/sdxl-comfyui.json",
-      "bytes": 16581,
-      "sha256": "68802b247d352dd891b10e64b614b6b1c486ccea6acb6d36e3e85d4ce34135ad"
+      "bytes": 16722,
+      "sha256": "daae3439688df979e41b5ced260bc31be318e84867e7a54d5a6f3762325304ad"
     },
     {
       "path": "knowledge/references/adapters/unlisted-interface.json",
@@ -1786,8 +1786,8 @@
     },
     {
       "path": "knowledge/references/runtime/image-generation.json",
-      "bytes": 28569,
-      "sha256": "3ebf206d02c1c4737b757ffc2106de20b2c825aee95a8270b1d4dde83f8b92f4"
+      "bytes": 29099,
+      "sha256": "4d4dd5f81c64b806e2ecdaccfb267e4a841fbe9c8fdddfffeca69b7f43979f7f"
     },
     {
       "path": "knowledge/references/runtime/model-evidence.json",
@@ -1886,8 +1886,8 @@
     },
     {
       "path": "knowledge/references/runtime/prompt-composition.json",
-      "bytes": 44507,
-      "sha256": "112908993cd9132f56a584ba16c13b770a7460b3b2a942f9a93e407918f35a86"
+      "bytes": 45476,
+      "sha256": "41d033b669ffdc2a21d21b835f690f54013e7aa2da7eb6b6647521c67fcafce1"
     },
     {
       "path": "knowledge/references/runtime/prompt-only-core.json",
@@ -1901,13 +1901,13 @@
     },
     {
       "path": "knowledge/references/runtime/prompt-weighting.json",
-      "bytes": 14302,
-      "sha256": "d032962dc18d667292736c4b69b4b85a2630cdd69d60e53079994cca199f412b"
+      "bytes": 14124,
+      "sha256": "a6174c3e7c2a4ea9e2eb21f8a216c0f2e4a8fe5c800275e5781425154fe2a16e"
     },
     {
       "path": "knowledge/references/runtime/prompt-writing-guide.json",
-      "bytes": 36150,
-      "sha256": "31d6e2f80bbc8b5912ee719474b5059be17ad774594810dc6d4425f2c0a1d74d"
+      "bytes": 36491,
+      "sha256": "89966895d744b08807ae077be94de04f44c10166d31a5e85649acccb24213d53"
     },
     {
       "path": "knowledge/references/runtime/reference-delivery.json",
@@ -1921,8 +1921,8 @@
     },
     {
       "path": "knowledge/references/runtime/render-contract.json",
-      "bytes": 40891,
-      "sha256": "dd9efb6ac6e8c690e9027f73029e186e5e4531977fc391cef453153d1d035be2"
+      "bytes": 41309,
+      "sha256": "9a4ea800c0ae78a392902b2784d9e845dedd07589f870b5050a136b6dc32c0b8"
     },
     {
       "path": "knowledge/references/runtime/repair-analysis.json",
@@ -2027,7 +2027,7 @@
     {
       "path": "package-manifest.toml",
       "bytes": 2145,
-      "sha256": "5b7016be5bfe76f38684a7a4648b3f89d16b0cf9dabc9a054bb1ec8e1eadb778"
+      "sha256": "14e3a4694fdbab0dfd50ba8606269a8401f9bb54d917b1e425dc2b0c999d3638"
     },
     {
       "path": "packs/commons/pack.json",
@@ -2226,8 +2226,8 @@
     },
     {
       "path": "packs/commons/resources/prompt-dialects/dialects.json",
-      "bytes": 22453,
-      "sha256": "17877ba8514b87530bccc43917d4c865588b726ceaad746226194786dc975dab"
+      "bytes": 22776,
+      "sha256": "800446bcb0ef98fc7ccb1d8ebb8e6f7426a78f64806bf1e1d96c25df0bd56f4e"
     },
     {
       "path": "packs/commons/resources/prompt-vocabulary/dictionary.json",
@@ -2236,8 +2236,8 @@
     },
     {
       "path": "packs/commons/resources/prompt-writing-guide/guide.json",
-      "bytes": 50497,
-      "sha256": "00ce2b3f033ea030e329b6261706ef63f94e7f804abb4861d9d49a31ea0c0897"
+      "bytes": 50739,
+      "sha256": "fb34eb165de1562b7e9b754abb97237d92b18877980a5749fcd16a222f8204ba"
     },
     {
       "path": "packs/commons/resources/service-profiles/services.json",
@@ -2872,7 +2872,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 824,
-      "sha256": "d3c2b9b61f4bff0e6a0938ca630efe4a10fc4ab318680512db41a1407bad6f51"
+      "sha256": "2b9dee1e238cc44b7d07bcaa533ba9d7be959fbe6d89423f9a3856c2ff8c5843"
     },
     {
       "path": "references/adapters/gpt-image.md",
@@ -2901,8 +2901,8 @@
     },
     {
       "path": "references/adapters/sdxl-comfyui.md",
-      "bytes": 15934,
-      "sha256": "27fd226a0615a447788b832c4e92cee88dca3f9f5db2871cf33e14f2b6de7eec"
+      "bytes": 16075,
+      "sha256": "4ca020c6f577bbe5996abf4688ee7f121f22a559f4954604f1ce8b53a8833488"
     },
     {
       "path": "references/adapters/unlisted-interface.md",
@@ -3031,8 +3031,8 @@
     },
     {
       "path": "references/model-prompt-recommendations.md",
-      "bytes": 4275,
-      "sha256": "b51e4edfd1f888f09d86ee7112f6f6688b211778a0c872de173541cc27dd26b8"
+      "bytes": 4688,
+      "sha256": "83f156f524e9b063fafeb835cc88e363cf475771a14737c795dd3181712194ae"
     },
     {
       "path": "references/morphology-and-species-contracts.md",
@@ -3221,8 +3221,8 @@
     },
     {
       "path": "references/runtime/image-generation.md",
-      "bytes": 27041,
-      "sha256": "9bcca17c7eeef43943a25d346482f685c4c31e2dc8e944db29bb2e655e4409e9"
+      "bytes": 27571,
+      "sha256": "fd2062cbc5a7672fda2ad624a480b820b383afbe80b571287a6b5de714de26fe"
     },
     {
       "path": "references/runtime/model-evidence.md",
@@ -3346,8 +3346,8 @@
     },
     {
       "path": "references/runtime/prompt-composition.md",
-      "bytes": 42629,
-      "sha256": "74548bd4ea6df51fd5c26cb9b8ed5f4e4137e2b17e49981c58c6fa45b9f5b16b"
+      "bytes": 43582,
+      "sha256": "6d41f1a29e0864eaa5675f96926ed76e2836275c6b1b3309ce156284f03e96d1"
     },
     {
       "path": "references/runtime/prompt-only-core.md",
@@ -3361,13 +3361,13 @@
     },
     {
       "path": "references/runtime/prompt-weighting.md",
-      "bytes": 13287,
-      "sha256": "a7e0cd10f907bd83e86647c702a731fc9e8bb4710df3a17ac9110b1e4af1ab24"
+      "bytes": 13123,
+      "sha256": "6e3f393df0cd411441da713e2c2daadaefc31a41e899519f1071519f36e478a3"
     },
     {
       "path": "references/runtime/prompt-writing-guide.md",
-      "bytes": 34674,
-      "sha256": "f6be86d239268474b9a35390e99c7c26f501fea4d7271c4d5d3c8d3484a94a72"
+      "bytes": 35017,
+      "sha256": "d9ab9c31913738ff476e0bf1391aaf0a544789a59e251832f899283268897604"
     },
     {
       "path": "references/runtime/reference-delivery.md",
@@ -3381,8 +3381,8 @@
     },
     {
       "path": "references/runtime/render-contract.md",
-      "bytes": 39253,
-      "sha256": "183a949037aa52d6519cf26512e00d072ab7258fc0a9918b6cfc8abff6ae8f00"
+      "bytes": 39670,
+      "sha256": "0a9816ee00d9d9c4c43577d1df04125996fb49ed2ffc405f81462a8913ad1178"
     },
     {
       "path": "references/runtime/repair-analysis.md",
@@ -3551,8 +3551,8 @@
     },
     {
       "path": "schemas/authoring/image-input-plan.schema.json",
-      "bytes": 14772,
-      "sha256": "b3a7b30fa89bff9c15cd269cf34114adf7f7e90aab52a1066545b0ce5e4fcc1c"
+      "bytes": 15608,
+      "sha256": "9677ea1622e500d4be488499c0ca8913dd645c7a422396eed374d4fb4566ba9a"
     },
     {
       "path": "schemas/authoring/model-profile-adoption.schema.json",
@@ -4366,23 +4366,23 @@
     },
     {
       "path": "scripts/generation_inputs.py",
-      "bytes": 10395,
-      "sha256": "3f2f620b18af70763e6456659777c0508c7e8166eb7df1034a94a52945fca5d7"
+      "bytes": 10744,
+      "sha256": "a648afe74021440a80cb1690e246e8a2e246729131af5393cd45ebfb344fb61a"
     },
     {
       "path": "scripts/generation_payload_builder.py",
-      "bytes": 69092,
-      "sha256": "01d502b7dac11d45b3bf0f668a5a6150d90e70927765e4c0eb4465f430cafd0a"
+      "bytes": 69799,
+      "sha256": "9c2efc8229031055d1cb31aa855f7f6e088f3235644d02062d7502e3f585f7e5"
     },
     {
       "path": "scripts/generation_payload_smoke_test.py",
-      "bytes": 166006,
-      "sha256": "6cde0edba3194134c3ef8d1cadedc61edfb22b49a10ece35d1c333139b1eb42c"
+      "bytes": 170752,
+      "sha256": "c85920c429c24a4b4f35e165cd09d076efe3114ec3e7659337baba86c1b84f52"
     },
     {
       "path": "scripts/generation_payload_validation.py",
-      "bytes": 44140,
-      "sha256": "d95a9ea892e6c8c5dc02c5d5ac73fcd6418e52f8a2efff3d6d2174c45cbe2de4"
+      "bytes": 45133,
+      "sha256": "d98a2303f4564a9e7725374ec9c4115344f20437080663bdd225511467dd5b94"
     },
     {
       "path": "scripts/generation_references.py",
@@ -4416,8 +4416,8 @@
     },
     {
       "path": "scripts/image_input.py",
-      "bytes": 54800,
-      "sha256": "d3bf449927c1f4e2a8f7e1ca80a119a16b62fde85852f29c0e2841f2d35f0138"
+      "bytes": 55904,
+      "sha256": "4f6b1080dc2acedb8fd7427bd89e4c76840d2c2346afbf56110b2af95c14285c"
     },
     {
       "path": "scripts/input_case_fixtures.py",
@@ -4486,13 +4486,13 @@
     },
     {
       "path": "scripts/model_contract.py",
-      "bytes": 45546,
-      "sha256": "7b29035113bfdd05a78cfebc850f235fe7a31b1c15178154565440f8b7fb88c6"
+      "bytes": 48855,
+      "sha256": "fe10bba7cbe4753b10b1833708a8b845126b3c725003c3250d7045b22557f4f1"
     },
     {
       "path": "scripts/model_contract_smoke_test.py",
-      "bytes": 26720,
-      "sha256": "8998da79e763bc19b4ab24cbc70c07c7e925139f19e7509dfe40f0c5b69806ce"
+      "bytes": 28357,
+      "sha256": "8b771af6de19c126e9130daafaefde3ddcfcc4d00f4287589345f9a924651727"
     },
     {
       "path": "scripts/model_neutrality_smoke_test.py",
@@ -4886,13 +4886,13 @@
     },
     {
       "path": "scripts/production_external_inputs.py",
-      "bytes": 45608,
-      "sha256": "d040ef1c339e0fe57fe7232503c369d645b586c7d9c1fec1a8ad4418eefca3e6"
+      "bytes": 46141,
+      "sha256": "8d420063b1013828eff6554f324abeb35996e133ad43ca5c196c81713df13dd8"
     },
     {
       "path": "scripts/production_external_inputs_smoke_test.py",
-      "bytes": 30678,
-      "sha256": "46e282ce458d969c305e311d47590491437d4fa78c78a0aff4ad64ff39625388"
+      "bytes": 32200,
+      "sha256": "3650e7773bbe81fd0764cfd8ad94d218e34cfde6ea939d4a4092c6f07a6bc7ce"
     },
     {
       "path": "scripts/production_fixtures.py",
@@ -4916,8 +4916,8 @@
     },
     {
       "path": "scripts/production_input_guide.py",
-      "bytes": 47661,
-      "sha256": "50cef71ff5b361a463529ac04fbe252658366d455b835648447393cd95383704"
+      "bytes": 47690,
+      "sha256": "d61d8e80f35e9d918f7fe2173174f9c0a5d52592bc21eb95801d84c2c5e3eb7a"
     },
     {
       "path": "scripts/production_input_model_smoke_test.py",
@@ -5121,8 +5121,8 @@
     },
     {
       "path": "scripts/prompt_weighting_execution_smoke_test.py",
-      "bytes": 14025,
-      "sha256": "960bd9a884f507d13332d9c545f3982bd5ef59070862f6fca80810e1e6a6c625"
+      "bytes": 14779,
+      "sha256": "cdca7a2c19fd95320787fccc34b97ec47176ae54c5d617f77b0675b0c29b731e"
     },
     {
       "path": "scripts/prompt_weighting_fixtures.py",
@@ -5131,8 +5131,8 @@
     },
     {
       "path": "scripts/prompt_weighting_smoke_test.py",
-      "bytes": 21636,
-      "sha256": "3989607b342667db3e0a49aa61aa5f08f1c1889d467c9d5e0e8e2e2ddbe4da08"
+      "bytes": 21339,
+      "sha256": "ccb7ddfb5243b8b003796d904a3ae7181b60ad4be5fdedeae5d828e488fba2c3"
     },
     {
       "path": "scripts/prompt_writing_guide.py",
@@ -5281,8 +5281,8 @@
     },
     {
       "path": "scripts/render_contract_lib.py",
-      "bytes": 40840,
-      "sha256": "88efdb6e4b0a8acfe4b58e785191dc10a80db6056443fa0246f3d4eecb937853"
+      "bytes": 40996,
+      "sha256": "8996ff79129108cd3e7207a3d09529908de69f817c06740f9570d9accd70e6ad"
     },
     {
       "path": "scripts/render_contract_smoke_test.py",
@@ -6592,7 +6592,7 @@
     {
       "path": "uv.lock",
       "bytes": 113757,
-      "sha256": "4c7cf3f6ebd18b4ee29d16206d7c144bac95d869a64928ed364eb544bea94d33"
+      "sha256": "82c957b7723f583e17aad43359bd577d5989e94a305fe711e389b27d2b03d1e6"
     }
   ]
 }

@@ -18,7 +18,7 @@ import prompt_weighting
 import transport_synthetic
 from model_contract import apply_prompt_recommendations
 
-POSITIVE = '("solo, (blue eyes)1.2, long hair+", "forest, soft lighting").and(1, 0.8)'
+POSITIVE = '("masterpiece, solo, (blue eyes)1.2, long hair+", "forest, soft lighting").and(1, 0.8)'
 NEGATIVE = '("lettering+, watermark", "signature").blend(1, 0.5)'
 
 

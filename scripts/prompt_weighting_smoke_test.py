@@ -294,15 +294,15 @@ class InspectionTests(unittest.TestCase):
 
 class RecommendationTests(unittest.TestCase):
     def test_compound_authored_bytes_are_unchanged_and_advice_is_reported(self):
-        text='  ("solo, grey fur", "solo, yellow eyes").and()\n'
+        text='  ("masterpiece, solo, grey fur", "solo, yellow eyes").and()\n'
         for mode in ('tag-list','prefix'):
             p,n,a=apply_prompt_recommendations({'recommendation_merge_mode':mode,'recommended_positive_prompt':'masterpiece'},prompt=text,negative_prompt='',weighting='compel')
             self.assertEqual(p,text);self.assertFalse(a['positive']['applied']);self.assertIn('clauses-preserved',a['positive']['reason'])
             validate_recommendation_audit(a['positive'],p,weighting='compel')
 
     def test_compound_recommendation_is_not_prefixed_into_plain_prompt(self):
-        p,n,a=apply_prompt_recommendations({'recommendation_merge_mode':'tag-list','recommended_positive_prompt':'("masterpiece","best quality").and()'},prompt='solo',negative_prompt='',weighting='compel')
-        self.assertEqual(p,'solo');self.assertFalse(a['positive']['applied'])
+        with self.assertRaisesRegex(ValueError, 'recommended_positive_prompt must be preserved in full'):
+            apply_prompt_recommendations({'recommendation_merge_mode':'tag-list','recommended_positive_prompt':'("masterpiece","best quality").and()'},prompt='solo',negative_prompt='',weighting='compel')
 
     def test_simple_weighted_group_is_preserved_when_recommendation_is_added(self):
         text=' (grey fur, yellow eyes)1.2 '
@@ -320,7 +320,7 @@ class RecommendationTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate_recommendation_audit(a['positive'],p,weighting='sdEmbeds')
 
     def test_plain_negative_recommendations_are_not_lost_when_positive_is_compound(self):
-        p,n,a=apply_prompt_recommendations({'recommendation_merge_mode':'tag-list','recommended_positive_prompt':'quality','recommended_negative_prompt':'blur'},prompt='("a", "b").and()',negative_prompt='noise',weighting='compel')
+        p,n,a=apply_prompt_recommendations({'recommendation_merge_mode':'tag-list','recommended_positive_prompt':'quality','recommended_negative_prompt':'blur'},prompt='("quality, a", "b").and()',negative_prompt='noise',weighting='compel')
         self.assertEqual(n,'blur, noise');self.assertTrue(a['negative']['applied']);self.assertFalse(a['positive']['applied'])
 
 
@@ -335,16 +335,12 @@ class ExampleTests(unittest.TestCase):
 
 
 class CrossSyntaxRecommendationTests(unittest.TestCase):
-    def test_sdembeds_recommendation_is_advice_not_conversion_in_compel(self):
-        from model_contract import apply_prompt_recommendations, validate_recommendation_audit
-        prompt, negative, audit = apply_prompt_recommendations(
-            {'recommendation_merge_mode': 'tag-list', 'recommended_negative_prompt': '(lettering:1.2)'},
-            prompt='grey fur+', negative_prompt='watermark+', weighting='compel')
-        self.assertEqual((prompt, negative), ('grey fur+', 'watermark+'))
-        self.assertFalse(audit['negative']['applied'])
-        self.assertEqual(audit['negative']['recommended_text'], '(lettering:1.2)')
-        self.assertEqual(audit['negative']['reason'], 'recommendation-syntax-mismatch; author supplies matching grammar')
-        validate_recommendation_audit(audit['negative'], negative, weighting='compel')
+    def test_sdembeds_recommendation_requires_compatible_grammar_or_explicit_exclusion(self):
+        from model_contract import apply_prompt_recommendations
+        with self.assertRaisesRegex(ValueError, 'recommended_negative_prompt must be preserved in full'):
+            apply_prompt_recommendations(
+                {'recommendation_merge_mode': 'tag-list', 'recommended_negative_prompt': '(lettering:1.2)'},
+                prompt='grey fur+', negative_prompt='watermark+', weighting='compel')
 
     def test_optional_recommendation_never_hides_invalid_authored_expression(self):
         from model_contract import apply_prompt_recommendations

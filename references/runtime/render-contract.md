@@ -261,6 +261,7 @@ Never swap the selected provider or model for another image tool merely because 
 
 Recommendations live in the model's existing `recommended_parameters`,
 `recommended_positive_prompt`, and `recommended_negative_prompt` fields.
+Preserve the complete recommended positive and negative text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. `negative_provenance.recommended_prompt_exclusions` records the exact removed text and its request evidence.
 `execution_profile` belongs to the exact offering, or to a host-only model with no offering.
 Its controls point to recommendation names; they do not duplicate the values.
 One interface never inherits another interface's capabilities implicitly.

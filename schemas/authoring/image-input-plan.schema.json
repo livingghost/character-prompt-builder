@@ -433,6 +433,27 @@
               "$ref": "#/$defs/nullable-field-path",
               "description": "The acquired interface's exact negative-text field, or null when this request has no negative text. Required for tag-based input."
             },
+            "recommendation_exclusions": {
+              "type": "array",
+              "description": "Explicit user-authorized exclusions from recommended prompt text, derived from the selected negative provenance document.",
+              "items": {
+                "type": "object",
+                "required": ["field", "text", "evidence"],
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "enum": ["recommended_positive_prompt", "recommended_negative_prompt"]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evidence": {
+                    "$ref": "#/$defs/evidence"
+                  }
+                }
+              }
+            },
             "vocabulary_record": {
               "$ref": "#/$defs/evidence",
               "description": "A prompt-retrieval-record whose vocabulary member records actual model-bound searches and resolved choices for these exact text channels."

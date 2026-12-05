@@ -482,6 +482,29 @@ class ExternalInputTests(unittest.TestCase):
         self.assertEqual(len([row for row in rows if row['event'] == 'external-claim']), 1)
 
 
+    def test_recommended_text_and_evidenced_exclusions_survive_bound_prompt_checks(self):
+        model_record = copy.deepcopy(self.plan['model'])
+        model_record.update(id=self.plan['model']['target']['model_identifier'],
+            recommended_positive_prompt='best quality',
+            recommended_negative_prompt='worst quality, lowres',
+            negative_transport_mode='separate-field')
+        external = copy.deepcopy(self.plan['external_request'])
+        external['negative_field'] = ['negative_text']
+        evidence = {'path': 'user-request.txt', 'sha256': c.sha256_file(self.root / 'prompt.txt'), 'locator': 'whole'}
+        external['recommendation_exclusions'] = [
+            {'field': 'recommended_negative_prompt', 'text': 'lowres', 'evidence': evidence}]
+        request = copy.deepcopy(self.request)
+        request['prompt'] = 'best quality, geometric figures'
+        request['negative_text'] = 'worst quality, extra limbs'
+        report = image_input._prompt_check(external, request, model_record, None)
+        self.assertEqual(report['state'], 'syntax-checked')
+        self.assertEqual(report['model_constraints']['recommended_negative_prompt'], 'worst quality, lowres')
+        image_input._bound_prompt_check(self.plan, external, request, report)
+        external.pop('recommendation_exclusions')
+        with self.assertRaisesRegex(ValueError, 'recommended_negative_prompt must be preserved in full'):
+            image_input._prompt_check(external, request, model_record, None)
+
+
 if __name__ == '__main__':
     import stdio_utf8
     stdio_utf8.configure()
