@@ -196,6 +196,14 @@ input contract, parser and resource hashes. Exact terms and aliases receive
 dictionary choices automatically. That is lexical resolution; the author still
 chooses the applicable sense and judges whether it serves the depiction.
 
+The channels use the dictionary differently. Positive wording does not select
+entries from `negative-prompts` or `negative-prompt-only`; a duplicated term
+can still resolve through its ordinary positive category. Negative wording
+receives negative definitions and usage notes beside any positive sense so
+the author can review scope. A positive term available only as a negative
+exclusion remains unresolved and needs supported positive wording or an
+explicit authored choice.
+
 For unresolved expressions, compare existing terms and close synonyms at their
 actual meaning, scope and degree. Revise the text and search the rendition
 again. When available vocabulary does not carry the required distinction,

@@ -339,10 +339,19 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
 
     def test_completed_capture_is_selected_directly_for_new_upscale_work(self):
         from test_production_execution import decisions
+        task = c.load(self.root / 'task.json')
+        requirement = {'prompt_input_modes': ['tag-based', 'descriptive']}
+        task['generation_model_requirements'] = requirement
+        cases.write(self.root / 'task.json', task)
+        self.run = self.invoke('prepare', '--root', self.root, '--task', 'task.json', *self.runtime)['run']
         self.invoke('execute', '--root', self.root, '--run', self.run,
             '--decisions-file', decisions(self.root, self.run))
         captured = workflow.read_run(self.root, self.run)
         candidate = workflow.find(captured.rows, 'candidate')['sha256']
+        refused = self.invoke('draft-inputs', '--root', self.root, '--route', 'upscale',
+            '--source-run', self.run, '--out-dir', 'unselected-image', *self.runtime, expected=2)
+        self.assertIn('SELECTION_REQUIRED', json.dumps(refused))
+        self.assertFalse((self.root / 'unselected-image').exists())
         self.invoke('draft-review', '--root', self.root, '--run', self.run,
             '--candidate', candidate, '--out', 'source-review.json')
         review = c.load(self.root / 'source-review.json')
@@ -367,24 +376,80 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
         self.invoke('finish', '--studio', self.root, '--run', self.run, script='work_ledger.py', json_output=False)
         prior = workflow.read_run(self.root, self.run)
         old_events = copy.deepcopy(prior.rows)
+        original_criteria = copy.deepcopy(prior.prepared['task']['criteria'])
+        specification_path = prior.prepared['task']['generation']['production_spec']
+        specification_digest = next(row['sha256'] for row in prior.prepared['dependencies']
+                                    if row['path'] == specification_path)
+        original_specification = c.decode(prior.evidence.read(specification_digest))
         image = workflow.find(prior.rows, 'candidate', candidate)['data']['files'][0]
-        self.invoke('draft-inputs', '--root', self.root, '--route', 'upscale',
-            '--source-run', self.run, '--new-task', 'A new explicit enlargement.',
-            '--out-dir', 'unselected-image', *self.runtime, expected=2)
         self.assertIsNone(work_ledger.read_current(self.root))
-        draft = self.invoke('draft-inputs', '--root', self.root, '--route', 'upscale',
-            '--source-run', self.run, '--source-candidate', candidate, '--scale', '2',
+        external = self.invoke('draft-inputs', '--root', self.root, '--route', 'upscale',
+            '--execution', 'external', '--source-run', self.run, '--scale', '2',
             '--purpose', 'Enlarge this selected image while retaining its content.',
             '--new-task', 'Create and assess the requested enlargement.', '--model', cases.UPSCALE_MODEL_ID,
+            '--service', 'synthetic', '--out-dir', 'external-enlargement', '--view', 'full', *self.runtime)
+        external_choices = c.load(self.root / external['choices_file'])
+        specification = cases.read_document(self.root, external_choices, 'production_spec')
+        self.assertEqual(specification['subjects'], original_specification['subjects'])
+        self.assertEqual(specification['render_intent'], external_choices['authoring']['upscale']['render_intent'])
+        self.assertEqual(external_choices['authoring']['task']['criteria'][:len(original_criteria)], original_criteria)
+        self.assertEqual(external_choices['authoring']['task']['criteria'][-1]['text'],
+                         'Enlarge this selected image while retaining its content.')
+        self.assertEqual(external_choices['authoring']['task']['generation_model_requirements'], requirement)
+        self.assertEqual(external['selected_image']['source_candidate'], candidate)
+        from reading_fixtures import fixture_reading
+        external_choices['reading']['reading_key'] = fixture_reading(route='upscale', execution='external',
+            studio=self.root, ledger=self.root / 'work/reads.jsonl', model=cases.UPSCALE_MODEL_ID,
+            service='synthetic')['reading_key']
+        upload_file = 'synthetic-upload.json'
+        cases.write(self.root / upload_file, {'mediaUUID': 'synthetic-local-upload'})
+        upload_hash = c.sha256_file(self.root / upload_file)
+        source_file = external_choices['authoring']['upscale']['source']
+        external_choices['external']['image_input']['external_request'] = {
+            'model_field': ['model'], 'prompt_field': None, 'operation_field': ['operation'],
+            'count_field': None, 'count': 1}
+        external_choices['external']['request'] = {'model': None, 'operation': None, 'image': None, 'scale': 2}
+        external_choices['external']['media_slots'] = [['image']]
+        external_choices['external']['image_input']['references'][0].update(
+            role='upscale-source', file=source_file, use_for=['source image for enlargement'], do_not_transfer=[])
+        external_choices['external']['image_input']['references'][0]['transport'] = {
+            'field': ['image'], 'uploaded_file': source_file, 'value': 'synthetic-local-upload',
+            'evidence': {'path': upload_file, 'locator': '/mediaUUID'}}
+        external_choices['external']['source_uploads'] = [{'carrier_sha256': image['sha256'],
+            'evidence_sha256': upload_hash, 'locator': '/mediaUUID', 'value': 'synthetic-local-upload'}]
+        # This explicit edit remains in force; prompt-free upscale is exempt.
+        edited_requirement = {'prompt_input_modes': ['tag-based']}
+        external_choices['authoring']['task']['generation_model_requirements'] = edited_requirement
+        cases.write(self.root / external['choices_file'], external_choices)
+        external_run = self.run_action(self.current_action(external['choices_file']))['run']
+        external_prepared = workflow.read_run(self.root, external_run)
+        self.assertEqual(external_prepared.prepared['task']['criteria'], external_choices['authoring']['task']['criteria'])
+        self.assertEqual(external_prepared.prepared['task']['generation_model_requirements'], edited_requirement)
+        external_specification = c.load(self.root / external_prepared.prepared['task']['generation']['production_spec'])
+        self.assertEqual(external_specification['subjects'], original_specification['subjects'])
+        self.assertEqual(external_prepared.prepared['parent']['run'], self.run)
+        self.assertEqual(external_prepared.rows, [])
+        external_choices['authoring']['task']['criteria'][0]['text'] = 'An explicitly revised synthetic requirement.'
+        cases.write(self.root / external['choices_file'], external_choices)
+        revised_run = self.run_action(self.current_action(external['choices_file']))['run']
+        revised = workflow.read_run(self.root, revised_run)
+        self.assertEqual(revised.prepared['task']['criteria'][0]['text'], 'An explicitly revised synthetic requirement.')
+        self.assertEqual(revised.prepared['parent']['basis'][0]['candidate'], candidate)
+
+        draft = self.invoke('draft-inputs', '--root', self.root, '--route', 'upscale',
+            '--source-run', self.run, '--scale', '2',
+            '--purpose', 'Enlarge this selected image while retaining its content.',
+            '--model', cases.UPSCALE_MODEL_ID,
             '--service', 'synthetic', '--out-dir', 'enlargement', '--view', 'full', *self.runtime)
         choices = c.load(self.root / draft['choices_file'])
         self.assertEqual(draft['selected_image']['source_candidate'], candidate)
         self.assertEqual(draft['selected_image']['sha256'], image['sha256'])
         self.assertEqual(choices['authoring']['task']['route'], 'upscale')
+        self.assertEqual(choices['authoring']['task']['generation_model_requirements'], requirement)
         self.assertEqual(choices['authoring']['documents'], {})
         self.assertIsNone(choices['authoring']['delivery']['content'])
         self.assertFalse((self.root / 'enlargement/prompt.txt').exists())
-        self.assertNotEqual(choices['authoring']['task']['criteria'], self.case['task']['criteria'])
+        self.assertNotEqual(choices['authoring']['task']['criteria'], original_criteria)
         self.assertNotEqual(choices['authoring']['task']['task_id'], self.case['task']['task_id'])
         from reading_fixtures import fixture_reading
         from request_validation_fixtures import fixture_validation
@@ -399,6 +464,7 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
         cases.write(self.root / draft['choices_file'], choices)
         enlarged = self.run_action(self.current_action(draft['choices_file']))['run']
         prepared = workflow.read_run(self.root, enlarged)
+        self.assertEqual(prepared.prepared['task']['generation_model_requirements'], requirement)
         self.assertEqual(prepared.prepared['parent']['kind'], 'upscale')
         self.assertEqual(prepared.prepared['parent']['run'], self.run)
         self.assertEqual(prepared.prepared['parent']['basis'][0]['candidate'], candidate)
@@ -432,6 +498,11 @@ class ImageBranchCLITests(PublicCLI, unittest.TestCase):
         self.assertEqual(checked['output_image']['dimensions'],
                          {key: source_media[key] * 2 for key in ('width', 'height')})
         self.assertEqual(store.event_rows(self.root, self.run), old_events)
+        returned = self.invoke('draft-inputs', '--root', self.root, '--from-run', enlarged,
+            '--operation', 'amend', '--route', 'generation', '--execution', 'dispatcher', '--artifact', 'image',
+            '--model', cases.MODEL_ID, '--service', 'synthetic', '--out-dir', 'return-to-generation', *self.runtime)
+        returned_choices = c.load(self.root / returned['choices_file'])
+        self.assertEqual(returned_choices['authoring']['task']['generation_model_requirements'], requirement)
 
 
 if __name__ == '__main__':

@@ -218,10 +218,6 @@ def unresolved(selection: Any, task: dict) -> list[dict]:
         if execution != 'authored' and not selection.get('service'):
             missing('target.service', 'target.service is empty, so no offering of the model receives this request.',
                     'Set target.service to ' + OFFERINGS + '.')
-        if execution == 'external' and not selection.get('operation'):
-            missing('target.operation', 'target.operation is empty, so the external wire operation is not selected.',
-                    'Set target.operation to the exact wire operation that the external interface evidence '
-                    'names for this request.', INTERFACE_GUIDE)
     elif kind == 'acquired':
         if execution != 'authored':
             missing('target.kind', 'target.kind is "acquired", and a supplied model definition targets authored '
@@ -305,6 +301,17 @@ def _resolve(selection: dict, task: dict, root: Path, reader, source):
             resolved = builder.resolve_target(selection['model'], selection['service'], source=source)
         elif task['execution'] == 'external' or selection.get('service') is not None:
             resolved = builder.resolve_package_target(selection['model'], selection.get('service'), source=source)
+            # A catalog offering with a registered transport already owns the
+            # operation names. External hosts use the same service contract;
+            # they do not have to transcribe its wire operation by hand.
+            if task['execution'] == 'external':
+                try:
+                    resolved = builder.resolve_target(selection['model'], selection.get('service'), source=source)
+                except (ValueError, OSError, KeyError, ImportError):
+                    # A catalog entry need not have a local transport. Its
+                    # external interface remains available with explicit
+                    # acquired operation evidence.
+                    pass
         else:
             model_id, record = builder._selected_model(selection['model'], source)
             resolved = AcquiredTarget(model_id, copy.deepcopy(record), model_space=source.model_space(model_id))
@@ -329,7 +336,7 @@ def _resolve(selection: dict, task: dict, root: Path, reader, source):
     return AcquiredTarget(record['id'], record, offering, external_model=model), source
 
 
-def _knowledge(resolved, selection: dict, *, validation_choices=None) -> dict:
+def _knowledge(resolved, selection: dict, *, validation_choices=None, choices=None, reader=None) -> dict:
     """Expose the current target choices. The stage reading displays the original model card and guides."""
     from model_prompt_input import resolve_prompt_input
     from request_validation import target_readiness
@@ -340,6 +347,12 @@ def _knowledge(resolved, selection: dict, *, validation_choices=None) -> dict:
                  'readiness': target_readiness(resolved, choices=validation_choices),
                  'prompt_input': prompt_input, 'prompt_dialect': record.get('prompt_dialect'),
                  'requires_vocabulary_search': prompt_input['mode'] == 'tag-based', 'assessment': None}
+    if choices is not None:
+        import production_target_geometry
+        if record.get('operation_kind') == 'upscale':
+            knowledge['upscale'] = production_target_geometry.upscale(resolved, choices, reader)
+        else:
+            knowledge['geometry'] = production_target_geometry.geometry(resolved, selection, choices)
     assessment = selection.get('assessment')
     if assessment is not None:
         import model_suitability
@@ -365,7 +378,10 @@ def _external_model(selection: dict, resolved, out_dir: str, files: dict) -> dic
     files['target/model.json'] = raw
     operation = selection.get('operation')
     if resolved.transport is not None:
-        operation = resolved.transport.OPERATIONS[resolved.model.get('operation_kind', 'generation')]
+        known = resolved.transport.OPERATIONS.get(resolved.model.get('operation_kind', 'generation'))
+        if operation and known and operation != known:
+            raise ValueError('the selected operation differs from the catalog service transport')
+        operation = operation or known
     if not operation:
         raise ValueError('the external wire operation remains unselected')
     value = {'requested': resolved.model_id, 'catalog_status': 'defined', 'catalog_model': resolved.model_id,
@@ -425,7 +441,8 @@ def project(choices: dict, task: dict, root: Path, reader, out_dir: str, source=
                 acquisition['model']['evidence']['sha256'] = pins[evidence['path']]
         resolved, source = _resolve(acquisition, task, root, reader, source)
         with source.using() if source is not None else nullcontext():
-            result['knowledge'] = _knowledge(resolved, selected, validation_choices=choices.get('validation'))
+            result['knowledge'] = _knowledge(resolved, selected, validation_choices=choices.get('validation'),
+                                             choices=choices, reader=reader)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result['unresolved'].append(choice_required('target', 'target-evidence-required',
             'target does not resolve to a usable model and offering: ' + str(exc),
@@ -485,13 +502,17 @@ def project(choices: dict, task: dict, root: Path, reader, out_dir: str, source=
         except (ValueError, KeyError) as exc:
             result['unresolved'].append(choice_required('target', 'target-evidence-required',
                 'target cannot bind the external request: ' + str(exc),
-                'Select target.service for one offering of a catalog model; an external host without a '
-                'dispatcher transport also needs target.operation from its wire contract.', INTERFACE_GUIDE))
+                'Select target.service for one offering of a catalog model. When no registered transport '
+                'declares its operation, supply target.operation from the external wire contract.', INTERFACE_GUIDE))
             return result
         for references in _reference_choices(authored, external):
             if isinstance(references.get('image_input'), dict):
                 references['image_input']['model'] = copy.deepcopy(model)
         if execution == 'external':
+            from production_external_inputs import derive_host_choices
+            external = derive_host_choices(external, resolved, out_dir, result['files'],
+                                           upscale=authored.get('upscale') if route == 'upscale' else None)
+            choices['external'] = external
             plan = (external or {}).get('image_input')
             if isinstance(plan, dict):
                 plan['model'] = model

@@ -241,7 +241,7 @@ class AdoptedImageEditTests(ChoiceReports, unittest.TestCase):
                           ('edit-identity', 'identity', self.case['source'])])
         self.assertNotIn('recording', choices['authoring']['task'])
         self.assert_reports_together(result, {
-            'reading.reading_key', 'target.operation', 'authoring.task.direction.purpose',
+            'reading.reading_key', 'authoring.task.direction.purpose',
             'authoring.task.direction.intended_effect', 'authoring.task.criteria', 'authoring.delivery.content',
             'authoring.documents.production_spec.render_intent.prompt_expression',
             'external.request', 'external.image_input.external_request', *EDIT_FIELDS})

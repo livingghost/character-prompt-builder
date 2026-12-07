@@ -52,6 +52,12 @@ Structural conditioning varies by host: hosting platforms gate adapters by archi
 
 Send the complete verified negative prompt through separate conditioning. Use `separate-field` only when the loaded model and graph expose that channel. ComfyUI itself is a workflow host; the model record is the authority on behavior.
 
+## Face detailing in a fixed composition
+
+For a fixed composition that needs a stronger face, use an ADetailer, FaceDetailer, or cropped face inpaint exposed by the selected workflow. Give that pass the required identity, expression, and regional details. Inspect the mask boundary, blending, facial identity, and the rest of the image.
+
+This operation preserves the commissioned pose, framing, and visible extent while giving the face its own finishing stage. Hires fix and global two-pass enlargement use separate interface contracts.
+
 ## Text weights and conditioning channels
 
 ComfyUI core's standard CLIP implementation supplies a concrete example. Its

@@ -571,11 +571,24 @@ def _guidance_gap(root: Path, task: dict, choices: dict, projected: dict,
 
 
 def _target_gaps(choices: dict, task: dict, projected: dict) -> list[dict]:
-    if task.get('execution') != 'dispatcher' or projected.get('resolved_target') is None:
+    resolved = projected.get('resolved_target')
+    if resolved is None:
         return []
+    from model_prompt_input import generation_requirement_mismatch
+    mismatch = generation_requirement_mismatch(task, resolved.model)
+    result = []
+    if mismatch is not None:
+        result.append(choice_required('target', 'target-selection-required',
+            'The selected generation model does not establish the commissioned prompt-input category.',
+            'Select a target whose documented prompt_input.mode matches '
+            'authoring.task.generation_model_requirements.prompt_input_modes. If the commission changed, '
+            'edit that requirement from the new instructions.',
+            {'document_path': 'references/runtime/production-authoring.md',
+             'schema': 'schemas/authoring/production-task.schema.json'}, **mismatch))
+    if task.get('execution') != 'dispatcher':
+        return result
     import request_validation
-    return request_validation.target_readiness(projected['resolved_target'],
-        choices=choices.get('validation'))['unresolved']
+    return result + request_validation.target_readiness(resolved, choices=choices.get('validation'))['unresolved']
 
 
 def continuation_action(root: Path, task: dict, choices_path: str,
@@ -752,11 +765,22 @@ def _staged_files(root: Path, out_dir: str, files: dict[str, bytes], *, reader=N
             yield reader
 
 
-def _captured_image_source(root: Path, run: str, candidate: str) -> dict:
+def _captured_image_source(root: Path, run: str, candidate: str | None) -> dict:
     """Select one retained candidate and verify its actual image bytes."""
     import production_operations as production_workflow
     from production_evidence import inspect
     loaded = production_workflow.read_run(root, run)
+    if candidate is None:
+        try:
+            _, chosen, _ = production_workflow.current_selection(loaded.prepared, loaded.rows)
+        except ValueError as exc:
+            if isinstance(exc, ProductionError):
+                raise
+            raise ProductionError('SELECTION_REQUIRED', 'The source run has no current selected candidate.',
+                phase='selection', run=run,
+                required_action='Review and select a candidate in the source run, or provide --source-candidate '
+                    'with the exact candidate to enlarge.') from exc
+        candidate = chosen['candidate']
     row = production_workflow.find(loaded.rows, 'candidate', candidate)
     files = row['data']['files']
     if len(files) != 1:
@@ -771,9 +795,20 @@ def _captured_image_source(root: Path, run: str, candidate: str) -> dict:
     except ValueError:
         reviewed = None
     return {'run': run, 'candidate': candidate, 'input_sha256': loaded.prepared['input_sha256'],
+            **({'generation_model_requirements': copy.deepcopy(loaded.prepared['task']['generation_model_requirements'])}
+               if 'generation_model_requirements' in loaded.prepared['task'] else {}),
             'request_sha256': (loaded.artifacts.get('execution-plan.json') or {}).get('request_sha256'),
             'file': {'path': (loaded.directory / 'objects' / item['sha256']).relative_to(root).as_posix(),
                      'sha256': item['sha256'], 'size': len(raw)}, 'review': reviewed, 'media': measured}
+
+
+def _captured_upscale_work(root: Path, source: dict) -> tuple[dict, dict | None, dict | None]:
+    """Acquire the chosen image's actual source task and authored work revision."""
+    with _captured_inputs(root, source) as captured:
+        task = copy.deepcopy(captured.prepared['task'])
+        path = (task.get('generation') or {}).get('production_spec')
+        specification = c.decode(captured.bytes(path)) if path is not None else None
+        return task, specification, _saved_work_basis(captured)
 
 
 def _upscale_refusal(message: str, required_action: str) -> ProductionError:
@@ -832,6 +867,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         if runtime_arguments is None:
             runtime_arguments = candidate['runtime_arguments']
     source_result = None
+    source_task = source_specification = source_basis = None
     edit = None
     if edit_character is not None or edit_slot is not None:
         production_edit_inputs.require_arguments(character=edit_character, slot=edit_slot, initial=initial,
@@ -842,17 +878,19 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         features = production_edit_inputs.features(edit, features)
         artifact = 'image'
     if source_run is not None or source_candidate is not None:
-        if source_run is None or source_candidate is None:
-            raise _upscale_refusal('A captured image is selected by its run and candidate together.',
-                'Give both --source-run RUN and --source-candidate CANDIDATE with --route upscale.')
+        if source_run is None:
+            raise _upscale_refusal('A captured image candidate belongs to a source run.',
+                'Give --source-run RUN with --source-candidate CANDIDATE and --route upscale.')
         if not initial or route != 'upscale' or source_image is not None:
             raise _upscale_refusal('--source-run and --source-candidate select the image of a new upscale draft.',
                 'Use them with --route upscale, without --task, --from-run or --source-image. To edit an accepted '
                 'image instead, select it with --edit-character CHARACTER --edit-slot SLOT and --route generation.')
-        if execution not in {None, 'dispatcher'}:
-            raise _upscale_refusal('A captured image is enlarged by a dispatcher upscale.',
-                'Omit --execution or select --execution dispatcher for the upscale draft.')
+        if execution not in {None, 'dispatcher', 'external'}:
+            raise _upscale_refusal('A captured image needs an image execution for enlargement.',
+                'Select --execution dispatcher or --execution external for the upscale draft.')
         source_result = _captured_image_source(root, source_run, source_candidate)
+        if execution == 'external':
+            source_task, source_specification, source_basis = _captured_upscale_work(root, source_result)
         source_image = Path(source_result['file']['path'])
     if candidate is not None:
         candidate_task = _chosen_task(candidate['context']['task_content'], candidate['choices'])
@@ -921,6 +959,13 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         task = authoring.seed(route=route, artifact=artifact or ('image' if route == 'upscale' else 'text'),
                               execution=execution or ('dispatcher' if route == 'upscale' else 'authored'),
                               task_id=task_id or production_authoring_state.active_task_id(root), features=features)
+        if source_result is not None and 'generation_model_requirements' in source_result:
+            task['generation_model_requirements'] = copy.deepcopy(source_result['generation_model_requirements'])
+        if source_task is not None:
+            task['criteria'] = copy.deepcopy(source_task['criteria'])
+            task['direction'] = copy.deepcopy(source_task['direction'])
+            if purpose is not None:
+                task['direction']['purpose'] = task['direction']['intended_effect'] = purpose
         task_ref, saved = {'initial': True, 'task_id': task['task_id']}, None
     else:
         task, _, task_ref, saved = selected_source
@@ -990,6 +1035,12 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
                 retained_identity = _current_identity_sources(task, None, original_basis, reader)
         choices['authoring'] = authoring.draft(root, task, reader, saved=saved, initial=initial,
             captured=captured, retained_prefix=out_dir + '/retained' if captured is not None else None)
+        if source_specification is not None:
+            # These two fields describe the new operation, not the earlier
+            # generation request. Target projection fills the selected model.
+            source_specification.pop('target_model', None)
+            source_specification['render_intent'] = copy.deepcopy(choices['authoring']['upscale']['render_intent'])
+            choices['authoring']['documents']['production_spec'] = source_specification
         if not initial and task_id is not None:
             task = _bind_task(task, task_id)
             choices['authoring']['task'] = _bind_task(choices['authoring']['task'], task_id)
@@ -1022,6 +1073,16 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             choices['external'] = production_external_inputs.draft(plan, request,
                 prepared=prepared, root=root, package_root=package_root, source_archive=source_archive)
         choices['target'] = production_target.extract(copy.deepcopy(task), choices['authoring'], choices['external'])
+        if (not initial and task.get('route') == 'upscale' and task.get('execution') == 'external'
+                and task.get('image_input') and (choices.get('target') or {}).get('kind') == 'catalog'):
+            # Reopen from the exact captured host request only when the same
+            # model evidence still owns its field mapping. The ordinary target
+            # diagnostics handle a missing or changed catalog selection.
+            try:
+                previous_target, _ = production_target._resolve(choices['target'], task, root, reader, None)
+                production_external_inputs.restore_host_upscale(choices, plan, request, previous_target)
+            except (ValueError, OSError, KeyError, ImportError):
+                pass
         if edit is not None and choices['target'] is None:
             choices['target'] = production_edit_inputs.target(edit)
         retained_files, retained_paths = _restore_selected_sources(choices, captured, out_dir)
@@ -1031,16 +1092,30 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         retained_owners = _retained_source_owners(captured)
         if operation == 'amend':
             _retain_identity_context(choices['authoring'], captured, retained_paths, retained_files, out_dir)
-        prior_basis = _saved_work_basis(captured)
+        prior_basis = source_basis if source_task is not None else _saved_work_basis(captured)
         _select_identity_owners(choices, prior_basis, retained_owners, operation=operation)
         task, choices, work_basis, request = _begin_work(root, task, choices, retained_files, out_dir, reader,
             operation=operation, request_file=request_file, apply_sources=apply_sources,
-            prior_basis=prior_basis, initial=initial, focus=focus,
-            route=route, artifact=artifact, execution=execution, features=features, change_scope=change_scope)
+            prior_basis=prior_basis, initial=initial and prior_basis is None, focus=focus,
+            route=route, artifact=artifact, execution=execution, features=features, change_scope=change_scope,
+            retained_task=source_task)
         _mark_identity_owners(work_basis, retained_owners)
         retained_files['work-basis.json'] = c.encoded(work_basis)
         imported, selected_image = authoring.select_upscale(root, choices['authoring'], out_dir,
             source_image=source_image, scale=scale, purpose=purpose)
+        if source_task is not None and purpose is not None:
+            criteria = choices['authoring']['task']['criteria']
+            if not any(row.get('text') == purpose for row in criteria):
+                used = {row['id'] for row in criteria}
+                ident, number = 'requested-result', 1
+                while ident in used:
+                    number += 1
+                    ident = 'requested-result-' + str(number)
+                criteria.append({'id': ident, 'text': purpose, 'strength': 'hard', 'evidence': 'image',
+                    'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}})
+        if initial and task.get('route') == 'upscale' and task.get('execution') == 'external':
+            choices['external']['image_input'] = {'artifact_type': 'image-input-plan',
+                'references': [{'id': 'upscale-source', 'transport': None}], 'external_request': None}
         if source_result is not None:
             if selected_image['sha256'] != source_result['file']['sha256']:
                 raise ValueError('the selected captured image changed during drafting')
@@ -1078,7 +1153,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             file=task_path or (saved or {}).get('task_path'), out_dir=out_dir,
             actions=constructor_actions)
         projected = production_target.project(resolved, chosen, root, projected_reader, out_dir)
-        gaps = _unresolved(resolved, task, root=root, runtime_arguments=runtime_arguments,
+        gaps = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
     if empty_delivery and not any(row['field'] == 'authoring.delivery.content' for row in gaps):
         gaps.append(authoring.authored_choice('delivery.content'))
@@ -1174,7 +1249,8 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
                 initial: bool = False, editable: bool = False, focus: str | None = None,
                 route: str | None = None, artifact: str | None = None,
                 execution: str | None = None, features: list[str] | None = None,
-                change_scope: dict | None = None) -> tuple[dict, dict, dict, dict | None]:
+                change_scope: dict | None = None,
+                retained_task: dict | None = None) -> tuple[dict, dict, dict, dict | None]:
     """Apply the shared content operation after either acquisition adapter."""
     import production_store
     choices = normalize_task_choices(choices)
@@ -1197,6 +1273,13 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
         request=_request_text(request_file, reader), read_source=read, prior_basis=prior_basis,
         applied_sources=apply_sources, protected_criteria=protected, initial=initial,
         route=route, artifact=artifact, execution=execution, features=features, focus=focus)
+    if retained_task is not None and prior_basis is not None:
+        # A new explicit request may replace the old current request. Preserve
+        # its acquired source when the retained decisions or criteria cite it.
+        from authoring_work import revise_basis
+        applications = copy.deepcopy(basis['applications'])
+        authoring_work._retain_cited_brief(retained_task, prior_basis, basis['request'], applications)
+        basis = revise_basis(basis, applications=applications)
     reading_scope.validate_change_scope(change_scope)
     if change_scope is not None:
         basis['change_scope'] = copy.deepcopy(change_scope)
@@ -1378,7 +1461,7 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
         identity = _identity_view(root, task, projected_reader, saved=saved, choices=choices, basis=work_basis)
         projected = production_target.project(resolved, task, root, projected_reader, out_dir)
         scope = reading_scope.selection(root, resolved, task, basis=work_basis, context={'derived_from': origin})
-        gaps = _unresolved(resolved, task, root=root, runtime_arguments=runtime_arguments,
+        gaps = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
         gaps.extend(projected['unresolved'])
         gaps.extend(_target_gaps(choices, task, projected))
@@ -1949,7 +2032,7 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
         context_path = (Path(choices_path).parent / 'context.json').as_posix()
         context = c.decode(reader._decode(reader.snapshots[context_path]))
         current_scope = reading_scope.selection(root, choices, task, basis=current_basis, context=context)
-        unresolved=_unresolved(choices,task,root=root,runtime_arguments=runtime_arguments,choices_path=choices_path)+gaps
+        unresolved=_unresolved(projected['choices'],task,root=root,runtime_arguments=runtime_arguments,choices_path=choices_path)+gaps
         unresolved.extend(item for item in projected['unresolved'] if item not in unresolved)
         unresolved.extend(_target_gaps(choices, task, projected))
         unresolved.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
@@ -2049,7 +2132,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     projected = production_target.project(choices, task, root, reader, out_dir,
         source=runtime_inputs.runtime if runtime_inputs is not None else None)
     choices['target'] = copy.deepcopy(projected['choices']['target'])
-    missing = _unresolved(choices, task, root=root, runtime_arguments=runtime_arguments,
+    missing = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
         choices_path=choices_path)+file_gaps
     missing.extend(item for item in projected['unresolved'] if item not in missing)
     missing.extend(_target_gaps(choices, task, projected))
@@ -2148,7 +2231,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
         with _staged_files(root, out_dir, target_files):
             external_files, external_context = adapters.build_external(
                 material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                derived_files=target_files)
+                derived_files={**target_files, **authored_files})
         encoded.update(external_files)
         if 'image-input.json' in external_files:
             copied_task['image_input'] = (Path(out_dir) / 'image-input.json').as_posix()
@@ -2176,7 +2259,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
             with _staged_files(root, out_dir, target_files):
                 current_files, current_context = adapters.build_external(
                     material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                    derived_files=target_files)
+                    derived_files={**target_files, **authored_files})
             if current_files != external_files or current_context != external_context:
                 raise ValueError('selected external input changed during construction')
     if identity_gaps or (external_context is not None and external_context.get('unresolved')):
@@ -2296,8 +2379,7 @@ def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
                 # The source declaration follows its selected bytes. A later
                 # explicit image replacement keeps its own input and does not
                 # claim to enlarge the old candidate.
-                actual = (compiled.package or {}).get('source') or {}
-                if actual.get('sha256') == source_result['file']['sha256']:
+                if _compiled_upscale_source_sha256(compiled) == source_result['file']['sha256']:
                     compiled.report['authoring']['source_result'] = source_result
         if compiled.prepared is not None:
             compiled.prepared['authoring']=copy.deepcopy(compiled.report['authoring'])
@@ -2345,6 +2427,20 @@ def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
         return compiler.Compilation({'ok':False,'publishable':False,'run':None,'diagnostics':[
             from_exception(exc,phase='authoring',file=choices_path)],'checks':[],
             'external_effect':False,'formal_run_created':False})
+
+
+def _compiled_upscale_source_sha256(compiled) -> str | None:
+    """Find the validated source bytes in either upscale execution contract."""
+    source = (compiled.package or {}).get('source') or {}
+    if source.get('sha256') is not None:
+        return source['sha256']
+    task = (compiled.prepared or {}).get('task') or {}
+    if task.get('route') == 'upscale' and task.get('execution') == 'external':
+        references = ((compiled.consumer or {}).get('image_input') or {}).get('references') or []
+        if (len(references) == 1 and references[0].get('id') == 'upscale-source'
+                and references[0].get('role') == 'upscale-source'):
+            return references[0].get('sha256')
+    return None
 
 
 def compilation_parent(root: Path, compiled) -> dict | None:
@@ -2430,7 +2526,7 @@ def export_parent(root: Path, task_path: str, compiled) -> dict | None:
     authored = {'choices': origin['choices']['path'], 'choices_ref': origin['choices'],
                 'source_run': (origin.get('source_run') or {}).get('run')}
     source_result = origin.get('source_result')
-    if source_result is not None and (compiled.package or {}).get('source', {}).get('sha256') == source_result['file']['sha256']:
+    if source_result is not None and _compiled_upscale_source_sha256(compiled) == source_result['file']['sha256']:
         authored['source_result'] = source_result
     compiled.prepared['authoring'] = copy.deepcopy(authored)
     compiled.report['authoring'] = authored

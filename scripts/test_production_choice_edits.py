@@ -44,6 +44,19 @@ class ChoiceOwnerTests(unittest.TestCase):
     def edit(self, pointer, *value, **kwargs):
         return edits.apply_edit(self.choices, pointer, *value, file='draft/choices.json', **kwargs)
 
+    def test_explicit_generation_category_is_editable_at_its_task_owner(self):
+        value = {'prompt_input_modes': ['tag-based']}
+        selected = self.edit('/authoring/task/generation_model_requirements', value, operation='add')
+        self.assertEqual(selected['authoring']['task']['generation_model_requirements'], value)
+        inputs._validate_choices(selected)
+        selected['authoring']['task']['generation_model_requirements']['prompt_input_modes'] = ['unknown']
+        with self.assertRaises(ProductionError):
+            inputs._validate_choices(selected)
+        self.choices = self.edit('/authoring/task/generation_model_requirements', value, operation='add')
+        cleared = self.edit('/authoring/task/generation_model_requirements', None)
+        inputs._validate_choices(cleared)
+        self.assertIsNone(cleared['authoring']['task']['generation_model_requirements'])
+
     def test_add_replace_remove_arrays_and_escaped_object_members(self):
         self.choices = self.edit('/authoring/task/criteria/-',
             {'id': 'output', 'text': None, 'strength': 'hard', 'evidence': 'text',
@@ -233,6 +246,48 @@ class PublishedChoiceEditTests(input_cases.RegisteredInputFixture, unittest.Test
         with self.assertRaises(ProductionError):
             edits.edit_choices(self.root, self.choices_path, '/authoring', value_file=value_file)
         self.assertEqual(before, self.files())
+
+    def test_inline_batch_publishes_related_edits_without_value_files(self):
+        original_files = set(self.files())
+        proposed = [
+            {'pointer': '/authoring/task/direction/purpose', 'value': 'Keep the authored purpose.'},
+            {'pointer': '/authoring/task/criteria/0/text', 'value': 'Inspect both selected surfaces.'},
+        ]
+        result = edits.edit_choices(self.root, self.choices_path, edits=proposed)
+        current = c.load(self.root / self.choices_path)
+        self.assertEqual(current['authoring']['task']['direction']['purpose'], proposed[0]['value'])
+        self.assertEqual(current['authoring']['task']['criteria'][0]['text'], proposed[1]['value'])
+        self.assertEqual(len(result['edits']), 2)
+        self.assertEqual(set(self.files()), original_files)
+        before = self.files()
+        again = edits.edit_choices(self.root, self.choices_path, edits=proposed)
+        self.assertFalse(again['changed'])
+        self.assertEqual(self.files(), before)
+
+    def test_later_invalid_batch_edit_keeps_earlier_proposal_unpublished(self):
+        before = self.files()
+        with self.assertRaises(ProductionError):
+            edits.edit_choices(self.root, self.choices_path, edits=[
+                {'pointer': '/authoring/task/direction/purpose', 'value': 'Must not be published.'},
+                {'pointer': '/authoring/task/sources', 'value': []},
+            ])
+        self.assertEqual(self.files(), before)
+
+    def test_inline_json_cli_preserves_null_and_literal_unicode(self):
+        command = [sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+            'edit-choices', '--root', str(self.root), '--choices', self.choices_path,
+            '--edits-json', json.dumps([
+                {'pointer': '/authoring/task/direction/purpose', 'value': 'Inspect the shell: \u03c0.'},
+                {'pointer': '/authoring/task/criteria/0/text', 'value': None},
+            ], ensure_ascii=False)]
+        completed = subprocess.run(command, cwd=self.root, capture_output=True, text=True,
+            encoding='utf-8', timeout=60)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        report = json.loads(completed.stdout)
+        self.assertEqual(len(report['edits']), 2)
+        current = c.load(self.root / self.choices_path)
+        self.assertEqual(current['authoring']['task']['direction']['purpose'], 'Inspect the shell: \u03c0.')
+        self.assertIsNone(current['authoring']['task']['criteria'][0]['text'])
 
     def test_two_process_edits_share_one_choice_and_basis_lock_without_lost_updates(self):
         changes = [('purpose', '/authoring/task/direction/purpose', 'Concurrent purpose.'),

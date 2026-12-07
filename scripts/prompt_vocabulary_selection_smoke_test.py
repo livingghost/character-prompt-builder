@@ -219,6 +219,39 @@ class VocabularySelectionTests(unittest.TestCase):
                                                                  negative='', model_record=target))
                     self.assertEqual(target['prompt_input']['mode'], mode)
 
+    def test_positive_channel_excludes_negative_prompt_categories(self):
+        changed = copy.deepcopy(self.dictionary)
+        changed['categories'].extend([
+            {'id': 'negative-prompts', 'name': 'Negative Prompts',
+             'description': 'Context-dependent exclusions.',
+             'entries': [{'term': 'text', 'description': 'Unwanted lettering in the image.'}]},
+            {'id': 'negative-prompt-only', 'name': 'Negative Prompt Only Defects',
+             'description': 'Defect terms for negative prompts.',
+             'entries': [
+                 {'term': 'bad anatomy', 'description': 'Malformed body structure.'},
+                 {'term': 'text', 'description': 'Unwanted text artifacts.'},
+             ]},
+        ])
+        self.write(self.dictionary_path, changed)
+        receipt = self.search(prompt='bad anatomy, text', negative='bad anatomy, text')
+        positive_bad = next(row for row in receipt['entries']
+                            if row['channel'] == 'positive' and row['term'] == 'bad anatomy')
+        self.assertIsNone(positive_bad['choice'])
+        self.assertFalse(any(row['category_id'] in selection.NEGATIVE_PROMPT_CATEGORIES
+                             for search in positive_bad['searches'] for row in search['candidates']))
+        positive_text = next(row for row in receipt['entries']
+                             if row['channel'] == 'positive' and row['term'] == 'text')
+        self.assertEqual([row['category'] for row in positive_text['choice']['definitions']], ['surface'])
+        negative_bad = next(row for row in receipt['entries']
+                            if row['channel'] == 'negative' and row['term'] == 'bad anatomy')
+        self.assertEqual([row['category'] for row in negative_bad['choice']['definitions']],
+                         ['negative-prompt-only'])
+        negative_text = next(row for row in receipt['entries']
+                             if row['channel'] == 'negative' and row['term'] == 'text')
+        self.assertEqual({row['category'] for row in negative_text['choice']['definitions']},
+                         {'surface', 'negative-prompts', 'negative-prompt-only'})
+        self.assertEqual(receipt['unresolved'], [positive_bad['id']])
+
     def test_no_text_surface_is_rejected_with_or_without_a_retrieval_record(self):
         from prompt_retrieval import require_generation_retrieval
         target = {'id': 'synthetic-no-text', 'prompt_input': prompt_input('none')}

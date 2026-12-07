@@ -96,14 +96,12 @@ access the relevant file, page, region or stream. Withhold the brief, prompt,
 expected portrayal, earlier failures and production history until that first
 observation is recorded. `workspace --phase observe --candidate CANDIDATE` supplies only the saved candidate bytes, their access paths and measured media information. Give that view alone to the first observer. The later `workspace --phase review --candidate CANDIDATE` supplies the assessment basis. Even the compact editing draft contains criterion identifiers, so keep it out of the first observer's input.
 
-For image candidates, the observation workspace's `candidate.image_export`
-and the candidate entry in `review_guide.automatic_evidence` expose an explicit
-image export action. These views create no image export; command diagnostics
-retain their existing logging behavior. The action returns
-verified format-extension files and candidate/technical metadata without the
-assessment context. Use its returned paths with an image viewer or supported
-image links under [Present a verified candidate image](evidence-review.md#present-a-verified-candidate-image).
-Export preserves the saved evidence and supplies no review or selection decision.
+For image candidates, the observation workspace prepares `candidate.image_view`
+from the saved candidate bytes. Its entries carry format-derived file extensions
+and technical metadata for an image viewer. The existing `image_export` action
+can also reproduce the same candidate-only export. Neither view includes the
+commission, original image, prior findings or a review decision. Derived display
+files preserve the saved evidence and do not select a candidate.
 
 Then compare the observed depiction with the commissioned result and applicable
 source or reference evidence. Use the prepared criteria and allowed variation

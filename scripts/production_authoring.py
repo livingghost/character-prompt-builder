@@ -75,7 +75,7 @@ def blank(task: dict) -> dict:
         'delivery': {'content': None, 'translation_notes': None},
         'documents': {}, 'generation': {}, 'references': None, 'upscale': None,
         'source_files': {}}
-    if execution_dispatcher(task):
+    if execution_dispatcher(task) or (task.get('execution') == 'external' and task.get('route') == 'upscale'):
         if task['route'] == 'upscale':
             authored['upscale'] = {'source': None, 'model': None, 'scale_factor': None,
                 'settings': {}, 'guidance_prompt': None,
@@ -180,7 +180,8 @@ def draft(root: Path, task: dict, reader, *, saved: dict | None = None,
         'generation': {key: copy.deepcopy(value) for key, value in generation.items()
                        if key not in DOCUMENTS and key not in {'references', 'request_validation'}},
         'references': references, 'upscale': upscale, 'source_files': source_files}
-    if initial and execution_dispatcher(task):
+    if initial and (execution_dispatcher(task) or
+                    (task.get('execution') == 'external' and task.get('route') == 'upscale')):
         if task['route'] == 'upscale':
             result['upscale'] = {'source': None, 'model': None, 'scale_factor': None,
                 'settings': {}, 'guidance_prompt': None,
@@ -312,15 +313,15 @@ def select_upscale(root: Path, authored: dict, out_dir: str, *,
     from production_binding import normalize_upscale_factor
     from production_evidence import inspect
     task = authored['task']
-    if task.get('route') != 'upscale' or task.get('execution') != 'dispatcher':
+    if task.get('route') != 'upscale' or task.get('execution') not in {'dispatcher', 'external'}:
         chosen = [name for name, value in (('--source-image', source_image), ('--scale', scale),
                                            ('--purpose', purpose)) if value is not None]
         if chosen:
             from production_diagnostics import ProductionError
-            raise ProductionError('INPUT_CONSISTENCY_ERROR', ', '.join(chosen) + ' select a dispatcher upscale '
-                'input, and this draft is not a dispatcher upscale.', phase='authoring', guidance=dict(UPSCALE_GUIDE),
+            raise ProductionError('INPUT_CONSISTENCY_ERROR', ', '.join(chosen) + ' select an upscale '
+                'input, and this draft is not an upscale.', phase='authoring', guidance=dict(UPSCALE_GUIDE),
                 options=chosen, required_action='Omit ' + ', '.join(chosen) + ', or draft the enlargement with '
-                '--route upscale (dispatcher execution). To edit an adopted Studio image, select it with '
+                '--route upscale. To edit an adopted Studio image, select it with '
                 '--edit-character CHARACTER --edit-slot SLOT and --route generation.')
         return {}, None
     upscale = authored['upscale']
@@ -524,26 +525,25 @@ def unresolved(authored: dict | None, task: dict) -> list[dict]:
                 field = 'authoring.task.recording.' + key
                 result.append(choice_required(field, 'authored-choice-required', field + ' is null, ' + consequence,
                     required_action.format(character=recording.get('character')), RECORDING_GUIDE))
-    if execution_dispatcher(task):
-        if task.get('route') == 'upscale':
-            upscale = authored.get('upscale') or {}
-            for key in ('source', 'scale_factor', 'render_intent'):
-                if upscale.get(key) is None:
-                    missing('upscale.' + key)
-        else:
-            if authored['documents'].get('production_spec') is None:
-                intent = authored['generation'].get('render_intent')
-                if intent is None:
-                    missing('generation.render_intent')
-                elif isinstance(intent, dict) and intent.get('execution_mode') is None:
-                    missing('generation.render_intent.execution_mode')
-            plot = authored['documents'].get('plot')
-            if isinstance(plot, dict) and plot.get('approved') is None:
-                result.append(choice_required('authoring.documents.plot.approved', 'plot-approval-required',
-                    'authoring.documents.plot.approved is null, so the selected plot has no approval.',
-                    'After the author approves this plot, set authoring.documents.plot.approved to ' + APPROVAL +
-                    '; the builder adds its content_sha256. Remove plot from authoring.documents when this work '
-                    'does not use one.', PLOT_GUIDE))
+    if task.get('route') == 'upscale' and task.get('execution') in {'dispatcher', 'external'}:
+        upscale = authored.get('upscale') or {}
+        for key in ('source', 'scale_factor', 'render_intent'):
+            if upscale.get(key) is None:
+                missing('upscale.' + key)
+    elif execution_dispatcher(task):
+        if authored['documents'].get('production_spec') is None:
+            intent = authored['generation'].get('render_intent')
+            if intent is None:
+                missing('generation.render_intent')
+            elif isinstance(intent, dict) and intent.get('execution_mode') is None:
+                missing('generation.render_intent.execution_mode')
+        plot = authored['documents'].get('plot')
+        if isinstance(plot, dict) and plot.get('approved') is None:
+            result.append(choice_required('authoring.documents.plot.approved', 'plot-approval-required',
+                'authoring.documents.plot.approved is null, so the selected plot has no approval.',
+                'After the author approves this plot, set authoring.documents.plot.approved to ' + APPROVAL +
+                '; the builder adds its content_sha256. Remove plot from authoring.documents when this work '
+                'does not use one.', PLOT_GUIDE))
     return result
 
 
@@ -759,7 +759,7 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
         generation['visual_continuity'] = (Path(out_dir) / 'visual-continuity.json').as_posix()
         _redirect(result, old_generation.get('visual_continuity'), generation['visual_continuity'])
     upscale = authored.get('upscale')
-    if upscale is not None:
+    if upscale is not None and task.get('execution') == 'dispatcher':
         import production_binding
         record = validation
         if record is None:
@@ -769,6 +769,10 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
             request_validation=record, render_intent=upscale['render_intent'])
         delivery = c.encoded(request)
         carriers.add(request['source']['sha256'])
+    elif upscale is not None and task.get('execution') == 'external':
+        # The purpose describes the task for review. A prompt-free provider
+        # receives only its image and controls, never this internal direction.
+        delivery = c.text((task.get('direction') or {}).get('purpose'), 'upscale purpose').encode('utf-8')
     if documents.get('mask_binding') is not None and result.get('upload_sources'):
         import scene_mask_planner
         with _document_context('mask_binding', locations):
@@ -779,6 +783,6 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
             carriers.add(mask['binding']['guidance']['sha256'])
     _upload_sources(result, authored['source_files'], carriers, reader)
     if delivery is not None:
-        name = 'delivery.json' if upscale is not None else 'delivery.txt'
+        name = 'delivery.json' if upscale is not None and task.get('execution') == 'dispatcher' else 'delivery.txt'
         materialize_file(result, files, out_dir, field='delivery', filename=name, raw=delivery)
     return result, files, delivery

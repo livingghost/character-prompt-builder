@@ -36,6 +36,32 @@ def accepted(request, *, cost='0.0125'):
     return {'data': [entry], 'provider_metadata': {'retained': True}}
 
 
+class ExternalHostFieldTests(unittest.TestCase):
+    def test_image_inference_binds_task_type_only_when_schema_allows_it(self):
+        model = {'operation_kind': 'generation'}
+        offering = {'request_keys': {'prompt': ['positivePrompt']}}
+        cases = [
+            (None, ['taskType']),
+            ({'schema': {'type': 'object', 'additionalProperties': True}}, ['taskType']),
+            ({'schema': {'type': 'object', 'properties': {'model': {'type': 'string'}},
+                         'additionalProperties': False}}, None),
+            ({'schema': {'type': 'object', 'properties': {'taskType': {'const': 'imageInference'}},
+                         'additionalProperties': False}}, ['taskType']),
+            ({'schema': {'type': 'object', 'properties': {'taskType': {'const': 'anotherOperation'}},
+                         'additionalProperties': False}}, None),
+            ({'schema': {'type': 'object', 'not': {'required': ['taskType']}}}, None),
+        ]
+        for schema, expected in cases:
+            with self.subTest(schema=schema):
+                fields = transport.external_host_fields(model, offering, schema)
+                self.assertEqual(fields['operation_field'], expected)
+        edit = transport.external_host_fields({'operation_kind': 'instruction-edit'}, offering, None)
+        self.assertEqual(edit['operation_field'], ['taskType'])
+        upscale = transport.external_host_fields({'operation_kind': 'upscale', 'supports_guidance_prompt': False},
+            {'request_keys': {'input image': ['inputs.image']}}, None)
+        self.assertIsNone(upscale['operation_field'])
+
+
 class StorageHTTPTests(unittest.TestCase):
     def setUp(self):
         self.calls = []

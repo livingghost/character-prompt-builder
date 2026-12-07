@@ -53,7 +53,7 @@
         "score_8",
         "score_7"
       ],
-      "negative_form": "Preserve the selected model's complete recommended_negative_prompt verbatim. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. Vocabulary candidates that name a necessary failure, in the negative field, with dictionary search completed for the selected scope: worst quality and low quality for the quality floor; text, watermark, signature, logo, and translation request for generation hygiene; bad hands, extra digits, and fewer digits for hand integrity; extra arms and extra legs for limb integrity; multiple views, comic, 2koma, and 4koma for a single picture; monochrome and greyscale for a colour medium; the rating terms above the requested one for a content rating. For an explicit tags-only rendition, use supported negative tags and retain exclusions beyond their control as unresolved requirements. Otherwise, preserve a necessary exclusion with descriptive wording when supported by the exact model and interface. Preserve the exclusion's meaning and scope in the authored rendition; dictionary membership alone does not decide whether it is needed.",
+      "negative_form": "Use the negative field actively for each tag rendition. Preserve the selected model's complete recommended_negative_prompt verbatim. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. After the actual dictionary search, add applicable negative-prompt-only defects and context-dependent exclusions for the current image: worst quality and low quality for the quality floor; text, watermark, signature, logo, and translation request for generation hygiene; bad hands, extra digits, and fewer digits for hand integrity; extra arms and extra legs for limb integrity; multiple views, comic, 2koma, and 4koma for a single picture; monochrome and greyscale for a colour medium; the rating terms above the requested one for a content rating. Select exclusions that serve the commissioned image at their actual subject, region and scope. For an explicit tags-only rendition, use supported negative tags and retain exclusions beyond their control as unresolved requirements. Otherwise, preserve a necessary exclusion with descriptive wording when supported by the exact model and interface. Dictionary membership supplies candidates; the author judges applicability.",
       "vocabularies": [
         "danbooru",
         "e621"
@@ -163,7 +163,7 @@
         "early",
         "old"
       ],
-      "negative_form": "Vocabulary candidates that name a necessary failure, in the negative field with spaces in multi-word tags, with dictionary search completed for the selected scope: text, watermark, and signature for generation hygiene; bad hands and extra digits for hand integrity; multiple views and comic for a single picture; monochrome and greyscale for a colour medium; the rating terms above the requested one for a content rating. For an explicit tags-only rendition, use supported negative tags and retain exclusions beyond their control as unresolved requirements. Otherwise, preserve a necessary exclusion with descriptive wording when supported by the exact model and interface. Preserve the exclusion's meaning and scope in the authored rendition; dictionary membership alone does not decide whether it is needed.",
+      "negative_form": "Use the negative field actively for each tag rendition. After the actual dictionary search, add applicable defect controls and current-image exclusions with spaces in multi-word tags: text, watermark, and signature for generation hygiene; bad hands and extra digits for hand integrity; multiple views and comic for a single picture; monochrome and greyscale for a colour medium; the rating terms above the requested one for a content rating. Select exclusions at their actual subject, region and scope. For an explicit tags-only rendition, use supported negative tags and retain exclusions beyond their control as unresolved requirements. Otherwise, preserve a necessary exclusion with descriptive wording when supported by the exact model and interface. Dictionary membership supplies candidates; the author judges applicability.",
       "vocabularies": [
         "danbooru",
         "e621"
@@ -239,7 +239,7 @@
         "high complexity",
         "ultra complexity"
       ],
-      "negative_form": "Use the active interface's undesired-content field and its native parser. Search necessary negative concepts and select supported terms at their actual scope. An explicit tags-only request retains that form. Otherwise, use tags, descriptive wording or a mixture supported by the exact model and interface to preserve the necessary exclusion. Keep exclusions that the available input cannot fully express as unresolved requirements.",
+      "negative_form": "Use the active interface's undesired-content field actively. Search applicable negative concepts for the current image and select supported defect controls and context-dependent exclusions at their actual scope. An explicit tags-only request retains that form. Otherwise, use tags, descriptive wording or a mixture supported by the exact model and interface to preserve each necessary exclusion. Keep exclusions that the available input cannot fully express as unresolved requirements.",
       "basis": [
         {
           "kind": "provider-documentation",
@@ -312,7 +312,7 @@
         "source_cartoon",
         "source_anime"
       ],
-      "negative_form": "The author does not require a generic negative stack. Select exclusions from the actual image request and observed failure, search their tag vocabulary, and use the active interface's evidenced negative field.",
+      "negative_form": "Use the active interface's evidenced negative field actively. Select applicable exclusions from the actual image request and observed failure, search their tag vocabulary, and preserve each exclusion's subject, region and scope. Add only terms that serve the commissioned image.",
       "basis": [
         {
           "kind": "model-author-documentation",

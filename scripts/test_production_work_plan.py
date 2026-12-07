@@ -24,6 +24,33 @@ from production_fixtures import ACTOR
 from production_diagnostics import ProductionError
 
 
+class WorkPlanImageDependencyTests(unittest.TestCase):
+    def request(self):
+        return {'items': [
+            {'name': 'initial', 'source': {'request': 'initial.txt', 'route': 'generation', 'execution': 'external'},
+             'result': {'scope': 'delivery-only'}},
+            {'name': 'finish', 'source': {'request': 'finish.txt', 'route': 'upscale', 'execution': 'external',
+                                        'source_item': 'initial', 'scale': 2},
+             'result': {'scope': 'delivery-only'}},
+        ]}
+
+    def test_source_item_adds_dependency_and_preserves_the_authored_request(self):
+        request = self.request()
+        before = copy.deepcopy(request)
+        items = plans._request_shape(request)
+        self.assertEqual(items[1]['after'], ['initial'])
+        self.assertEqual(request, before)
+
+    def test_missing_cyclic_and_conflicting_image_sources_are_rejected(self):
+        for change in ({'source_item': 'absent'}, {'source_item': 'finish'},
+                       {'source_run': 'another-run'}, {'source_image': 'another.png'}):
+            with self.subTest(change=change):
+                request = self.request()
+                request['items'][1]['source'].update(change)
+                with self.assertRaises(ValueError):
+                    plans._request_shape(request)
+
+
 class WorkPlanTests(unittest.TestCase):
     setUpClass = classmethod(adoption.AdoptionTests.setUpClass.__func__)
     setUp = adoption.AdoptionTests.setUp
@@ -76,6 +103,35 @@ class WorkPlanTests(unittest.TestCase):
                 self.assertEqual(again['state'], 'complete')
                 self.assertEqual(publication.call_count, 1)
         self.assertEqual(events, store.event_rows(self.root, self.run))
+
+    def test_inline_answer_completes_existing_decision_and_replay_does_not_duplicate_events(self):
+        path = self.plan()
+        first = plans.advance(self.root, path)
+        answer_file = first['items'][0]['current']['answer_file']
+        unanswered = c.read(self.root / answer_file)
+        self.answer(first)
+        value = c.load(self.root / answer_file)
+        c.atomic(self.root / answer_file, unanswered, replace=True)
+        report = plans.advance(self.root, path, answer_file=answer_file, answer=value)
+        self.assertEqual(report['state'], 'complete', report)
+        self.assertEqual(c.load(self.root / answer_file), value)
+        events = store.event_rows(self.root, self.run)
+        self.assertEqual(plans.advance(self.root, path)['state'], 'complete')
+        self.assertEqual(store.event_rows(self.root, self.run), events)
+        with self.assertRaisesRegex(ValueError, 'current pending answer'):
+            plans.advance(self.root, path, answer_file=answer_file, answer={})
+        self.assertEqual(c.load(self.root / answer_file), value)
+        self.assertEqual(store.event_rows(self.root, self.run), events)
+
+    def test_inline_answer_rejects_a_file_outside_its_current_answer_owners(self):
+        path = self.plan()
+        plans.advance(self.root, path)
+        other = self.root / 'unrelated-answer.json'
+        f.write(other, {'reason': 'Unrelated authored content.'})
+        before = c.read(other)
+        with self.assertRaisesRegex(ValueError, 'current pending answer'):
+            plans.advance(self.root, path, answer_file=other.name, answer={'reason': 'Do not publish.'})
+        self.assertEqual(c.read(other), before)
 
     def test_existing_unbound_work_is_exposed_and_not_marked_from_guesswork(self):
         path = self.plan(steps=False)

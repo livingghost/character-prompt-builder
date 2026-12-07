@@ -100,7 +100,8 @@ def add_input_arguments(subparsers) -> None:
                      'local path to import.')
             image_source.add_argument('--source-candidate',
                 help='Upscale only (--route upscale): the exact captured candidate ID to enlarge, with --source-run.')
-            parser.add_argument('--source-run', help='Upscale only: the run owning the selected --source-candidate.')
+            parser.add_argument('--source-run', help='Upscale only: the run owning --source-candidate; when the '
+                'candidate is omitted, use its current explicitly selected candidate.')
             parser.add_argument('--scale', type=float, help='Upscale only: the requested upscale factor.')
             parser.add_argument('--purpose',
                 help='Upscale only: the actual upscale request; initializes unanswered purpose and criteria.')

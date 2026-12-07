@@ -129,7 +129,7 @@ alternatives are omitted rather than converted into visibility permissions.
 
 Scope pack sources through the canonical Reference Use Plan and direct sources through their reviewed state bindings. Identity evidence supplies only named permanent identity. Scene and structural evidence supplies only its declared composition, support, contact, prop, camera, environment, light, or other influence. Reject source character identity and source-specific text or insignia from nonidentity references. Review identity drift and source-state leakage as separate failure classes.
 
-Keep complete authority in the reference binding. Prompt brevity does not weaken that binding; the text must communicate the selected target and each source's assigned use.
+Keep complete authority in the reference binding. Prompt brevity does not weaken that binding. Communicate an assigned use in text only when it helps the model resolve the requested depiction; otherwise let the scene wording and supplied pixels carry the depiction. Internal identifiers, panel bounds and source-state audits remain in their owning records.
 
 ## Reference Selection and materialization
 

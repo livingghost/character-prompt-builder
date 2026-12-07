@@ -383,7 +383,7 @@ A reference image records only what its framing shows, so the set covers the dis
 | Framing | What it records |
 |---|---|
 | close-up of the head | face markings, brow marks, eye color, ear interiors |
-| knee-up (cowboy shot) | build and clothing at the distance most shots use |
+| knee-up (medium shot) | build and clothing at the distance most shots use |
 | full body | proportions, stance, leg and foot construction, tail length and set |
 | back view | what no front view records; needed as soon as the character turns |
 

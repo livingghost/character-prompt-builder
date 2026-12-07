@@ -185,9 +185,10 @@ by their actual positions and relevant visual content.
 
 ## Author the consumed reference direction
 
-Write the reference direction in the editable delivery prompt, where its
-meaning belongs in the whole depiction. Use the stable reference use ID to
-bind actual locations and contributions. The inspector below returns
+Write the scene directly, or add a reference direction when the model needs a
+semantic contribution that the supplied pixels and scene wording do not carry.
+Use the stable reference use ID to bind actual contributions when such a
+direction is useful. The inspector below returns
 `reference_text_slots`, including each usable marker and its current value.
 For a descriptive target, express what to take from the supplied image in
 the same sentence that depicts the subject. Replace WORDS in the use's
@@ -216,16 +217,14 @@ remain under the author's control.
 | `attachment_number` | Actual image position after ordering and deduplication |
 | `controls\|WORDS` | The authored words for this reference use, inserted at this position |
 | `controls` | The selected contribution expressions, joined by comma and space |
-| `region` | Board panel `x, y, width, height` in pixels |
-| `x`, `y`, `width`, `height` | Individual board coordinates for authored location wording |
 | `must_not_control` | Declared exceptions, only where the author places this optional marker |
 
-A shared board needs its panel location: place `region`, or all four coordinate
-fields, in the reference instruction with wording that identifies their meaning.
-Each use consumes its attachment number and either form of its contribution
-marker. The binding identifies the selected subject, scope and position.
-The requirement applies to the actual primary text selected for transport.
-An unused working text need not repeat that direction. A target with verified
+A shared board keeps its panel bounds, selected subjects and scopes in internal
+binding records. Pixel coordinates are transport metadata and cannot be used
+as prompt markers. Reference directions are optional in every text channel.
+When one is useful, its attachment number and contribution markers bind the
+selected meaning to the prepared media without exposing implementation geometry.
+A target with verified
 `native-fields` reference transport receives the selected scope through its
 declared native mappings. Use those fields without duplicating their scope in
 a long textual reference instruction; add text only for a needed contribution
@@ -262,7 +261,7 @@ An external request binds the same logical rows to its declared field paths and 
 
 After rendering or copying the actual transports, the reference preparation runtime derives their actual attachment mapping. For multi-image input, identical committed transport hashes and media types share one attachment. Logical reference rows retain their distinct sources, adoption, roles and subject uses. For a single-board input, every logical reference points to attachment 1 and its exact panel rectangle in pixels from the top-left, and a board with several source panels consumes one model image slot in total. Source hashes, transport hashes, roles and panel rectangles must agree with the prepared set.
 
-The map is authoring input for the agent. Interpret its subject assignments, scopes and precedence into the selected depiction using [Prompt Composition](prompt-composition.md#prompt-assembly-and-review). Internal keys, numeric priorities and request field paths stay in the binding record. Identify delivered images by their actual order and use a panel location when necessary. A source panel identifies evidence; it does not prescribe the output layout.
+The map is authoring input for the agent. Interpret its subject assignments, scopes and precedence into the selected depiction using [Prompt Composition](prompt-composition.md#prompt-assembly-and-review). Internal keys, numeric priorities, panel bounds and request field paths stay in the binding record. Identify delivered images by their actual order only when an optional reference direction needs it. A source panel identifies evidence; it does not prescribe the output layout.
 
 ```sh
 python scripts/reference_delivery.py --prepared-set WORK/prepared.json
@@ -296,7 +295,7 @@ For an external request, inspect the same mapping from its declared image field 
 python scripts/reference_delivery.py --image-input-plan image-input.json --studio STUDIO
 ```
 
-This reads an existing prepared origin when the plan names one. Each binding records its exact request field, such as `["images",0,"uri"]`, for transport verification. External image numbers follow the actual array positions within each native media field shape; independent named media slots retain their declared field order. A prepared origin supplies the board region for each logical reference. Different sources may share one external field when they use the same verified carrier and uploaded value; their individual roles and scopes remain recorded. Author the reference instructions using the image positions and controls the target actually receives. Preparation verifies the exact request, image mapping and source bytes; the agent reviews whether the received prompt and media convey the assigned uses.
+This reads an existing prepared origin when the plan names one. Each binding records its exact request field, such as `["images",0,"uri"]`, for transport verification. External image numbers follow the actual array positions within each native media field shape; independent named media slots retain their declared field order. A prepared origin supplies the board region for each logical reference. Different sources may share one external field when they use the same verified carrier and uploaded value; their individual roles and scopes remain recorded. When a semantic reference instruction is needed, author it using the image positions and controls the target actually receives while keeping panel bounds internal. Preparation verifies the exact request, image mapping and source bytes; the agent reviews whether the received prompt and media convey the assigned uses.
 
 ### Upload the selected media for one generation
 

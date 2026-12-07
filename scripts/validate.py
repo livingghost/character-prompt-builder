@@ -843,7 +843,7 @@ AUTHORITATIVE_DOCUMENT_MARKERS = {
         "## Semantic reading",
         "## Role map",
         "## Reference-to-prompt synthesis",
-        "Assign the delivered references to their subjects and permitted uses",
+        "Bind the delivered references to their subjects and permitted uses",
         "Describe target changes as the chosen result",
         "Add required target properties absent from the references",
         "## Review",

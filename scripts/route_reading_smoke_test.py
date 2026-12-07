@@ -1064,14 +1064,116 @@ class ReadingTests(unittest.TestCase):
         self.assertIsNone(record['model']['service'])
 
     def test_construction_defers_writing_and_rendition_delivers_it_before_issuing(self):
+        scope = {'stage': 'definition', 'composition': 'compose', 'source_formats': ['text'],
+                 'documents': [], 'render_operation': 'generation', 'conditions': []}
+        self.exercise_staged_writing_delivery(scope)
+
+    def test_combined_amendment_delivers_writing_only_at_its_stage_with_real_receipts(self):
+        scope = self.amendment_scope(['amend-depiction', 'amend-references', 'amend-rendition'],
+            ['depiction', 'references', 'rendition'], stage='depiction')
+        self.exercise_staged_writing_delivery(scope)
+
+    def test_known_retarget_amendment_keeps_model_and_defers_writing_with_real_receipts(self):
+        scope = self.amendment_scope(['amend-depiction', 'amend-references', 'amend-rendition', 'retarget'],
+            ['depiction', 'references', 'rendition', 'target'], stage='depiction', conditions=['target-change'])
+        self.exercise_staged_writing_delivery(scope)
+
+    def test_recorded_broad_resources_do_not_block_current_issuance_or_lookup(self):
+        catalog, guide = self.family_catalog()
+        scope = self.amendment_scope(['amend-depiction', 'amend-rendition'],
+            ['depiction', 'rendition'], stage='depiction')
+        earlier = []
+        with catalog:
+            for stage in ('definition', 'depiction'):
+                stream = io.StringIO()
+                # The earlier policy selected complete writing originals here.
+                # Deliver and issue them normally; do not construct a receipt.
+                with patch.object(r, '_knowledge_requirements', return_value={'writing': True, 'model': True}):
+                    issued = r.issue('generation', ['prompt-dialect'], root=self.root, ledger=self.ledger,
+                        execution='dispatcher', authoring_scope={**scope, 'stage': stage},
+                        dialect='family-a', stream=stream)
+                text = ''.join(row['text'] for row in json.loads(stream.getvalue())['body'])
+                self.assertIn(guide['sections'][0]['rules'][0], text)
+                self.assertIn(guide['sections'][1]['rules'][0], text)
+                earlier.append(issued)
+            original = self.ledger.read_bytes()
+            self.assertEqual(len(r.ledger_rows(self.ledger)), 2)
+            current = r.read_page(route='generation', features=['prompt-dialect'], root=self.root,
+                ledger=self.ledger, execution='dispatcher', authoring_scope=scope,
+                dialect='family-a', page_bytes=100000, stream=io.StringIO())
+            self.assertIsNotNone(current['reading'])
+            self.assertEqual(current['progress']['reused_bytes'], 0)
+            self.assertEqual(current['progress']['delivered_bytes'], current['progress']['required_bytes'])
+            self.assertEqual(current['issued']['row']['resources'], {})
+            self.assertTrue(self.ledger.read_bytes().startswith(original))
+            for issued in [*earlier, current['issued']]:
+                self.assertEqual(r.resolve_issuance(issued['reading_key'], ledgers=[self.ledger]), issued)
+            record = r.draft_record(current['issued'])
+            r.require_route_reading(record, root=self.root, ledgers=[self.ledger], authoring_scope=scope)
+            with self.assertRaises(r.ReadingSourcesChanged):
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                    authoring_scope={**scope, 'stage': 'rendition'}, dialect='family-a')
+            _write_document(self.root, 'notes/work', _section('work', b'# Work\nA changed current contract.\n'))
+            with self.assertRaises(r.ReadingSourcesChanged):
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger], authoring_scope=scope)
+            partial = r.draft_record(earlier[0])
+            partial['resources'].pop('prompt-dialects')
+            with self.assertRaisesRegex(ValueError, 'resource set'):
+                r.validate_record_content(partial)
+            incomplete = copy.deepcopy(earlier[0]['row'])
+            incomplete['delivery']['bodies'] = [row for row in incomplete['delivery']['bodies']
+                                               if row['body']['kind'] != 'resource']
+            with self.assertRaisesRegex(ValueError, 'does not cover all required bodies'):
+                r._validate_delivery(incomplete)
+
+    def test_broad_earlier_stage_read_still_checks_current_writing_family_and_sources(self):
+        from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        scope = self.amendment_scope(['amend-depiction', 'amend-rendition'],
+            ['depiction', 'rendition'], stage='depiction')
+        model = {'id': 'broad-reading-model', 'prompt_dialect': 'family-a',
+                 'prompt_input': prompt_input('tag-based', vocabularies=('synthetic',)),
+                 'offerings': [{'service': 'interface-a', 'model_identifier': 'render-a'},
+                               {'service': 'interface-b', 'model_identifier': 'render-b'}]}
+        with catalog:
+            with patch.object(r, '_knowledge_requirements', return_value={'writing': True, 'model': True}):
+                issued = r.issue('generation', ['prompt-dialect'], root=self.root, ledger=self.ledger,
+                    execution='dispatcher', authoring_scope=scope, model_record=model,
+                    service='interface-a', stream=io.StringIO())
+            record = r.draft_record(issued)
+            current = {**scope, 'stage': 'rendition'}
+            r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                authoring_scope=current, model_record=model, service='interface-a')
+            forbidden = lambda name: self.fail('Construction acquired a writing resource: ' + name)
+            r.require_model_reading(record, model_record=model, service='interface-a', resource_reader=forbidden)
+            r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                authoring_scope=scope, model_record=model, service='interface-a', resource_reader=forbidden)
+            with self.assertRaisesRegex(ValueError, 'read the current model or prompt family'):
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                    authoring_scope=current, model_record=model, service='interface-a', dialect='family-b')
+            with self.assertRaisesRegex(r.ReadingSourcesChanged, 'different service'):
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                    authoring_scope=current, model_record=model, service='interface-b')
+            for changed in ({**model, 'prompt_dialect': 'family-b'},
+                            {**model, 'recommended_positive_prompt': 'An added current recommendation.'}):
+                with self.subTest(model_change=changed), self.assertRaisesRegex(r.ReadingSourcesChanged, 'model edition'):
+                    r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                        authoring_scope=current, model_record=changed, service='interface-a')
+            guide_path = self.root / 'pack/resources/guide.json'
+            changed = c.load(guide_path)
+            changed['sections'][0]['rules'].append('A new required writing rule.')
+            guide_path.write_bytes(c.encoded(changed))
+            with self.assertRaises(r.ReadingSourcesChanged):
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger],
+                    authoring_scope=current, model_record=model, service='interface-a')
+
+    def exercise_staged_writing_delivery(self, scope):
         from model_prompt_input_fixtures import prompt_input
         catalog, guide = self.family_catalog()
         self.manifest['reading_scopes']['authoring'] = {'documents': {}}
         (self.root / 'config/execution-routes.json').write_bytes(c.encoded(self.manifest))
         model = {'id': 'defined-model', 'prompt_dialect': 'family-a',
                  'prompt_input': prompt_input('tag-based', vocabularies=('synthetic',))}
-        scope = {'stage': 'definition', 'composition': 'compose', 'source_formats': ['text'],
-                 'documents': [], 'render_operation': 'generation', 'conditions': []}
         with catalog:
             for stage in ('definition', 'depiction'):
                 with (self.subTest(stage=stage), patch.object(r, '_live_resource_reader',
@@ -2100,6 +2202,64 @@ class ReadingTests(unittest.TestCase):
         raw = _document_bytes(r.ROOT, specialist)
         selected = next(item for item in ordinary['reads'] if item['document_id'] == specialist)
         self.assertEqual(_selected_bytes(r.ROOT, selected), raw)
+
+    def test_prepared_execution_retains_judgment_and_reopens_complete_construction_for_edits(self):
+        features = ['unlisted-interface', 'body-plan', 'performance-language', 'finishing']
+        executed = r.execution_routes.resolve('generation', features,
+            operation='execute', execution='external')
+        owners = {path: {row['section_id'] for row in sections}
+                  for path, sections in executed['section_owners'].items()}
+        for path in ('references/runtime/production-request-execution',
+                     'references/runtime/production-external-execution',
+                     'references/runtime/production-recovery', 'references/prompt-knowledge-boundary'):
+            selected = next(row for row in executed['reads'] if row['document_id'] == path)
+            self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
+        self.assertTrue({'protected-criteria-across-runs', 'authorization-and-execution-records',
+                         'stored-decisions-and-current-authority'} <=
+                        owners['references/runtime/production-permissions'])
+        self.assertTrue({'read-the-rendition-back-before-it-is-sent', 'final-request-dictionary-evidence'} <=
+                        owners['references/runtime/prompt-writing-guide'])
+        self.assertIn('9-evidence-for-a-performance-judgment',
+                      owners['references/performance-language-specification'])
+        self.assertTrue({'17-resolved-morphology-for-a-shot', '19-which-authority-settles-what',
+                         '20-review-checklist'} <= owners['references/morphology-and-species-contracts'])
+        self.assertIn('carry-the-construction-through-the-selected-interface',
+                      owners['references/finishing-layers-specification'])
+        for path in ('references/species-architecture', 'references/creative-core'):
+            self.assertNotIn(path, owners)
+        ordinary = r.execution_routes.resolve('generation', operation='execute', execution='external')
+        self.assertNotIn('references/morphology-and-species-contracts', ordinary['section_owners'])
+
+        with patch.object(r, '_live_resource_reader', return_value=lambda name: None):
+            first = r.read_page(route='generation', features=features, operation='execute',
+                execution='external', root=r.ROOT, ledger=self.ledger,
+                stream=io.StringIO(), page_bytes=1000000)
+            # Returning to editable authoring must deliver the previously deferred original
+            # construction, even when the complete execution reading is already known.
+            editing = r.read_page(route='generation', features=features, operation='prepare',
+                execution='external', root=r.ROOT, ledger=self.ledger,
+                stream=io.StringIO(), page_bytes=1000000,
+                known_reading_keys=[first['reading']['key']])
+            for path in ('references/species-architecture', 'references/creative-core'):
+                delivered = b''.join(row['text'].encode('utf-8') for row in editing['body']
+                                     if row['metadata']['document_id'] == path)
+                self.assertEqual(delivered, _document_bytes(r.ROOT, path))
+            for path in ('references/performance-language-specification',
+                         'references/morphology-and-species-contracts',
+                         'references/finishing-layers-specification'):
+                selected = next(row for row in editing['issued']['row']['documents']
+                                if row['document_id'] == path)
+                self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
+            r.require_route_reading(r.draft_record(editing['issued']), root=r.ROOT,
+                ledgers=[self.ledger], features=features, execution='external', operation='prepare')
+        reviewed = r.execution_routes.resolve('generation', features,
+            operation='review', execution='external')
+        for path in ('references/species-architecture', 'references/creative-core',
+                     'references/performance-language-specification',
+                     'references/morphology-and-species-contracts',
+                     'references/finishing-layers-specification'):
+            selected = next(row for row in reviewed['reads'] if row['document_id'] == path)
+            self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
 
     def test_sparse_foundation_expands_to_complete_finishing_with_only_missing_bytes(self):
         path = 'references/finishing-layers-specification'
@@ -3343,6 +3503,34 @@ class ContextReadingTests(unittest.TestCase):
         self.assertNotEqual(restarted['reading_context'], repeated['reading_context'])
         self.assertEqual(restarted['progress']['reused_bytes'], 0)
         self.assertTrue(restarted['choices_binding']['bound'])
+
+    def test_separate_ledger_binding_retains_canonical_broad_history_and_exact_issuance(self):
+        self.choice_owner()
+        catalog, _ = ReadingTests.family_catalog(self)
+        scope = ReadingTests.amendment_scope(self, ['amend-depiction', 'amend-rendition'],
+            ['depiction', 'rendition'], stage='depiction')
+        with catalog:
+            with patch.object(r, '_knowledge_requirements', return_value={'writing': True, 'model': True}):
+                earlier = r.issue('generation', ['prompt-dialect'], root=self.root, ledger=self.ledger,
+                    execution='authored', authoring_scope=scope, dialect='family-a', stream=io.StringIO())
+            original = self.ledger.read_bytes()
+            separate = self.root / 'separate/reads.jsonl'
+            result = self.command(['--root', str(self.root), '--choices', 'draft/choices.json',
+                '--bind-choices', '--all', '--fresh-context', '--reading-ledger', str(separate),
+                '--page-bytes', '100000'])
+            self.assertTrue(result['choices_binding']['bound'])
+            self.assertEqual(result['progress']['reused_bytes'], 0)
+            self.assertEqual(result['progress']['delivered_bytes'], result['progress']['required_bytes'])
+            self.assertTrue(self.ledger.read_bytes().startswith(original))
+            self.assertEqual(r.ledger_rows(self.ledger), [earlier['row'], result['issued']['row']])
+            self.assertEqual(r.ledger_rows(separate), [result['issued']['row']])
+            choices = c.load(self.root / 'draft/choices.json')
+            self.assertEqual(choices['reading']['reading_key'], result['reading']['key'])
+            with patch.dict(os.environ, {'CPB_HOME': str(self.root / 'fresh-home')}):
+                os.environ.pop('CPB_READS_LEDGER', None)
+                resolved = r.resolve_issuance(choices['reading']['reading_key'], studio=self.root)
+                self.assertEqual(resolved, result['issued'])
+                r.require_route_reading(r.draft_record(resolved), root=self.root, studio=self.root)
 
     def test_concurrent_choices_edit_retains_reading_without_overwriting_the_changed_owner(self):
         original = self.choice_owner()

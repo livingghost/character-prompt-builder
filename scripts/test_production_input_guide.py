@@ -36,6 +36,19 @@ class InputGuideTests(unittest.TestCase):
     def field(self, name):
         return guide.explain(self.root, self.path, field=name)['fields'][0]
 
+    def test_generation_model_requirement_has_one_editable_owner_and_schema(self):
+        parent = self.field('authoring.task')
+        self.assertIn('generation_model_requirements', parent['child_contracts'])
+        row = self.field('authoring.task.generation_model_requirements')
+        self.assertEqual(row['choices_pointer'], '/authoring/task/generation_model_requirements')
+        self.assertEqual(row['schema_pointer'], '/properties/generation_model_requirements')
+        self.assertEqual(row['schema_fragment']['properties']['prompt_input_modes']['items']['enum'],
+                         ['tag-based', 'descriptive'])
+        self.assertIn('Do not derive it from the selected model', row['required_action'])
+        from production_choice_edits import editable_owner
+        self.assertEqual(editable_owner('/authoring/task/generation_model_requirements/prompt_input_modes'),
+                         '/authoring/task/generation_model_requirements')
+
     def test_external_parent_returns_the_runtime_envelope_and_navigable_child_contracts(self):
         result = self.field('external')
         self.assertEqual(result['template'], external.template())
@@ -220,7 +233,7 @@ class InputGuideTests(unittest.TestCase):
         self.save()
         before = (self.root / self.path).read_bytes()
         scope = self.field('authoring.documents')['execution_inputs']
-        self.assertEqual(scope['permitted_generation_documents'], ['production_spec', 'state_graphs'])
+        self.assertEqual(scope['permitted_generation_documents'], ['negative_provenance', 'production_spec', 'state_graphs'])
         self.assertIn('retrieval_record', scope['not_permitted_generation_documents'])
         schema = c.load(guide.ROOT / scope['schema'])
         fragment = schema
@@ -248,8 +261,8 @@ class InputGuideTests(unittest.TestCase):
         row = json.loads(response.stdout)['fields'][0]
         self.assertEqual(row['declaration']['permitted_keys'], [])
         self.assertFalse(row['declaration']['additionalProperties'])
-        self.assertEqual(row['execution_inputs']['permitted_generation_fields'], ['production_spec', 'state_graphs'])
-        self.assertEqual(set(row['derived_owners']), {'production_spec', 'state_graphs'})
+        self.assertEqual(row['execution_inputs']['permitted_generation_fields'], ['negative_provenance', 'production_spec', 'state_graphs'])
+        self.assertEqual(set(row['derived_owners']), {'negative_provenance', 'production_spec', 'state_graphs'})
         owner = row['derived_owners']['production_spec']
         self.assertEqual(owner['choices_pointer'], '/authoring/documents/production_spec')
         self.assertEqual(owner['source'], {'file': 'spec.json'})
@@ -383,13 +396,69 @@ class PublicExternalAuthoringTests(unittest.TestCase):
                     self.assertEqual((issue['code'], issue['file'], issue['pointer']),
                                      ('INPUT_SCHEMA_INVALID', path, '/authoring/generation/brief'))
                     self.assertEqual(issue['repair_owner'], {'file': path, 'pointer': '/authoring/generation/brief'})
-                    self.assertEqual(issue['expected']['permitted_keys'], ['production_spec', 'state_graphs'])
+                    self.assertEqual(issue['expected']['permitted_keys'], ['negative_provenance', 'production_spec', 'state_graphs'])
                     self.assertEqual(resolved_action(report, issue['next_action'])['argv'][-2:],
                                      ['--field', 'authoring.generation'])
                     self.assertNotIn('authoring.documents.production_task', json.dumps(diagnostics))
                     self.assertFalse(report['external_effect'])
                 self.assertEqual({name: (root / name).read_bytes() for name in before}, before)
                 self.assertEqual(production_store.runs(root), [])
+
+    def test_external_research_selection_is_located_at_choices_without_rewriting_its_source(self):
+        import production_input_preflight as preflight
+        import production_inputs
+        import production_store
+        import work_ledger
+        from catalog_retrieval.runtime import configure_pack_runtime
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / 'studio'
+            root.mkdir()
+            with fixtures.scratch_home(base / 'home'):
+                configure_pack_runtime(None)
+                self.addCleanup(configure_pack_runtime, None)
+                work_ledger.begin(root, 'Synthetic external research selection.', ['Inspect its document selector'])
+                (root / 'request.txt').write_text('Keep both fictional subjects and their distinct actions.', encoding='utf-8')
+                draft = production_inputs.draft_inputs(root, None, 'draft', operation='compose',
+                    request_file='request.txt', route='generation', execution='external', artifact='image',
+                    features=['unlisted-interface'])
+                path = draft['choices_file']
+                choices = c.load(root / path)
+                self.assertEqual(choices['authoring']['generation'], {})
+                research_path = 'draft/research.json'
+                (root / research_path).write_bytes(c.encoded({'query': 'Distinct actions in one scene',
+                    'findings': ['Keep the first subject kneading and the second arranging finished loaves.']}))
+                choices['authoring']['documents']['retrieval_record'] = {'file': research_path}
+                choices['external']['request'] = {'prompt': 'The complete authored native request remains here.'}
+                (root / path).write_bytes(c.encoded(choices))
+                before = {name: (root / name).read_bytes()
+                          for name in (path, 'request.txt', 'draft/work-basis.json', research_path)}
+                for command, code in (('inspect-inputs', 0), ('check', 2)):
+                    response = subprocess.run([sys.executable, str(guide.ROOT / 'scripts/production_workflow.py'),
+                        command, '--root', str(root), '--choices', path, '--view', 'full'], capture_output=True,
+                        text=True, encoding='utf-8')
+                    self.assertEqual(response.returncode, code, response.stdout + response.stderr)
+                    report = json.loads(response.stdout)
+                    diagnostics = ([item for row in report['inputs'] for item in row['unresolved']]
+                                   if command == 'inspect-inputs' else report['diagnostics'])
+                    [issue] = [item for item in diagnostics if item.get('cause') == 'generation-document-not-permitted']
+                    pointer = '/authoring/documents/retrieval_record'
+                    self.assertEqual((issue['code'], issue['field'], issue['file'], issue['pointer']),
+                                     ('INPUT_SCHEMA_INVALID', 'authoring.documents', path, pointer))
+                    self.assertEqual(issue['repair_owner'], {'file': path, 'pointer': pointer})
+                    self.assertEqual(issue['actual'], {'field': 'retrieval_record'})
+                    self.assertEqual(issue['expected']['permitted_keys'], ['negative_provenance', 'production_spec', 'state_graphs'])
+                    self.assertEqual(resolved_action(report, issue['next_action'])['argv'][-2:],
+                                     ['--field', 'authoring.documents.retrieval_record'])
+                    self.assertFalse(report['external_effect'])
+                self.assertEqual({name: (root / name).read_bytes() for name in before}, before)
+                self.assertEqual(production_store.runs(root), [])
+                dispatcher = {**choices['authoring']['task'], 'execution': 'dispatcher'}
+                self.assertEqual(preflight.generation_fields(root, choices, dispatcher, choices_path=path), [])
+                choices['authoring']['documents']['retrieval_record'] = None
+                self.assertEqual(preflight.generation_fields(root, choices, choices['authoring']['task'],
+                                                             choices_path=path), [])
 
     def test_dispatcher_keeps_legal_brief_and_compiler_names_the_actual_inline_owner(self):
         import production_case_fixtures as cases

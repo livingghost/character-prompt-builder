@@ -3,20 +3,27 @@ from __future__ import annotations
 import production_fixtures as authoring_fixtures
 
 import copy
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import execution_contract as c
 import authoring_work
-from catalog_retrieval.runtime import configure_pack_runtime
+import execution_routes
+from catalog_retrieval.runtime import configure_pack_runtime, load_pack_catalog
 import production_fixtures as fixtures
 import production_inputs as inputs
+import production_reading_scope as reading_scope
 import production_store as store
 import production_variation as variation
 import production_operations as workflow
 from production_diagnostics import ProductionError
+import route_reading
 from semantic_edit_plan_smoke_test import PROMPT, PROMPT_FINAL, TARGET, setup_plan, write
 import transport_synthetic
 import work_ledger
@@ -181,6 +188,194 @@ class ExternalRetargetTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code, 'RETARGET_NO_OP')
         self.assertEqual(len(store.runs(self.root)), 1)
         self.assertEqual(store.event_rows(self.root, self.run), [])
+
+    def test_external_saved_prompt_read_keeps_input_contracts_and_expands_for_changes(self):
+        opened = variation.draft_prompt(self.root, self.run, 'work/scope/next.txt', reading_options={})
+        path = opened['choices_file']
+        original = c.load(self.root / path)
+
+        def selected(choices):
+            write(self.root, path, choices)
+            scope, task = reading_scope.from_choices(self.root, path)
+            manifest = execution_routes.resolve(task['route'], task['features'], execution='external',
+                                                authoring_scope=scope)
+            return scope, {row['document_id']: row for row in manifest['reads']}
+
+        scope, docs = selected(original)
+        self.assertEqual(scope['profiles'], ['amend-rendition'])
+        self.assertEqual(scope['observed_changes'], [])
+        self.assertNotIn('references/runtime/production-authoring', docs)
+        self.assertEqual([row['section_id'] for row in docs['references/runtime/authoring-work']['sections']],
+                         ['write-the-revised-image'])
+        self.assertIn('references/prompt-knowledge-boundary', docs)
+        self.assertIn('references/runtime/production-external-inputs', docs)
+        self.assertIn('references/runtime/semantic-instruction-edit', docs)
+        self.assertIn('references/adapters/instruction-edit', docs)
+        self.assertEqual(route_reading._knowledge_requirements({'authoring_scope': scope}),
+                         {'writing': True, 'model': True})
+
+        changes = (
+            ('controls', lambda choices: choices['external']['image_input']['external_request'].__setitem__('count', 2)),
+            ('references', lambda choices: choices['external']['image_input']['references'][0]['use_for'].append('style')),
+            ('target', lambda choices: choices['target']['model']['target'].__setitem__('model_identifier', 'vendor:other@2')),
+        )
+        for owner, change in changes:
+            with self.subTest(owner=owner):
+                edited = copy.deepcopy(original)
+                change(edited)
+                changed_scope, changed_docs = selected(edited)
+                self.assertNotEqual(changed_scope['profiles'], ['amend-rendition'])
+                self.assertIn('references/runtime/production-authoring', changed_docs)
+                if owner == 'target':
+                    self.assertIn('target-change', changed_scope['conditions'])
+
+        # Missing source evidence must not be mistaken for a fixed owner.
+        missing = copy.deepcopy(original)
+        missing['external']['image_input']['references'][0]['file'] = 'missing-reference.png'
+        missing_scope, missing_docs = selected(missing)
+        self.assertNotEqual(missing_scope['profiles'], ['amend-rendition'])
+        self.assertIn('references/runtime/production-authoring', missing_docs)
+
+    def test_catalog_external_saved_prompt_compares_the_saved_catalog_selection(self):
+        # Prepare an actual catalog-backed external run without submitting it.
+        model = next(entry.record for entry in load_pack_catalog().entries
+                     if entry.kind == 'model' and entry.record['id'] == 'gpt-image-2.5-flare')
+        offering = next(row for row in model['offerings'] if row['service'] == 'runware')
+        plan = c.load(self.root / 'image-input.json')
+        write(self.root, 'catalog-evidence.json', model)
+        plan['model'] = {'requested': model['id'], 'catalog_status': 'defined',
+            'catalog_model': model['id'], 'prompt_input': copy.deepcopy(model['prompt_input']),
+            'target': {'service': 'runware', 'model_identifier': offering['model_identifier'],
+                       'operation': 'imageInference'},
+            'evidence': {'path': 'catalog-evidence.json', 'sha256': c.sha256_file(self.root / 'catalog-evidence.json'),
+                         'locator': 'whole catalog record'}}
+        plan['external_request']['prompt_field'] = ['positivePrompt']
+        write(self.root, 'image-input.json', plan)
+        request = c.load(self.root / 'request.json')
+        request.update(model=offering['model_identifier'], operation='imageInference',
+                       positivePrompt=request.pop('prompt'))
+        write(self.root, 'request.json', request)
+        parent = workflow.prepare(self.root, 'task.json')
+        opened = variation.draft_prompt(self.root, parent['run'], 'work/catalog/next.txt', reading_options={})
+        path = opened['choices_file']
+        scope, task, original = reading_scope.from_choices(self.root, path, include_choices=True)
+        context = c.load(self.root / Path(path).parent / 'context.json')
+        basis = c.load(self.root / Path(path).parent / 'work-basis.json')
+        self.assertEqual(context['derived_from']['source_run']['target_identity']['model'],
+                         offering['model_identifier'])
+        self.assertEqual(basis['baseline']['target']['model'], model['id'])
+        self.assertNotEqual(model['id'], offering['model_identifier'])
+        self.assertNotIn('target-change', scope['conditions'])
+        self.assertEqual(scope['profiles'], ['amend-rendition'])
+        manifest = execution_routes.resolve(task['route'], task['features'], execution='external', authoring_scope=scope)
+        self.assertNotIn('references/runtime/production-authoring', {row['document_id'] for row in manifest['reads']})
+
+        # Cold continuation reads the same persisted baseline, not process state.
+        code = ('import json,sys; from pathlib import Path; import production_reading_scope as s; '
+                'print(json.dumps(s.from_choices(Path(sys.argv[1]),sys.argv[2])[0]))')
+        fresh = subprocess.run([sys.executable, '-c', code, str(self.root), path], cwd=self.root,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONPATH': str(Path(__file__).parent)},
+            capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(fresh.returncode, 0, fresh.stderr)
+        self.assertEqual(json.loads(fresh.stdout), scope)
+
+        for field, value in (('model', 'gpt-image-2.5-sunburst'), ('service', 'different-service'),
+                             ('operation', 'different-operation'), ('execution_mode', 'reference-guided')):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(original)
+                changed['target'][field] = value
+                write(self.root, path, changed)
+                selected, selected_task = reading_scope.from_choices(self.root, path)
+                self.assertIn('retarget', selected['profiles'])
+                if field != 'execution_mode':
+                    self.assertIn('target-change', selected['conditions'])
+                broad = execution_routes.resolve(selected_task['route'], selected_task['features'],
+                                                 execution='external', authoring_scope=selected)
+                self.assertIn('references/runtime/production-authoring', {row['document_id'] for row in broad['reads']})
+
+        # A real native operation mapping edit is a target change even if the
+        # chosen catalog model and offering are unchanged.
+        changed = copy.deepcopy(original)
+        changed['external']['image_input']['external_request']['operation_field'] = None
+        write(self.root, path, changed)
+        selected, _ = reading_scope.from_choices(self.root, path)
+        self.assertIn('target', selected['observed_changes'])
+        self.assertIn('retarget', selected['profiles'])
+
+        # An unreadable old selection or contradictory saved execution facts
+        # cannot be used as proof that the current selection is the same.
+        unreadable = copy.deepcopy(basis)
+        unreadable['baseline']['target'] = {'kind': 'acquired', 'model_file': 'missing-model.json',
+                                             'service': 'runware'}
+        self.assertIn('target-change', reading_scope.selection(self.root, original, task,
+            basis=unreadable, context=context)['conditions'])
+        contradictory = copy.deepcopy(context)
+        contradictory['derived_from']['source_run']['target_identity']['operation'] = 'different-operation'
+        self.assertIn('target-change', reading_scope.selection(self.root, original, task,
+            basis=basis, context=contradictory)['conditions'])
+        self.assertEqual(store.event_rows(self.root, parent['run']), [])
+
+    def test_external_prompt_draft_reopens_retained_bytes_and_prepares_the_current_edit(self):
+        # The saved run, not a subsequently edited live source, owns the baseline.
+        (self.root / 'prompt.txt').write_text('Changed live source; not the saved request.', encoding='utf-8')
+        destination = 'work/prompt-edit/next.txt'
+        opened = variation.draft_prompt(self.root, self.run, destination, reading_options={},
+                                        reason='Revise the synthetic wording.')
+        path = opened['choices_file']
+        choices = c.load(self.root / path)
+        self.assertEqual((self.root / destination).read_text(encoding='utf-8'), PROMPT)
+        self.assertEqual(opened['prompt_source'], PROMPT)
+        self.assertEqual(choices['authoring']['delivery']['file'], destination)
+        self.assertNotIn('content', choices['authoring']['delivery'])
+        self.assertEqual(choices['authoring']['task']['criteria'], self.task['criteria'])
+        self.assertEqual(choices['target']['model']['target'], TARGET)
+        self.assertFalse(opened['formal_run_created'])
+        self.assertFalse(opened['external_effect'])
+        self.assertIn(path, opened['preview_action']['argv'])
+        with self.assertRaises(FileExistsError):
+            variation.draft_prompt(self.root, self.run, destination, reading_options={})
+
+        revised = PROMPT.replace('wall color', 'wall hue')
+        (self.root / destination).write_bytes(revised.encode('utf-8'))
+        def read_fresh():
+            read = subprocess.run([sys.executable, str(Path(__file__).with_name('execution_routes.py')), 'read',
+                '--root', str(self.root), '--choices', path, '--fresh-context', '--all', '--bind-choices',
+                '--view', 'text', '--page-bytes', '1000000'], cwd=self.root,
+                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, capture_output=True, text=True,
+                encoding='utf-8', timeout=60)
+            self.assertEqual(read.returncode, 0, read.stdout[-3000:] + read.stderr)
+        def check_current():
+            return subprocess.run([*opened['preview_action']['argv'], '--view', 'full'], cwd=self.root,
+                env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, capture_output=True, text=True,
+                encoding='utf-8', timeout=60)
+        read_fresh()
+        self.assertIsNotNone(c.load(self.root / path)['reading']['reading_key'])
+        early = check_current()
+        self.assertEqual(early.returncode, 2, early.stdout[-3000:] + early.stderr)
+        diagnostic = next(item for item in json.loads(early.stdout)['diagnostics']
+                          if item.get('code') == 'TARGET_GUIDANCE_REQUIRED')
+        action = diagnostic['next_action']
+        self.assertEqual((action['operation'], action['stage']), ('stage-inputs', 'prepare'))
+        stage = subprocess.run(action['argv'], cwd=self.root,
+            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, capture_output=True, text=True,
+            encoding='utf-8', timeout=60)
+        self.assertEqual(stage.returncode, 0, stage.stdout[-3000:] + stage.stderr)
+        read_fresh()
+        check = check_current()
+        self.assertEqual(check.returncode, 0, check.stdout[-5000:] + check.stderr)
+        self.assertTrue(json.loads(check.stdout)['ok'])
+        child_result = workflow.prepare(self.root, choices=path)
+        child = workflow.read_run(self.root, child_result['run'])
+        request = child.artifacts['execution-plan.json']['request']
+        self.assertEqual(request['prompt'], PROMPT_FINAL.replace('wall color', 'wall hue'))
+        self.assertEqual({key: value for key, value in request.items() if key != 'prompt'},
+                         {key: value for key, value in self.loaded.artifacts['execution-plan.json']['request'].items()
+                          if key != 'prompt'})
+        self.assertEqual(request['model'], TARGET['model_identifier'])
+        self.assertEqual(request['images'], ['synthetic-scene', 'synthetic-design'])
+        self.assertEqual(child.prepared['task']['criteria'], self.task['criteria'])
+        self.assertEqual(store.event_rows(self.root, self.run), [])
+        self.assertEqual(store.event_rows(self.root, child_result['run']), [])
 
 
 if __name__ == '__main__':

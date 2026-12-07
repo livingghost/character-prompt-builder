@@ -50,10 +50,11 @@ def generation_scope(choices: dict, *, task: dict | None = None) -> dict:
 
 
 def generation_fields(root: Path, choices: dict, task: dict, *, choices_path: str | None = None) -> list[dict]:
-    """Locate authored inline fields forbidden by the selected execution branch."""
-    authored = (choices.get('authoring') or {}).get('generation')
+    """Locate authored fields and document selections forbidden by execution."""
+    authoring = choices.get('authoring') or {}
+    authored = authoring.get('generation')
     if not isinstance(authored, dict):
-        return []
+        authored = {}
     scope = generation_scope(choices, task=task)
     if not scope['execution_selected']:
         return []
@@ -80,6 +81,30 @@ def generation_fields(root: Path, choices: dict, task: dict, *, choices_path: st
             'guidance': {'document_path': GUIDE, 'schema': TASK_SCHEMA,
                          'schema_pointers': scope['schema_pointers']},
             **({'next_action': next_action} if next_action else {})})
+    documents = authoring.get('documents')
+    if isinstance(documents, dict):
+        for name in sorted(set(documents) - set(scope['permitted_generation_fields'])):
+            if documents[name] is None:
+                continue
+            pointer = '/authoring/documents/' + _part(name)
+            next_action = action(root, choices_path, field='authoring.documents.' + name) if choices_path else None
+            # The selector is incompatible with this execution. Its selected
+            # document still owns its content and is not the repair location.
+            result.append({'field': 'authoring.documents',
+                'code': 'INPUT_SCHEMA_INVALID', 'cause': 'generation-document-not-permitted',
+                'phase': 'authoring', 'file': choices_path, 'pointer': pointer,
+                'message': 'authoring.documents.' + name + ' is not permitted by the selected ' +
+                           scope['execution'] + ' generation contract.',
+                'repair_owner': {'file': choices_path, 'pointer': pointer},
+                'expected': {'execution': scope['execution'], 'permitted_keys': scope['permitted_generation_fields']},
+                'actual': {'field': name},
+                'required_action': 'Correct the document selection at ' + pointer +
+                    ' in ' + (choices_path or 'the selected choices') + '. Retain the selected research or '
+                    'authored content at its existing source owner. Use the document guide to inspect this '
+                    'execution input' + (': ' + next_action['shown'] if next_action else '') + '.',
+                'guidance': {'document_path': GUIDE, 'schema': TASK_SCHEMA,
+                             'schema_pointers': scope['schema_pointers']},
+                **({'next_action': next_action} if next_action else {})})
     return result
 
 

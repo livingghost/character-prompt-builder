@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import copy
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -134,6 +138,116 @@ class TaskWorkBasisTests(unittest.TestCase):
         second_basis = c.load(self.root / second.prepared['task']['work_basis'])
         self.assertEqual(first_basis, second_basis)
         self.assertEqual(first_basis['subjects'], {'observer': ['observer']})
+
+    def test_generation_requirement_survives_save_reopen_and_fresh_context(self):
+        from input_evidence import InputEvidence
+        from model_prompt_input_smoke_test import record
+        import production_target
+        self.define()
+        requirement = {'prompt_input_modes': ['tag-based']}
+        self.task['generation_model_requirements'] = copy.deepcopy(requirement)
+        self.write_task()
+        original = fixtures.authoring_inputs(self.root, 'task.json', 'requirement-draft', focus='character')
+        saved = workflow.save(self.root, original['choices_file'])['run']
+        self.assertEqual(workflow.read_run(self.root, saved).prepared['task']['generation_model_requirements'], requirement)
+        for operation in ('amend', 'compose'):
+            reopened = fixtures.authoring_inputs(self.root, None, 'reopened-' + operation,
+                from_run=saved, operation=operation, focus='character')
+            choices = c.load(self.root / reopened['choices_file'])
+            self.assertEqual(choices['authoring']['task']['generation_model_requirements'], requirement)
+            if operation == 'amend':
+                command = [sys.executable, str(Path(__file__).with_name('execution_routes.py')), 'read',
+                    '--root', str(self.root), '--choices', reopened['choices_file'], '--fresh-context',
+                    '--page-bytes', '1000000']
+                result = subprocess.run(command, cwd=self.root, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
+                                        capture_output=True, text=True, encoding='utf-8', timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(json.loads(result.stdout)['index'])
+            generation = {**choices['authoring']['task'], 'route': 'generation',
+                          'execution': 'external', 'artifact': 'image'}
+            (self.root / 'synthetic-model-evidence.txt').write_text('Fictional model input evidence.', encoding='utf-8')
+            def selected(name, mode):
+                model = record(mode)
+                candidate = copy.deepcopy(choices)
+                candidate['target'] = {'kind': 'external', 'model': {'requested': name,
+                    'target': {'service': 'synthetic', 'model_identifier': name, 'operation': 'generation'},
+                    'evidence': {'path': 'synthetic-model-evidence.txt', 'locator': 'whole'},
+                    'prompt_input': model['prompt_input'],
+                    **({'prompt_dialect': model['prompt_dialect']} if mode == 'tag-based' else {})}}
+                projected = production_target.project(candidate, generation, self.root,
+                    InputEvidence(self.root), 'projected-' + name)
+                self.assertIsNotNone(projected['resolved_target'], projected['unresolved'])
+                return production_inputs._target_gaps(candidate, generation, projected)
+            for name in ('synthetic-first', 'synthetic-different'):
+                self.assertFalse(selected(name, 'tag-based'))
+            gaps = selected('synthetic-prose', 'descriptive')
+            self.assertEqual(len(gaps), 1)
+            self.assertEqual((gaps[0]['expected'], gaps[0]['actual']), (['tag-based'], 'descriptive'))
+            self.assertIn('authoring.task.generation_model_requirements', gaps[0]['required_action'])
+
+    def test_direct_external_generation_checks_commissioned_category(self):
+        self.define()
+        self.task.update(route='generation', execution='external', artifact='image',
+                         generation_model_requirements={'prompt_input_modes': ['tag-based']})
+        fixtures.external_image_input(self.root, self.task)
+        fixtures.task(self.root, self.task, artifact='image', execution='external', focus='character')
+        self.write_task()
+        result = self.compilation()
+        self.assertFalse(result.report['publishable'])
+        mismatch = next(row for row in result.report['diagnostics']
+                        if row.get('pointer') == '$.generation_model_requirements.prompt_input_modes')
+        self.assertEqual((mismatch['expected'], mismatch['actual']), (['tag-based'], 'descriptive'))
+        self.assertEqual(mismatch['file'], 'task.json')
+
+    def test_explicit_requirement_withdrawal_after_reopen_preserves_source_and_allows_current_target(self):
+        from input_evidence import InputEvidence
+        from model_prompt_input_smoke_test import record
+        import production_target
+        self.define()
+        requirement = {'prompt_input_modes': ['tag-based']}
+        self.task['generation_model_requirements'] = copy.deepcopy(requirement)
+        self.write_task()
+        original = fixtures.authoring_inputs(self.root, 'task.json', 'restricted-design', focus='character')
+        source_run = workflow.save(self.root, original['choices_file'])['run']
+        source = workflow.read_run(self.root, source_run)
+        source_task_bytes = c.encoded(source.prepared['task'])
+        source_input_sha256 = source.prepared['input_sha256']
+
+        request = 'Keep the shell design and withdraw the prior model-category restriction for the next edit.'
+        (self.root / 'next-edit.txt').write_text(request, encoding='utf-8')
+        reopened = fixtures.authoring_inputs(self.root, None, 'next-edit', from_run=source_run,
+            operation='amend', request_file='next-edit.txt', focus='character')
+        choices_path = self.root / reopened['choices_file']
+        choices = c.load(choices_path)
+        self.assertEqual(choices['authoring']['task']['generation_model_requirements'], requirement)
+        choices['authoring']['task']['generation_model_requirements'] = None
+        choices_path.write_bytes(c.encoded(choices))
+        current_run = workflow.save(self.root, reopened['choices_file'])['run']
+        current = workflow.read_run(self.root, current_run, force=True)
+        self.assertIn('generation_model_requirements', current.prepared['task'])
+        self.assertIsNone(current.prepared['task']['generation_model_requirements'])
+
+        (self.root / 'current-editor-evidence.txt').write_text(
+            'Synthetic current editor: descriptive instructions are supported for the declared edit operation.',
+            encoding='utf-8')
+        choices['target'] = {'kind': 'external', 'model': {'requested': 'synthetic-current-editor',
+            'target': {'service': 'synthetic', 'model_identifier': 'current-editor', 'operation': 'edit'},
+            'evidence': {'path': 'current-editor-evidence.txt', 'locator': 'whole'},
+            'prompt_input': record('descriptive')['prompt_input']}}
+        generation = {**current.prepared['task'], 'route': 'generation', 'execution': 'external', 'artifact': 'image'}
+        projected = production_target.project(choices, generation, self.root,
+            InputEvidence(self.root), 'current-editor-input')
+        self.assertIsNotNone(projected['resolved_target'], projected['unresolved'])
+        self.assertEqual(projected['resolved_target'].model['prompt_input']['mode'], 'descriptive')
+        self.assertFalse(production_inputs._target_gaps(choices, generation, projected))
+        restricted = {**generation, 'generation_model_requirements': requirement}
+        mismatch = production_inputs._target_gaps(choices, restricted, projected)
+        self.assertEqual([(row['expected'], row['actual']) for row in mismatch],
+                         [(['tag-based'], 'descriptive')])
+
+        retained = workflow.read_run(self.root, source_run, force=True)
+        self.assertEqual(c.encoded(retained.prepared['task']), source_task_bytes)
+        self.assertEqual(retained.prepared['input_sha256'], source_input_sha256)
 
 
 class ApplicationProjectionOrderTests(unittest.TestCase):

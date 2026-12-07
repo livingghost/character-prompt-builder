@@ -207,6 +207,26 @@ supplies relationships to consider while making that choice.
 | Several views or multiple subjects | Can this target bind the views and subjects coherently in one request? Use supported regional controls or actual separate operations when required and available. |
 | Exact readable copy | Can this target produce the required spelling, script, size and placement? Preserve the copy and choose an evidenced text or composition operation when generation alone is insufficient. |
 
+For finished production artwork, use one depicted character per generation as the
+default for a tag-only rendition when the result must preserve individual
+identity, wardrobe, expression, action ownership or their relationships. This
+is an authoring and model-selection baseline, not a claim that every tag target
+fails with every group. A target with evidenced per-subject or spatial controls
+can support a different choice.
+
+Multiple characters remain available for explicitly selected composition or
+pose exploration. Declare that exploratory purpose before generation and review
+the result for useful layout, silhouette, gesture or interaction evidence. Do
+not treat an exploratory result as final identity evidence or as proof that the
+commissioned multi-character scene was rendered correctly.
+
+For finished multi-character artwork, prefer an interface with evidenced
+relational or spatial control, or use separate generation, compositing or
+regional editing operations. Natural-language input can express actor, action
+and relationships together and is a candidate capability; it does not guarantee
+correct identity assignment, anatomy or instruction following. Review the
+actual result in every case.
+
 A tag rendition selects visual concepts using the dictionary's recorded meanings
 and usage, with the target's vocabulary and ordering. Start from what makes the whole reference
 recognizable: the relationship of large forms, the color and value treatment,
@@ -412,6 +432,18 @@ Use the `negative-policy` resource, available through `python scripts/pack_cli.p
 ## Controlled comparison
 
 When the task is to test whether a term, placement, weight, LoRA strength, or negative token changes the result, follow the guide's controlled-comparison section. Hold the remaining generation conditions constant and change one variable at a time. Record reference content and ordering as well as prompt and settings. If several change, compare the complete setups without attributing improvement to one change. Treat a result as bounded evidence, not a universal model verdict.
+
+## Pose, framing, and completeness interactions
+
+A tag model can associate a pose, framing, or subject term with a learned presentation that includes the face, linework, shading, background, and visible extent of the subject. It may return a whole figure or a wider scene when the commission leaves the crop open.
+
+Treat deliberate crop, occlusion, and frame-edge continuation as valid constructions. Require complete visibility only when the commission asks for it. After a pose, framing, expression, or visible-extent change, compare the complete resulting image and evaluate whether the selected crop and visible extent serve the commission.
+
+Preserve the commissioned pose, framing, expression, and visible extent. When an alternative does not directly conflict with the commission, compare one construction at a time. For a fixed construction, use a supported face-region or finishing operation within that composition.
+
+When a required neutral standing pose and full-body framing produce a weaker face or finish, preserve that construction and evaluate supported face-region or finishing work. When the pose is open, compare a standing construction with a natural bend or weight shift that does not directly conflict with the commission. Jumping changes the action, camera, and expression; compare it when that action can coexist with the commissioned image.
+
+Visible-teeth smiles coordinate the mouth, eyes, cheeks, and head orientation. Review the whole face after changing expression, pose, framing, or visible extent. Record the model, settings, prompt, and observed result. Keep an unresolved cause marked unresolved.
 
 ## Read the rendition back before it is sent
 

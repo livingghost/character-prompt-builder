@@ -154,6 +154,14 @@ class AmendmentScopeTests(unittest.TestCase):
         scope, _, _ = self.scope(change=['controls.parameters'], retain=['identity'], edit=edit)
         self.assertEqual(scope['profiles'], ['amend-controls', 'retarget'])
 
+    def test_an_explicit_execution_mode_change_remains_a_target_change(self):
+        self.before['target']['execution_mode'] = 'text-to-image'
+        scope, _, _ = self.scope(change=['controls.parameters'], retain=['target'], edit=lambda current:
+            current['target'].update(execution_mode='instruction-edit'))
+        self.assertIn('target', scope['observed_changes'])
+        self.assertIn('retarget', scope['profiles'])
+        self.assertEqual(scope['change_conflicts'], ['target'])
+
     def test_route_and_features_select_contracts_without_claiming_content_changes(self):
         import execution_routes
         previous = reading_scope._selected_target_identity(self.root, self.before['target'],
@@ -194,6 +202,109 @@ class AmendmentScopeTests(unittest.TestCase):
                 ids = [row['section_id'] for row in authoring['sections']]
                 self.assertEqual('write-the-revised-image' in ids, expected)
 
+    def test_combined_amendment_returns_complete_originals_at_their_owning_stage(self):
+        import execution_routes
+        from knowledge_documents import DocumentReader
+        reader = DocumentReader(lambda name: (execution_routes.ROOT / name).read_bytes())
+        features = ['body-plan', 'finishing', 'performance-language', 'unlisted-interface']
+        writing = ['references/runtime/prompt-writing-guide', 'references/runtime/prompt-weighting',
+                   'references/runtime/production-external-inputs']
+        transport = {'bind-the-actual-transport', 'retain-source-and-carrier-evidence',
+                     'bind-external-media', 'bind-a-hosted-carrier-url'}
+        finishing = {
+            'rendition': {'visual-construction-and-finishing', '1-purpose', '2-the-five-finishing-layers',
+                          '8-resolve-competition-and-choose-a-realizable-method',
+                          'carry-the-construction-through-the-selected-interface', '10-layer-specific-cautions'},
+            'prepare': {'visual-construction-and-finishing', '1-purpose', '2-the-five-finishing-layers',
+                        'carry-the-construction-through-the-selected-interface', '9-observation-contract',
+                        '10-layer-specific-cautions'}}
+        retained_morphology = {'morphology-and-species-contracts', '1-purpose', '2-ownership-and-precedence',
+                              '14-identity-versus-state', '17-resolved-morphology-for-a-shot',
+                              '19-which-authority-settles-what'}
+
+        def complete(selected, document_id, section_ids=None):
+            original = reader.acquire(document_id)
+            self.assertEqual([row['section_id'] for row in selected[document_id]],
+                             [section.section_id for section in original.sections
+                              if section_ids is None or section.section_id in section_ids])
+            for row in selected[document_id]:
+                raw = original.section(row['section_id']).raw
+                self.assertEqual((row['sha256'], row['size']), (c.digest(raw), len(raw)))
+
+        for target_change in (False, True):
+            changes = ['depiction', 'references', 'rendition'] + (['target'] if target_change else [])
+            edit = (lambda current: current['target'].update(model='synthetic:next')) if target_change else None
+            scope, _, _ = self.scope(change=changes, retain=['identity', 'finish'], edit=edit)
+            if target_change:
+                self.assertIn('retarget', scope['profiles'])
+                self.assertIn('target-change', scope['conditions'])
+            for stage in ('depiction', 'rendition', 'prepare', 'depiction'):
+                with self.subTest(target_change=target_change, stage=stage):
+                    current = {**scope, 'stage': stage}
+                    resolved = execution_routes.resolve('generation', features, execution='external',
+                        authoring_scope=current, document_reader=reader)
+                    selected = {row['document_id']: row['sections'] for row in resolved['reads']}
+                    complete(selected, 'references/performance-language-specification')
+                    complete(selected, 'references/finishing-layers-specification', finishing.get(stage))
+                    references = {row['section_id'] for row in selected['references/runtime/reference-delivery']}
+                    rendering = {row['section_id'] for row in selected['references/runtime/render-contract']}
+                    direction = {row['section_id'] for row in selected['references/runtime/production-direction']}
+                    self.assertIn('reference-identities-and-coverage', references)
+                    self.assertIn('read-the-models-guidance', rendering)
+                    if stage == 'depiction':
+                        self.assertFalse(set(writing) & selected.keys())
+                        self.assertNotIn('author-the-consumed-reference-direction', references)
+                        self.assertNotIn('prompt-input', rendering)
+                        complete(selected, 'references/creative-core')
+                        self.assertTrue({'choose-the-expression', 'choose-framing-from-the-intended-effect',
+                            'form-a-prompt-from-an-image', 'record-the-production-direction'} <= direction)
+                        morphology = {row['section_id'] for row in selected['references/morphology-and-species-contracts']}
+                        self.assertTrue({'5-body-regions-and-topology', '6-counts-and-instance-identity',
+                            '7-limbs-hands-feet-digits-claws-and-terminal-structures', '20-review-checklist'} <= morphology)
+                    else:
+                        for name in writing:
+                            complete(selected, name)
+                        self.assertIn('author-the-consumed-reference-direction', references)
+                        self.assertIn('prompt-input', rendering)
+                        complete(selected, 'references/morphology-and-species-contracts', retained_morphology)
+                        self.assertEqual(direction, {'production-direction', 'carry-the-chosen-depiction-into-the-input',
+                            'keep-authoring-context-out-of-consumer-instructions',
+                            'carry-the-selected-image-contribution-into-the-input'})
+                        if stage == 'rendition':
+                            complete(selected, 'references/creative-core', {'creative-core', 'meaning-before-vocabulary'})
+                        else:
+                            self.assertNotIn('references/creative-core', selected)
+                    self.assertEqual(transport & references, transport if stage == 'prepare' else set())
+
+            for stage in ('depiction', 'rendition', 'prepare'):
+                unresolved = {**scope, 'stage': stage,
+                    'conditions': sorted(set(scope['conditions']) | {'unknown-sources'})}
+                resolved = execution_routes.resolve('generation', features, execution='external',
+                    authoring_scope=unresolved, document_reader=reader)
+                selected = {row['document_id']: row['sections'] for row in resolved['reads']}
+                for name in writing:
+                    complete(selected, name)
+                complete(selected, 'references/finishing-layers-specification')
+                complete(selected, 'references/creative-core')
+                references = {row['section_id'] for row in selected['references/runtime/reference-delivery']}
+                self.assertTrue(transport <= references)
+                morphology = {row['section_id'] for row in selected['references/morphology-and-species-contracts']}
+                self.assertIn('7-limbs-hands-feet-digits-claws-and-terminal-structures', morphology)
+                direction = {row['section_id'] for row in selected['references/runtime/production-direction']}
+                self.assertTrue({'choose-the-expression', 'form-a-prompt-from-an-image',
+                    'record-the-production-direction', 'carry-the-chosen-depiction-into-the-input'} <= direction)
+
+        for change in ('definition', 'controls.render-intent'):
+            scope, _, _ = self.scope(change=[change])
+            scope['stage'] = 'prepare'
+            resolved = execution_routes.resolve('generation', features, execution='external',
+                authoring_scope=scope, document_reader=reader)
+            selected = {row['document_id']: row['sections'] for row in resolved['reads']}
+            complete(selected, 'references/finishing-layers-specification')
+            complete(selected, 'references/creative-core')
+            if change == 'definition':
+                complete(selected, 'references/morphology-and-species-contracts')
+
     def test_execution_and_artifact_changes_belong_to_the_target_owner(self):
         for key, value in (('execution', 'external'), ('artifact', 'text')):
             with self.subTest(key=key):
@@ -219,6 +330,56 @@ class AmendmentScopeTests(unittest.TestCase):
                 self.assertEqual(scope['observed_changes'], ['target'])
                 self.assertEqual(scope['profiles'], ['amend-references', 'retarget'])
                 self.assertEqual(scope['change_conflicts'], ['target'])
+
+    def test_compose_baseline_target_selection_has_the_same_read_and_compile_scope(self):
+        import execution_routes
+        baseline = copy.deepcopy(self.before)
+        baseline['authoring']['task'].update(route='generation', execution='external',
+                                              features=['unlisted-interface'])
+        baseline['target'] = None
+        baseline['external'] = None
+        current = copy.deepcopy(baseline)
+        current['authoring_stage'] = 'prepare'
+        current['target'] = {'kind': 'catalog', 'model': 'synthetic:current',
+                             'service': 'synthetic', 'operation': 'image'}
+        task = copy.deepcopy(current['authoring']['task'])
+        task.update(work_basis='work-basis.json', image_input='image-input.json')
+        (self.root / 'image-input.json').write_bytes(c.encoded({'references': [], 'model': {
+            'catalog_status': 'defined', 'catalog_model': 'synthetic:current',
+            'target': {'service': 'synthetic', 'model_identifier': 'synthetic:wire', 'operation': 'image'}}}))
+
+        def compare(previous, expected_change):
+            baseline['target'] = previous
+            basis = authoring_work.begin_work(operation='compose', request='Synthetic commission.',
+                                               baseline=baseline)['basis']
+            (self.root / 'work-basis.json').write_bytes(c.encoded(basis))
+            (self.root / 'context.json').write_bytes(c.encoded({'task_content': task,
+                'authoring_work': {'basis': 'work-basis.json'}}))
+            (self.root / 'choices.json').write_bytes(c.encoded(current))
+            issued, _ = reading_scope.from_choices(self.root, 'choices.json')
+            compiled = reading_scope.from_task(self.root, task)
+            self.assertEqual('target-change' in issued['conditions'], expected_change)
+            self.assertEqual('target-change' in compiled['conditions'], expected_change)
+            for scope in (issued, compiled):
+                selected = execution_routes.resolve('generation', task['features'], execution='external',
+                                                    authoring_scope=scope)
+                evidence = next(row for row in selected['reads']
+                                if row['document_id'] == 'references/runtime/model-evidence')
+                section_ids = {row['section_id'] for row in evidence['sections']}
+                self.assertEqual('compare-inputs-and-change-the-target' in section_ids, expected_change)
+            # Deliver the actual choices-derived scope, then verify it against
+            # the independently derived published-task scope as compilation does.
+            delivered = route_reading.issue('generation', task['features'], execution='external',
+                operation='prepare', studio=self.root, stream=io.StringIO(), authoring_scope=issued)
+            route_reading.require_task_reading(route_reading.draft_record(delivered), task=task, studio=self.root)
+
+        compare(None, False)
+        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic'}, False)
+        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic', 'operation': 'image'}, False)
+        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic', 'operation': 'different'}, True)
+        compare({'kind': 'catalog', 'model': 'synthetic:other', 'service': 'synthetic', 'operation': 'image'}, True)
+        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'other', 'operation': 'image'}, True)
+        compare({'kind': 'acquired', 'model_file': 'missing-prior-model.json', 'service': 'synthetic'}, True)
 
     def test_recording_only_starts_at_binding_and_keeps_existing_content(self):
         scope, _, _ = self.scope(change=['recording.slot'], retain=['identity', 'target'],
@@ -253,6 +414,20 @@ class AmendmentScopeTests(unittest.TestCase):
         scope, _, _ = self.scope(change=['controls.parameters'],
             edit=lambda current: current['external']['request'].update(avoid='glare'))
         self.assertEqual(scope['profiles'], ['amend-controls', 'amend-rendition'])
+
+    def test_vocabulary_evidence_change_is_rendition_not_a_model_or_numeric_control_change(self):
+        (self.root / 'vocabulary-one.json').write_bytes(c.encoded({'words': ['first']}))
+        (self.root / 'vocabulary-two.json').write_bytes(c.encoded({'words': ['second']}))
+        self.before['external'] = {'image_input': {'references': [], 'external_request': {
+            'prompt_field': ['sentence'], 'model_field': ['engine'],
+            'vocabulary_record': {'path': 'vocabulary-one.json'}}},
+            'request': {'sentence': 'A subject.', 'engine': 'synthetic:model',
+                        'native': {'guidance': 3.5, 'steps': 20}},
+            'source_files': {}, 'media_slots': []}
+        scope, _, _ = self.scope(change=['rendition'], retain=['target', 'controls'], edit=lambda current:
+            current['external']['image_input']['external_request']['vocabulary_record'].update(path='vocabulary-two.json'))
+        self.assertEqual(scope['observed_changes'], ['rendition'])
+        self.assertFalse(scope['change_conflicts'])
 
     def test_external_upload_and_prompt_mapping_changes_keep_their_owners(self):
         from semantic_edit_plan_smoke_test import setup_plan

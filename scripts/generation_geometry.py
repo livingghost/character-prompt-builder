@@ -9,13 +9,15 @@ Usage:
       [--state-file PATH --cache-dir DIR --managed-root DIR [--pack-root DIR]]
 
 Sizes in a record are declared choices, not proof of a model's training
-resolution. A matching declared ratio uses that recorded choice. For other
-ratios, a pixel budget is either explicitly supplied or proposed from the median
+resolution. A matching declared ratio uses that recorded choice unless an
+explicit pixel budget is supplied. For other resolutions, a pixel budget is
+either explicitly supplied or proposed from the median
 of the record's declared areas. That proposal is not a universal quality limit.
 
-An undeclared ratio needs an explicit positive --multiple: this tool does not
+A calculated ratio needs an explicit positive --multiple: this tool does not
 assume every model uses an 8-pixel latent grid. Copy the grid requirement from
 the applicable model/service contract, or explicitly choose 1 for integer pixels.
+A declared or directly supplied size is refused if it does not meet an explicit grid.
 
 Every answer is then put to the service's observed parameter schema, when the
 record's offering points at one, so a size is refused here rather than by the
@@ -155,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ratio", help="A ratio written as width:height, such as 2:3")
     parser.add_argument("--width", type=int)
     parser.add_argument("--height", type=int)
-    parser.add_argument("--multiple", type=int, help="Explicit pixel grid for a ratio not declared by the record; no model-family default")
+    parser.add_argument("--multiple", type=int, help="Explicit pixel grid for calculated or given sides; no model-family default")
     parser.add_argument("--pixels", type=int, help="The pixel count to resolve at, instead of the record's own")
     add_pack_runtime_arguments(parser)
     args = parser.parse_args(argv)
@@ -163,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--multiple must be at least 1")
     if (args.width is None) != (args.height is None):
         parser.error("--width and --height go together")
+    if args.width is not None and (args.ratio is not None or args.pixels is not None):
+        parser.error("--width and --height cannot be combined with --ratio or --pixels")
     if not args.list and args.ratio is None and args.width is None:
         parser.error("one of --list, --ratio, or --width with --height")
     configure_pack_runtime(resolve_pack_runtime(parser, args).settings)
@@ -191,17 +195,17 @@ def settle(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     else:
         requested = args.ratio.strip()
         ratio = parse_ratio(requested)
-        # The record's own label for a ratio wins: a family's 2:3 bucket is
-        # 832x1216, which is not exactly two thirds, and that bucket is the
-        # trained one.
+        # A label can describe a nominal bucket rather than the exact ratio.
+        # An explicitly requested pixel budget is a new choice and must not be
+        # silently replaced by a similarly labelled record size.
         match = [row for row in sizes if row["declared_under"].strip() == requested]
         match += [row for row in sizes if abs(row["width"] / row["height"] - ratio) < 1e-6 and row not in match]
-        if match:
+        if match and args.pixels is None:
             width, height = match[0]["width"], match[0]["height"]
             source = f"declared by the record under {match[0]['declared_under']!r}"
         else:
             if args.multiple is None:
-                parser.error("an undeclared ratio needs --multiple from the model/service contract or an explicit chosen pixel grid")
+                parser.error("a calculated ratio needs --multiple from the model/service contract or an explicit chosen pixel grid")
             pixels = args.pixels if args.pixels is not None else (budget_of(sizes) if sizes else None)
             if pixels is None:
                 raise SystemExit(
@@ -215,6 +219,9 @@ def settle(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     labels = [requested, *(row["declared_under"] for row in sizes if (row["width"], row["height"]) == (width, height))]
     ratio_label = next((sides for label in labels if (sides := ratio_sides(label))), None)
     refusals, service = schema_refusals(record, args.service, model_id, width, height, None, ratio_label)
+    grid_refusals = []
+    if args.multiple is not None and (width % args.multiple or height % args.multiple):
+        grid_refusals.append(f"{width}x{height}: both dimensions must be multiples of the selected grid {args.multiple}")
     report: dict[str, Any] = {
         "model": model_id,
         "requested_ratio": requested,
@@ -227,10 +234,11 @@ def settle(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         "sides_are_multiples": None if args.multiple is None else width % args.multiple == 0 and height % args.multiple == 0,
         "source": source,
         "service": service,
+        "refused_by_the_selected_grid": grid_refusals,
         "refused_by_the_observed_schema": refusals,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 1 if refusals else 0
+    return 1 if refusals or grid_refusals else 0
 
 
 if __name__ == "__main__":

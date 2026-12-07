@@ -645,7 +645,7 @@ def _input(root: Path, row: dict, *, include_working: bool = True, read_run=None
         if include_working and choices is not None and choices.is_file():
             working = _authored_input(root, row, read_run=read_run, runtime_arguments=runtime_arguments,
                                       runtime_sources=runtime_sources)
-            for name in ('route_scope', 'authoring_scope', 'authoring_stage', 'stage_actions',
+            for name in ('route_scope', 'authoring_scope', 'authoring_stage', 'stage_actions', 'target_knowledge',
                          'fresh_context_action'):
                 if name in working:
                     result[name] = working[name]
@@ -735,6 +735,7 @@ def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: 
             chosen = view['task']
             result['unresolved'] = view['unresolved']
             result['editable_locations'] = view['source_map']
+            result['target_knowledge'] = view.get('target_knowledge')
             if chosen is not None:
                 result['authoring_scope'] = view['authoring_scope']
                 result['authoring_stage'] = view['authoring_stage']

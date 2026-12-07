@@ -21,13 +21,10 @@ def fixture_direction(choice):
     """Author scope directions for fixtures testing native media reconstruction."""
     if not isinstance(choice.get('image_input'), dict):
         return PROMPT
-    mode = ((choice.get('reference_delivery') or {}).get('choices') or {}).get('transport_mode')
     parts = [BASE_DELIVERY]
     for row in choice['image_input']['references']:
         identifier = row['id']
         text = 'Use Image {{reference:' + identifier + ':attachment_number}}'
-        if mode == 'single-board':
-            text += ', panel (x, y, width, height) {{reference:' + identifier + ':region}}'
         parts.append(text + ' for {{reference:' + identifier + ':controls}}.')
     return ' '.join(parts)
 
@@ -328,8 +325,7 @@ class ExternalInputTests(unittest.TestCase):
         external = choice['external']
         external['reference_delivery']['choices']['additional_references'].pop()
         choice['authoring']['delivery'] = {'content':
-            'Use Image {{reference:scene:attachment_number}}, panel (x, y, width, height) '
-            '{{reference:scene:region}} for {{reference:scene:controls}}.',
+            'Use Image {{reference:scene:attachment_number}} for {{reference:scene:controls}}.',
             'translation_notes': choice['authoring']['delivery']['translation_notes']}
         # The source choice owns deletion; its old transport needs no second edit.
         self.assertEqual(len(external['image_input']['references']), 2)

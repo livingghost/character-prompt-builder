@@ -597,7 +597,7 @@ class RepositoryDocumentationTests(unittest.TestCase):
             "## Role map",
             "## Reference-to-prompt synthesis",
             "## Review",
-            "Assign the delivered references to their subjects and permitted uses",
+            "Bind the delivered references to their subjects and permitted uses",
             "Describe target changes as the chosen result",
             "Add required target properties absent from the references",
             "Apply record knowledge according to its role in the selected depiction.",

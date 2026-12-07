@@ -421,6 +421,8 @@ def _input_row(value: dict, *, index: DiagnosticIndex, pointer: str) -> dict:
         'source_run', 'prepared_run', 'current', 'task', 'source_available', 'changed_since_save',
         'editable_locations', 'selection_required', 'assessment_required',
         'source_requirements'))
+    if value.get('target_knowledge') is not None:
+        result['target_knowledge'] = _target_knowledge(value['target_knowledge'])
     if value.get('route_scope') is not None:
         scope = value['route_scope']
         result['route_scope'] = fields(scope, ('route', 'operation', 'execution', 'scope', 'source_kind',
@@ -644,9 +646,20 @@ def _source_run(root: Path, value: Any) -> Any:
     return result
 
 
+def _target_knowledge(value: dict) -> dict:
+    """Keep the current size and scale decisions without repeating the full model card."""
+    result = fields(value, ('model', 'service', 'prompt_dialect', 'requires_vocabulary_search',
+                            'geometry', 'upscale'))
+    if isinstance(value.get('prompt_input'), Mapping):
+        result['prompt_input'] = fields(value['prompt_input'], ('mode',))
+    return result
+
+
 def _draft_inputs(root: Path, report: dict) -> dict:
     result = fields(report, ('state', 'choices_file', 'context_file', 'authoring_work',
         'external_effect', 'next_actions', 'required_source_roles', 'source_requirements', 'authoring_scope'))
+    if report.get('target_knowledge') is not None:
+        result['target_knowledge'] = _target_knowledge(report['target_knowledge'])
     if 'derived_from' in report:
         result['derived_from'] = fields(report['derived_from'],
                                       (name for name in report['derived_from'] if name != 'source_run'))
@@ -693,7 +706,7 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         result = _draft_inputs(root, report)
     elif command == 'edit-choices' and report.get('state') == 'choices-edited':
         result = fields(report, ('ok', 'state', 'changed', 'choices_file', 'basis_file',
-            'edit', 'next_actions', 'external_effect'))
+            'edit', 'edits', 'changes', 'next_actions', 'external_effect'))
         result['unresolved'] = diagnostics(report.get('unresolved'))
     elif command == 'acquire-source' and report.get('state') == 'source-acquired':
         result = fields(report, ('ok', 'state', 'changed', 'source', 'source_row', 'acquired',
@@ -812,10 +825,13 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
                         'required_action': 'Assess this stop condition from actual evidence.'})
         if authored.get('owner_acceptance') is not None:
             result['owner_acceptance'] = brief(authored['owner_acceptance'])
+    elif command == 'external-upload-payload':
+        result = fields(report, ('reference', 'carrier', 'carrier_sha256', 'size', 'media_type',
+            'offset', 'next_offset', 'base64', 'external_effect'))
     elif report.get('state') == 'prompt-draft':
         result = fields(report, ('state', 'draft_file', 'source_run_id', 'model', 'service', 'prompt_source',
             'render_expression', 'reference_text_slots', 'reference_images', 'criteria', 'source_materials', 'formal_run_created',
-            'external_effect', 'next_action', 'preview_action'))
+            'external_effect', 'next_action', 'next_actions', 'preview_action', 'choices_file', 'authoring_work', 'reason'))
     elif report.get('artifact_type') == 'external-execution-instruction':
         result = fields(report, ('artifact_type', 'run', 'state', 'external_effect', 'instruction'))
         result['host_request'] = fields(report['host_request'], ('claim', 'service', 'model', 'count', 'request_sha256'))

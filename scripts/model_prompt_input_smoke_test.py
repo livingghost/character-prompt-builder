@@ -48,6 +48,29 @@ def record(mode: str = "descriptive") -> dict:
 
 
 class PromptInputTests(unittest.TestCase):
+    def test_explicit_generation_category_accepts_different_matching_models_and_exempts_upscale(self):
+        from production_diagnostics import ProductionError
+        requirement = {'prompt_input_modes': ['tag-based']}
+        task = {'artifact': 'image', 'execution': 'dispatcher', 'route': 'generation',
+                'generation_model_requirements': requirement}
+        for ident in ('synthetic-tag-first', 'synthetic-tag-other'):
+            model = record('tag-based')
+            model['id'] = ident
+            inputs.require_generation_model(task, model)
+        for execution in ('dispatcher', 'external'):
+            for model in (record('descriptive'), {'id': 'synthetic-unknown'}):
+                with self.subTest(execution=execution, model=model['id']):
+                    with self.assertRaises(ProductionError) as caught:
+                        inputs.require_generation_model({**task, 'execution': execution}, model)
+                    self.assertEqual(caught.exception.diagnostic.details['expected'], ['tag-based'])
+                    self.assertIn('authoring.task.generation_model_requirements',
+                                  caught.exception.diagnostic.required_action)
+        upscaler = record('none')
+        inputs.require_generation_model({**task, 'route': 'upscale'}, upscaler)
+        self.assertEqual(task['generation_model_requirements'], requirement)
+        unrestricted = {key: value for key, value in task.items() if key != 'generation_model_requirements'}
+        inputs.require_generation_model(unrestricted, record('descriptive'))
+
     def test_each_declared_mode_is_preserved(self):
         for mode in ("tag-based", "descriptive", "unresolved", "none"):
             with self.subTest(mode=mode):

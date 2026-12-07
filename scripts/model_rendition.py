@@ -96,8 +96,8 @@ def validate_bindings(rows:Any)->list[dict]:
 
 
 _REFERENCE_MARKER = re.compile(r'\{\{reference:([^{}]+)\}\}')
-_REFERENCE_FIELDS = frozenset({'attachment_number', 'controls', 'must_not_control',
-                              'region', 'x', 'y', 'width', 'height'})
+_REFERENCE_FIELDS = frozenset({'attachment_number', 'controls', 'must_not_control'})
+_COORDINATE_REFERENCE_FIELDS = frozenset({'region', 'x', 'y', 'width', 'height'})
 
 
 def reference_wording_marker(identifier: str) -> str:
@@ -105,11 +105,10 @@ def reference_wording_marker(identifier: str) -> str:
 
 
 def reference_text_slots(bindings: list[dict]) -> list[dict]:
-    """Expose editable source markers and their current model-facing values.
+    """Expose optional semantic markers and their current model-facing values.
 
-    The author writes the surrounding sentence or native tag grammar. The
-    runtime substitutes selected contributions and actual delivery locations.
-    It supplies no depiction, exclusion paragraph or assessment conclusion.
+    Board coordinates stay in internal bindings. The author can write the scene
+    directly or add selected reference contributions in the target's grammar.
     """
     slots = []
     for row in bindings:
@@ -117,19 +116,14 @@ def reference_text_slots(bindings: list[dict]) -> list[dict]:
         values = {'attachment_number': str(row['attachment_number']),
                   'controls': ', '.join(row['controls']),
                   'must_not_control': ', '.join(row['must_not_control'])}
-        if row.get('region_pixels') is not None:
-            region = row['region_pixels']
-            values['region'] = ', '.join(str(region[key]) for key in ('x', 'y', 'width', 'height'))
-            values.update({key: str(region[key]) for key in ('x', 'y', 'width', 'height')})
         slots.append({'reference_id': identifier,
                       'values': values,
                       'markers': {key: '{{reference:' + identifier + ':' + key + '}}' for key in values},
-                      'wording_marker': reference_wording_marker(identifier),
-                      'required': ['attachment_number', 'controls'] + (['region'] if row.get('region_pixels') is not None else [])})
+                      'wording_marker': reference_wording_marker(identifier)})
     return slots
 
 
-def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: bool = True) -> dict:
+def resolve_reference_text(text: str, bindings: list[dict]) -> dict:
     """Consume actual reference directions from one authored text source.
 
     The author can express a selected scope in context or insert its selected
@@ -145,11 +139,17 @@ def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: b
     bindings_by_id = {row['reference_id']: row for row in bindings}
     parts = []
     trace = []
-    consumed: dict[str, set[str]] = {}
     source_end = target_end = 0
     for match in _REFERENCE_MARKER.finditer(text):
         token = match.group(1)
         identifier, separator, field = token.rpartition(':')
+        if field in _COORDINATE_REFERENCE_FIELDS:
+            from production_diagnostics import ProductionError
+            raise ProductionError('REFERENCE_TEXT_GEOMETRY_NOT_PERMITTED',
+                'Board coordinates are internal binding metadata and cannot appear in model-facing text: ' + match.group(0),
+                phase='reference-input',
+                required_action='Remove the coordinate marker from the editable prompt. Keep panel bounds in the prepared '
+                'reference set. Write the scene directly, or add only the semantic reference contribution needed for this image.')
         wording = None
         if identifier not in by_id or field not in _REFERENCE_FIELDS:
             uses = [key for key in by_id if token.startswith(key + ':controls|')]
@@ -176,31 +176,12 @@ def resolve_reference_text(text: str, bindings: list[dict], *, require_scopes: b
                       'text': replacement})
         if wording is not None:
             trace[-1]['binding_sha256'] = c.content_id(bindings_by_id[identifier])
-        consumed.setdefault(identifier, set()).add(field)
         source_end = match.end()
         target_end += len(replacement)
     parts.append(text[source_end:])
     result = ''.join(parts)
     if '{{reference:' in result:
         raise ValueError('reference input contains an incomplete or unresolved marker')
-    if require_scopes:
-        missing = []
-        for row in slots:
-            used = consumed.get(row['reference_id'], set())
-            needed = {'attachment_number', 'controls'} - used
-            if 'region' in row['required'] and 'region' not in used and not {'x', 'y', 'width', 'height'} <= used:
-                needed.add('region')
-            if needed:
-                missing.append(row['reference_id'] + ': ' + ', '.join(sorted(needed)))
-        if missing:
-            from production_diagnostics import ProductionError
-            raise ProductionError('REFERENCE_TEXT_UNRESOLVED',
-                'Selected reference contributions have no consumed input direction: ' + '; '.join(missing),
-                phase='reference-input', required_action='Write the current reference-use direction in the editable prompt using '
-                'the attachment_number marker and the wording_marker with WORDS replaced by the pictured contribution. '
-                'Use the controls marker to insert selected terms verbatim. Include the region for a shared board. '
-                'Inspect reference_text_slots for available fields. Native reference controls use their declared mapping.',
-                reference_text_slots=slots)
     return {'text': result, 'source_text': text, 'source_sha256': c.digest(text.encode('utf-8')),
             'sha256': c.digest(result.encode('utf-8')), 'trace': trace}
 
@@ -214,8 +195,7 @@ def resolve_reference_channels(values: dict, bindings: list[dict], *,
                 and values.get('integrated_prompt', '').strip() else 'prompt')
     channels = {}
     for name in ('prompt', 'negative_prompt', 'integrated_prompt', 'native_negative'):
-        channels[name] = resolve_reference_text(values.get(name, ''), bindings,
-            require_scopes=bool(bindings) and reference_mode == 'authored-rendition' and name == selected)
+        channels[name] = resolve_reference_text(values.get(name, ''), bindings)
     return {'mode': reference_mode, 'selected_channel': selected, 'channels': channels}
 
 

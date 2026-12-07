@@ -118,13 +118,19 @@ def _reference_bindings(plan: dict, external: dict, *, prepared: dict | None = N
 
 
 def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: str | None = None,
-                         prepared: dict | None = None) -> tuple[Any, dict]:
+                         prepared: dict | None = None) -> tuple[Any, dict | None]:
     """Resolve one editable request before inspecting its actual model text.
 
     A source request owns its literal prompt. A materialized plan retains the
     compiler's exact source/expansion record beside the final request file.
     Either form is recomputed from current reference uses, never a success flag.
     """
+    if resolve_prompt_input(plan['model'])['mode'] == 'none':
+        if external.get('prompt_field') is not None or external.get('negative_field') is not None:
+            raise ValueError('a model without a prompt surface cannot bind text fields')
+        if external.get('reference_text') is not None:
+            raise ValueError('a model without a prompt surface cannot bind reference text')
+        return copy.deepcopy(request), None
     from model_rendition import resolve_reference_channels, validate_reference_channels
     rows = _reference_bindings(plan, external, prepared=prepared)
     mode = 'authored-rendition' if rows else 'none'
@@ -201,22 +207,27 @@ def _request(plan: dict, external: dict, request: Any, *, prompt: str | None = N
         raise ValueError('external request substitutes the selected model identifier')
     if external['operation_field'] is not None and rc.get(request, external['operation_field']) != target['operation']:
         raise ValueError('external request operation differs from the selected target')
-    actual_prompt = rc.get(request, external['prompt_field'])
-    c.text(actual_prompt, 'external instruction prompt')
     mode = resolve_prompt_input(plan['model'])['mode']
     if mode == 'none':
-        raise ValueError('the selected model has no instruction prompt surface')
-    if external.get('negative_field') is not None:
-        if not isinstance(rc.get(request, external['negative_field']), str):
-            raise ValueError('external negative prompt must be text')
-    if 'prompt_syntax' in external:
-        prompt_weighting.selected(request, external['prompt_syntax'])
+        if external['prompt_field'] is not None or external.get('negative_field') is not None:
+            raise ValueError('a model without a prompt surface cannot bind text fields')
+        actual_prompt = None
+    else:
+        if external['prompt_field'] is None:
+            raise ValueError('this model requires an external prompt field')
+        actual_prompt = rc.get(request, external['prompt_field'])
+        c.text(actual_prompt, 'external instruction prompt')
+        if external.get('negative_field') is not None:
+            if not isinstance(rc.get(request, external['negative_field']), str):
+                raise ValueError('external negative prompt must be text')
+        if 'prompt_syntax' in external:
+            prompt_weighting.selected(request, external['prompt_syntax'])
     # The editable delivery owns literal source text. Its expansion has already
     # been checked against the actual request by resolve_request_text. Compare
     # the two source owners exactly before interpreting a differing delivery.
     compared_prompt = (external['reference_text']['channels']['prompt']['source_text']
                        if external.get('reference_text') is not None else actual_prompt)
-    if prompt is not None and compared_prompt != prompt:
+    if mode != 'none' and prompt is not None and compared_prompt != prompt:
         from production_diagnostics import ProductionError
         def newlines(value):
             pairs = value.count('\r\n')
@@ -332,6 +343,9 @@ def _inspect_prompt(prompt: str, negative: str, syntax: str, constraints: dict,
 
 def _prompt_check(external: dict, request: Any, model_record: dict, file) -> dict:
     """Inspect actual external text; tag input also searches its vocabulary."""
+    if resolve_prompt_input(model_record)['mode'] == 'none':
+        return {'state': 'no-prompt', 'model': model_record['id'],
+                'model_constraints': {}, 'vocabulary': None}
     prompt = rc.get(request, external['prompt_field'])
     negative = rc.get(request, external['negative_field']) if external.get('negative_field') is not None else ''
     require_prompt_recommendations(model_record, prompt=prompt, negative_prompt=negative,
@@ -364,6 +378,12 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
     from state_protocol import validate_against_schema
     model = plan['model']
     contract = resolve_prompt_input(model)
+    if contract['mode'] == 'none':
+        model_id = model['catalog_model'] if model['catalog_status'] == 'defined' else model['target']['model_identifier']
+        expected = {'state': 'no-prompt', 'model': model_id, 'model_constraints': {}, 'vocabulary': None}
+        if report != expected or external.get('prompt_field') is not None or external.get('negative_field') is not None:
+            raise ValueError('external no-prompt check differs from its bound model or request')
+        return
     tagged = contract['mode'] == 'tag-based'
     expected_state = 'vocabulary-checked' if tagged else 'syntax-checked'
     if not isinstance(report, dict) or report.get('state') != expected_state:
@@ -542,7 +562,8 @@ def validate(plan: dict, base: Path, *, read=None) -> dict:
         raw = file(external['file'], external.get('sha256'))
         request = c.decode(raw)
         request, reference_text = resolve_request_text(result, external, request)
-        external['reference_text'] = reference_text
+        if reference_text is not None:
+            external['reference_text'] = reference_text
         _request(result, external, request)
         _offering_text_fields(external, request, offering)
         if external.get('model_identity') is not None:
@@ -620,7 +641,7 @@ def validate_binding(binding: Any) -> None:
         c.sha(external.get('sha256'))
         if request_sha256 != c.content_id(request):
             raise ValueError('external request hash differs from the actual resolved request')
-        if external.get('reference_text') is None:
+        if resolve_prompt_input(binding['model'])['mode'] != 'none' and external.get('reference_text') is None:
             raise ValueError('external input binding requires its consumed reference text')
         resolve_request_text(binding, external, request)
         _request(binding, external, request)
@@ -632,7 +653,7 @@ def validate_binding(binding: Any) -> None:
             raise ValueError('external schema limitations must be explicit strings')
 
 
-def task_binding(root: Path, task: dict, add) -> dict | None:
+def task_binding(root: Path, task: dict, add, *, task_file: str | None = None) -> dict | None:
     path = task.get('image_input')
     if path is None:
         return None
@@ -641,6 +662,8 @@ def task_binding(root: Path, task: dict, add) -> dict | None:
     if task['execution'] == 'external':
         if external is None:
             raise ValueError('external image input requires its exact request binding')
+        from model_prompt_input import require_generation_model
+        require_generation_model(task, result['model'], file=task_file)
         prompt = add(root, task['delivery']['path']).decode('utf-8')
         _request(result, external, external['request'], prompt=prompt, delivery_file=task['delivery']['path'])
     elif external is not None:
@@ -695,7 +718,7 @@ def revision_scopes(before: Any, after: Any) -> dict | None:
         if vocabulary is not None:
             paths.add(vocabulary['path'])
         check = external.pop('prompt_check')
-        external.pop('reference_text')
+        external.pop('reference_text', None)
         external['prompt_constraints'] = check['model_constraints']
         # A validated vocabulary selection and grammar report describe these
         # exact words. Changing words necessarily changes their derived record.

@@ -306,10 +306,10 @@ def candidate_image_action(root: Path, run: str, candidate: str) -> dict:
 
 
 @read_context.operation
-def export_candidate_image(root: Path, run: str, candidate: str, out: str) -> dict:
+def export_candidate_image(root: Path, run: str, candidate: str, out: str, *, loaded=None) -> dict:
     """Copy only this candidate's verified image bytes and technical metadata."""
     root = studio_root(root)
-    loaded = workflow.read_run(root, run)
+    loaded = loaded if loaded is not None else workflow.read_run(root, run)
     row = workflow.find(loaded.rows, 'candidate', candidate)
     if row['data']['media']['kind'] != 'image':
         raise ValueError('--candidate requires a captured image candidate')

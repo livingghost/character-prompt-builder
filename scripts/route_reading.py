@@ -515,16 +515,18 @@ def _knowledge_requirements(manifest: dict) -> dict[str, bool]:
     """
     scope = manifest.get('authoring_scope') or {}
     profiles = set(scope.get('profiles') or [])
-    if (not scope or 'target-change' in scope.get('conditions', [])
-            or 'unknown-sources' in scope.get('conditions', [])):
+    conditions = set(scope.get('conditions') or [])
+    if not scope or 'unknown-sources' in conditions:
         return {'writing': True, 'model': True}
     if scope.get('change_scope') is None:
-        return {'writing': scope.get('stage') in {'rendition', 'prepare'}, 'model': True}
+        return {'writing': 'target-change' in conditions or scope.get('stage') in {'rendition', 'prepare'},
+                'model': True}
     if not profiles:
         return {'writing': True, 'model': True}
-    limited = profiles.issubset({'amend-controls', 'amend-recording'})
-    return {'writing': not limited,
-            'model': scope.get('stage') == 'prepare' or profiles != {'amend-recording'}}
+    limited = profiles.issubset({'amend-controls', 'amend-recording'}) and 'target-change' not in conditions
+    return {'writing': not limited and scope.get('stage') in {'rendition', 'prepare'},
+            'model': 'target-change' in conditions or scope.get('stage') == 'prepare'
+                     or profiles != {'amend-recording'}}
 
 
 def _capture_resources(manifest: dict, bodies: list, dialect: Any, resource_reader) -> None:
@@ -567,12 +569,14 @@ def _capture_resources(manifest: dict, bodies: list, dialect: Any, resource_read
 
 
 def _validate_resources(value: dict) -> None:
+    """Check recorded resource contents independently of current selection policy."""
     resources = value.get('resources')
-    if value.get('operation') in SAVED_INPUT_OPERATIONS and resources == {}:
-        return
-    expected = ({'prompt-writing-guide', 'prompt-dialects'}
-                if 'prompt-dialect' in value['features'] and _knowledge_requirements(value)['writing'] else set())
-    if not isinstance(resources, dict) or set(resources) != expected:
+    declared = ({'prompt-writing-guide', 'prompt-dialects'}
+                if 'prompt-dialect' in value['features'] else set())
+    # A complete delivery retains its actual bodies when a later operation
+    # needs fewer of them. Capture and current applicability select requirements;
+    # journal integrity validates this recorded scope and its delivery witnesses.
+    if not isinstance(resources, dict) or (resources and set(resources) != declared):
         raise ValueError('reading resource set differs from its feature requirements')
     fields = {'status', 'source_pack', 'path', 'sha256'}
     for item in resources.values():
@@ -590,8 +594,7 @@ def _validate_resources(value: dict) -> None:
 
 
 def _require_dialect(record: dict, bodies: list, dialect: Any) -> None:
-    if not _knowledge_requirements(record)['writing']:
-        return
+    """Check the writing family required by the caller's current operation."""
     bound = bound_dialect(record)
     if dialect is not _NO_MODEL and bound != dialect:
         raise ValueError(f'the delivered writing guide is scoped to {bound!r}; read the current model or prompt family')
@@ -674,8 +677,9 @@ def require_model_reading(record: dict, *, dialect: Any = _NO_MODEL, resource_re
                 'authoring_scope': record.get('authoring_scope')}
     bodies = []
     _capture_resources(manifest, bodies, bound_dialect(record), resource_reader)
-    if manifest['resources'] != record['resources']:
-        raise ReadingSourcesChanged(source_changes(record, manifest, required_only=True, include_model=False),
+    changes = source_changes(record, manifest, required_only=True, include_model=False)
+    if changes:
+        raise ReadingSourcesChanged(changes,
                                     'reading resources differ from the acquired sources; read again')
     if model_record is not None:
         dialect = model_record.get('prompt_dialect')
@@ -1303,6 +1307,10 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
         require_model_reading(record, model_record=model_record, service=service,
                               resource_reader=resource_reader or (_live_resource_reader()
                                   if _knowledge_requirements(record)['writing'] else lambda name: None))
+        # An earlier stage's receipt must also match the family selected for
+        # the current writing scope, even when that earlier stage defers writing.
+        if _knowledge_requirements(current)['writing']:
+            _require_dialect(record, bodies, model_record.get('prompt_dialect'))
     return copy.deepcopy(row)
 
 

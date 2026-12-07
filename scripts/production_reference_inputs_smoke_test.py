@@ -89,8 +89,6 @@ class ReferenceInputTests(unittest.TestCase):
         for row in selected:
             identifier = row['id']
             instruction = 'Image {{reference:' + identifier + ':attachment_number}}'
-            if prepared['transport_mode'] == 'single-board':
-                instruction += ', panel (x, y, width, height) {{reference:' + identifier + ':region}}'
             instructions.append(instruction + ', supplies {{reference:' + identifier + ':controls}}.')
         request['prompt'] = ' '.join(instructions)
         (self.root / 'request.json').write_bytes(c.encoded(request))

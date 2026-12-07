@@ -29,6 +29,283 @@ def template() -> dict:
             'source_files': {}, 'source_uploads': [], 'reference_delivery': None}
 
 
+def derive_host_choices(selection: dict | None, target, out_dir: str, files: dict,
+                        *, upscale: dict | None = None) -> dict | None:
+    """Project known host fields while preserving authored controls and sources.
+
+    Only a registered transport that explicitly supplies a host mapping can
+    make this projection. The exact offering schema is captured beside the
+    generated model evidence. Upload values and reference uses remain actual
+    authored choices, and incomplete profiles retain the ordinary manual path.
+    """
+    if not isinstance(selection, dict) or isinstance(selection.get('image_input'), str):
+        return selection
+    mapper = getattr(target.transport, 'external_host_fields', None)
+    if not callable(mapper) or target.offering is None:
+        return selection
+    fields = mapper(target.model, target.offering, target.parameter_schema)
+    if fields is None:
+        return selection
+    result = copy.deepcopy(selection)
+    plan = result.get('image_input')
+    if plan is None:
+        plan = {'artifact_type': 'image-input-plan', 'references': [], 'external_request': None}
+        result['image_input'] = plan
+    if not isinstance(plan, dict):
+        return result
+    if plan.get('external_request') is not None:
+        # An explicitly authored native mapping remains its own owner.
+        return result
+    media_field = fields.pop('media_field')
+    media_array = fields.pop('media_array')
+    if target.parameter_schema is not None:
+        raw = c.encoded(target.parameter_schema)
+        name = 'target/provider-schema.json'
+        files[name] = raw
+        fields['schema'] = {'path': (Path(out_dir) / name).as_posix(), 'pointer': ['schema']}
+    plan['external_request'] = fields
+    request = result.get('request')
+    if request is None:
+        request = {}
+        result['request'] = request
+    if not isinstance(request, dict):
+        return result
+    if upscale is not None and target.model.get('operation_kind') == 'upscale':
+        source, scale = upscale.get('source'), upscale.get('scale_factor')
+        if source is not None:
+            existing = plan.get('references') or []
+            if len(existing) > 1 or (existing and existing[0].get('id') != 'upscale-source'):
+                raise ValueError('an upscale has exactly one selected source image')
+            transport = copy.deepcopy(existing[0].get('transport')) if existing else None
+            plan['references'] = [{'id': 'upscale-source', 'role': 'upscale-source', 'file': source,
+                'use_for': ['source image for enlargement'], 'do_not_transfer': [], 'transport': transport}]
+        if source is not None and scale is not None:
+            import dispatch_runtime
+            import production_compiler
+            import render_contract_lib
+            declaration = {**upscale, 'model': target.model_id}
+            production_compiler.require_upscale_target(target.model_id, target.model, declaration)
+            settings = dispatch_runtime.mapped_settings(target.model, target.offering, upscale.get('settings') or {})
+            scale_key = (target.offering.get('parameter_keys') or {}).get('scale')
+            if not scale_key:
+                raise ValueError('the selected upscale offering does not declare its scale field')
+            dispatch_runtime.require_guidance_key(target.offering, upscale.get('guidance_prompt'))
+            render_contract_lib.compile_contract(target.model, target.offering, upscale['render_intent'],
+                {**settings, scale_key: scale}, prompt=upscale.get('guidance_prompt') or '', reference_count=1)
+            rc.put(request, rc.path_parts(scale_key), scale)
+            for key, value in settings.items():
+                rc.put(request, rc.path_parts(key), value)
+            if upscale.get('guidance_prompt'):
+                field = (target.offering.get('request_keys') or {}).get('guidance prompt', [None])[0]
+                if field:
+                    rc.put(request, rc.path_parts(field), upscale['guidance_prompt'])
+    references = plan.get('references')
+    if not isinstance(references, list) or not references or media_field is None:
+        return result
+    if not media_array and len(references) != 1:
+        # Never squeeze several images into a scalar provider field.
+        return result
+    if media_array and not rc.present(request, media_field):
+        rc.put(request, media_field, [])
+    for index, reference in enumerate(references):
+        transport = reference.get('transport') if isinstance(reference, dict) else None
+        if isinstance(transport, dict) and 'field' not in transport:
+            transport['field'] = [*media_field, index] if media_array else list(media_field)
+    return result
+
+
+def restore_host_upscale(choices: dict, saved_plan: dict, saved_request: dict, target) -> None:
+    """Reopen an existing mapped upscale from its captured request and image."""
+    mapper = getattr(target.transport, 'external_host_fields', None)
+    model = saved_plan.get('model') or {}
+    if (not callable(mapper) or model.get('catalog_status') != 'defined' or
+            c.digest(c.encoded(target.model)) != (model.get('evidence') or {}).get('sha256') or
+            target.model.get('operation_kind') != 'upscale'):
+        return
+    fields = mapper(target.model, target.offering, target.parameter_schema)
+    saved_external = saved_plan.get('external_request') or {}
+    rows = saved_plan.get('references') or []
+    mappings = saved_external.get('reference_fields') or []
+    if (fields is None or fields.get('media_array') or fields.get('prompt_field') is not None
+            or saved_external.get('prompt_field') is not None or len(rows) != 1 or len(mappings) != 1
+            or mappings[0].get('field') != fields.get('media_field')):
+        return
+    offering = target.offering
+    factor = (offering.get('parameter_keys') or {}).get('scale')
+    if not factor or not rc.present(saved_request, rc.path_parts(factor)):
+        return
+    settings = {}
+    for name, key in (offering.get('setting_keys') or {}).items():
+        field = rc.path_parts(key)
+        if rc.present(saved_request, field):
+            settings[name] = copy.deepcopy(rc.get(saved_request, field))
+    editable = choices['external']
+    references = editable['image_input']['references']
+    if len(references) != 1:
+        return
+    choices['authoring']['upscale'] = {'source': references[0]['file'], 'model': target.model_id,
+        'scale_factor': rc.get(saved_request, rc.path_parts(factor)), 'settings': settings,
+        'guidance_prompt': None,
+        'render_intent': {'artifact_type': 'render-intent', 'execution_mode': 'upscale'}}
+    request = editable['request']
+    for path in (fields.get('model_field'), fields.get('media_field'), fields.get('count_field')):
+        if path is not None and rc.present(request, path):
+            rc.remove(request, path)
+    editable['media_slots'] = []
+    editable['image_input']['external_request'] = None
+
+
+def upload_payload(root: Path, choices_path: str, reference: str, carrier_file: str, *,
+                   offset: int = 0, carrier_sha256: str | None = None) -> dict:
+    """Read a bounded part of one selected carrier for an external host upload.
+
+    Chunk boundaries are base64-safe. Each read rechecks the entire content
+    digest, so a host can assemble one exact media value without printing it
+    or uploading a mixture of revisions. This operation sends nothing.
+    """
+    import base64
+    from production_evidence import image_presentation
+    from production_store import stable_read
+    from private_state import assert_public_path
+    from production_inputs import read_choices
+
+    root = c._root(root)
+    choices = read_choices(c.load(c.local(root, choices_path)), file=choices_path, root=root)
+    external = choices.get('external') or {}
+    plan = external.get('image_input')
+    rows = [row for row in (plan.get('references') or []) if row.get('id') == reference] if isinstance(plan, dict) else []
+    if len(rows) != 1:
+        raise ValueError('select one current external reference before acquiring its carrier')
+    if type(offset) is not int or offset < 0 or offset % 3:
+        raise ValueError('upload chunk offset must be a nonnegative multiple of three')
+    selected = Path(carrier_file)
+    assert_public_path(selected)
+    selected = selected if selected.is_absolute() else c.local(root, carrier_file)
+    raw = stable_read(selected, carrier_file)
+    digest = c.digest(raw)
+    if carrier_sha256 is not None and digest != c.sha(carrier_sha256):
+        raise ValueError('the selected carrier changed while its upload payload was acquired')
+    if offset > len(raw):
+        raise ValueError('upload chunk offset exceeds the selected carrier size')
+    source = (choices.get('authoring') or {}).get('upscale') or {}
+    original = source.get('source') if reference == 'upscale-source' else rows[0].get('file')
+    if original is not None and external.get('reference_delivery') is None:
+        expected = stable_read(c.local(root, original), original)
+        if c.digest(expected) != digest:
+            raise ValueError('the carrier differs from the currently selected source image')
+    presentation = image_presentation(raw)
+    end = min(offset + 49152, len(raw))
+    return {'reference': reference, 'carrier': carrier_file, 'carrier_sha256': digest,
+            'size': len(raw), 'media_type': presentation['media_type'], 'offset': offset,
+            'next_offset': end if end < len(raw) else None,
+            'base64': base64.b64encode(raw[offset:end]).decode('ascii'), 'external_effect': False}
+
+
+def record_upload(root: Path, choices_path: str, reference: str, carrier_file: str,
+                  response_file: str, value_pointer: list | None, carrier_sha256: str) -> dict:
+    """Attach an already returned upload value to its selected editable source.
+
+    The host has already made the call and saved its unaltered response. This
+    operation makes no remote call. The expected digest is captured before the
+    host upload and prevents a later changed file from inheriting that result.
+    """
+    from production_draft_mutation import update_draft
+    from production_store import stable_read
+    from private_state import assert_public_path
+    import uuid
+
+    c.text(reference, 'external reference id')
+    c.text(carrier_file, 'uploaded carrier path')
+    c.sha(carrier_sha256)
+    if value_pointer is not None:
+        rc._path(value_pointer)
+
+    def returned_value(document):
+        if isinstance(document, dict) and document.get('isError') is True:
+            raise ValueError('the saved host response reports an upload error')
+        if value_pointer is not None:
+            return (rc.get(document, value_pointer), '$' + ''.join(
+                '[' + json.dumps(part, ensure_ascii=False) + ']' for part in value_pointer))
+        found = []
+
+        def visit(value, locator):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    child = locator + '[' + json.dumps(key, ensure_ascii=False) + ']'
+                    if key == 'mediaUUID' and isinstance(item, str):
+                        found.append((item, child))
+                    else:
+                        visit(item, child)
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    visit(item, locator + '[' + str(index) + ']')
+            elif isinstance(value, str):
+                # MCP tools may wrap the provider JSON in a short textual
+                # preface such as "Media stored:". Decode the actual object,
+                # rather than scraping a UUID-shaped substring from prose.
+                decoder = json.JSONDecoder()
+                for offset, character in enumerate(value):
+                    if character not in '{[':
+                        continue
+                    try:
+                        decoded, _ = decoder.raw_decode(value[offset:])
+                    except ValueError:
+                        continue
+                    visit(decoded, locator + ' (decoded JSON at character ' + str(offset) + ')')
+                    break
+
+        visit(document, '$')
+        unique = {value for value, _ in found}
+        if len(unique) != 1:
+            raise ValueError('the saved upload response must contain one unambiguous mediaUUID; '
+                             'supply a value pointer when its actual representation differs')
+        return found[0]
+
+    def transform(choices, basis, reader):
+        external = choices.get('external') or {}
+        plan = external.get('image_input')
+        if not isinstance(plan, dict):
+            raise ValueError('select the editable external image-input plan first')
+        rows = [row for row in plan.get('references', []) if row.get('id') == reference]
+        if len(rows) != 1:
+            raise ValueError('the selected external reference must identify one current row')
+        selected = Path(carrier_file)
+        if selected.is_absolute():
+            assert_public_path(selected)
+            raw = stable_read(selected, carrier_file)
+        else:
+            raw = reader.read(reader.select(carrier_file))
+        digest = c.digest(raw)
+        if digest != carrier_sha256:
+            raise ValueError('the uploaded carrier changed since the host acquired its bytes')
+        from production_evidence import inspect
+        inspect(raw, 'image')
+        response = reader.select(response_file)
+        value, locator = returned_value(reader.json(response))
+        c.text(value, 'returned provider media value')
+        if value_pointer is None:
+            try:
+                if str(uuid.UUID(value)) != value.lower():
+                    raise ValueError
+            except (ValueError, AttributeError):
+                raise ValueError('the returned mediaUUID must be a canonical UUID') from None
+        transport = {'value': value, 'evidence': {'path': response_file, 'locator': locator},
+                     'uploaded_file': carrier_file}
+        prior = rows[0].get('transport')
+        if isinstance(prior, dict) and 'field' in prior:
+            transport['field'] = copy.deepcopy(prior['field'])
+        rows[0]['transport'] = transport
+        witnesses = external.setdefault('source_uploads', [])
+        witness = {'carrier_sha256': digest, 'evidence_sha256': response['sha256'],
+                   'locator': locator, 'value': value}
+        if witness not in witnesses:
+            witnesses.append(witness)
+        return choices, basis, {'reference': reference, 'carrier_sha256': digest,
+                                'response_sha256': response['sha256'], 'value': value}
+
+    return update_draft(root, choices_path, transform, operation='record-external-upload')
+
+
 def plan_required() -> dict:
     """The unanswered image-input plan of an external request."""
     return choice_required('external.image_input', 'selection-required',
@@ -832,7 +1109,8 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         prepared_set = c.decode(files['prepared-reference-set.json']) if canonical else None
         request, reference_text = image_input.resolve_request_text(plan, external, request,
             prompt=delivery.decode('utf-8'), prepared=prepared_set)
-        external['reference_text'] = reference_text
+        if reference_text is not None:
+            external['reference_text'] = reference_text
         raw = c.encoded(request)
         external.update(file=(Path(out_dir) / 'external-request.json').as_posix(), sha256=c.digest(raw))
         generated[external['file']] = raw

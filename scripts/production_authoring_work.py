@@ -331,7 +331,7 @@ def begin(choices: dict, *, task: dict, operation: str, request: str | None,
             current['authoring']['task'][key] = copy.deepcopy(value)
     current_task.pop('execution_decisions', None)
     current['authoring']['task'].pop('execution_decisions', None)
-    if current_task.get('route') == 'upscale' and current_task.get('execution') == 'dispatcher':
+    if current_task.get('route') == 'upscale' and current_task.get('execution') in {'dispatcher', 'external'}:
         if current['authoring'].get('upscale') is None:
             current['authoring']['upscale'] = authoring.blank(current_task)['upscale']
     else:

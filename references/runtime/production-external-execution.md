@@ -18,6 +18,63 @@ External non-image work uses `handoff-intent`, `draft-authorization`, `authorize
 
 External image work uses the shared `draft-execution` and `execute` flow above. Set the task's `image_input`; existing-scene edits also activate `semantic-instruction-edit` and declare `semantic_edit`. Preparation exposes the complete exact request. The submit grant must allow the binding's validation mode and have `request_scope: null`; dispatcher scope cases use their own request contract. Existing explicit authority may supply that grant without another confirmation. The claim commits execution ownership and the external-send boundary before returning the request to the host. Reading a claim again does not permit a second call.
 
+A host exposing a media-storage tool and the code-mode APIs can upload a local
+carrier without printing or manually splitting its encoded bytes. Set `studio`
+to the absolute Studio root, `skillRoot` and `python` to the installed Skill
+root and its selected interpreter, `choices`, `reference`, and `carrier` from
+the current draft or input report, `service` to the selected service ID, and
+`responseFile` to a new Studio-relative evidence path. Run this complete bridge
+in the host's JavaScript tool context; each chunk is an internal tool return,
+and only the response path and digest are shown. Do not call the host if a
+chunk read or digest check fails. This example applies only when that host
+actually exposes the named media-storage tool with `operation` and `media`.
+
+```javascript
+const quote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const script = skillRoot + '/scripts/production_workflow.py';
+const destination = studio + '/' + responseFile;
+const preflight = await tools.exec_command({cmd: 'test ! -e ' + quote(destination)});
+if (preflight.exit_code !== 0) throw Error('Choose a new response file before upload.');
+let offset = 0, digest, mediaType, size, encoded = '';
+for (;;) {
+  const args = [python, script, 'external-upload-payload', '--root', studio,
+    '--choices', choices, '--reference', reference, '--carrier', carrier,
+    '--offset', String(offset)];
+  if (digest) args.push('--carrier-sha256', digest);
+  const part = await tools.exec_command({cmd: args.map(quote).join(' '), max_output_tokens: 100000});
+  if (part.exit_code !== 0) throw Error('Could not acquire the selected carrier.');
+  const chunk = JSON.parse(part.output);
+  if (chunk.offset !== offset || (digest && chunk.carrier_sha256 !== digest) ||
+      (mediaType && chunk.media_type !== mediaType) || (size && chunk.size !== size))
+    throw Error('The selected carrier changed during acquisition.');
+  digest = chunk.carrier_sha256; mediaType = chunk.media_type; size = chunk.size;
+  encoded += chunk.base64;
+  if (chunk.next_offset === null) break;
+  if (chunk.next_offset <= offset) throw Error('Invalid carrier continuation.');
+  offset = chunk.next_offset;
+}
+const upload = tools['mcp__codex_apps__' + service + '_media_storage'];
+if (typeof upload !== 'function') throw Error('The selected host has no matching media-storage tool.');
+const response = await upload({operation: 'upload', media: 'data:' + mediaType + ';base64,' + encoded});
+const saved = await tools.apply_patch('*** Begin Patch\n*** Add File: ' + destination +
+  '\n+' + JSON.stringify(response) + '\n*** End Patch');
+if (saved && saved.isError) throw Error('Save the actual upload response before continuing.');
+text(JSON.stringify({response: responseFile, carrier_sha256: digest}));
+```
+
+Then invoke the normal input owner with the printed digest and saved response:
+
+```sh
+python scripts/production_workflow.py record-external-upload --root STUDIO --choices CHOICES --reference REFERENCE --carrier CARRIER --response RESPONSE --carrier-sha256 DIGEST
+python scripts/production_workflow.py inspect-inputs --root STUDIO --choices CHOICES
+```
+
+For a different response representation, `--value-pointer` selects its exact
+field using a JSON array. The returned value and source bytes are bound to the
+reference only after the response exists. A failed or uncertain upload is not
+an instruction to send again; preserve any returned response and recover the
+same operation. Do not substitute the prepared request for actual host evidence.
+
 Save the actual host response and optional call record inside the Studio.
 Returned files also use Studio-relative paths, or absolute paths inside that
 Studio. A host tool can save its image in a separate output directory. Copy that

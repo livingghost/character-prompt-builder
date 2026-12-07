@@ -23,8 +23,11 @@ def _candidate(root: Path, loaded, candidate: str) -> dict:
     result = {'id': candidate, 'evidence_id': workflow.REVIEW_CANDIDATE_EVIDENCE,
               'files': files, 'media': row['data']['media']}
     if row['data']['media']['kind'] == 'image':
-        from artifact_review import candidate_image_action
+        from artifact_review import candidate_image_action, export_candidate_image
         result['image_export'] = candidate_image_action(root, loaded.prepared['run'], candidate)
+        out = f"reviews/candidate-images/{loaded.prepared['run']}/{candidate}"
+        display = export_candidate_image(root, loaded.prepared['run'], candidate, out, loaded=loaded)
+        result['image_view'] = display['images']
     return result
 
 
@@ -147,7 +150,7 @@ def summary(root: Path, report: dict) -> dict:
     executable read actions; original files have exact captured paths.
     """
     from production_report_view import action, fields, authority, authorization_requirements
-    result = fields(report, ('phase', 'run', 'execution', 'input_sha256', 'candidate', 'saved_knowledge',
+    result = fields(report, ('phase', 'run', 'execution', 'input_sha256', 'candidate', 'saved_knowledge', 'finishing_comparison',
                              'artifact', 'state', 'input_verified', 'instruction', 'next_action'))
     phase = report['phase']
     if 'reading' in report:
@@ -284,6 +287,12 @@ def workspace(root: Path, run: str, *, phase: str, candidate: str | None = None)
                                  'with locators and limits. Preserve this first observation before receiving '
                                  'the commission, expected interpretation or prior findings.')
         return result
+    if phase == 'review' and candidate is not None:
+        import production_finishing
+        comparison = production_finishing.comparison(root, loaded, candidate,
+            workflow.find(loaded.rows, 'candidate', candidate))
+        if comparison is not None:
+            result['finishing_comparison'] = comparison
     result.update(input_sha256=prepared['input_sha256'], reading=_reading(prepared, phase),
                   saved_knowledge=_saved_knowledge(root, loaded),
                   prepared_input=_input(loaded))

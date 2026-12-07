@@ -20,6 +20,15 @@ its identity. A refused command opens no work.
 python scripts/production_workflow.py draft-inputs --root STUDIO --operation compose --request-file request.txt --route upscale --source-image /absolute/path/input.png --scale 4 --purpose "Enlarge this image four times for the requested delivery." --model MODEL_ID --service SERVICE_ID --out-dir work/upscale
 ```
 
+For an external host, add `--execution external`. The same command accepts
+`--source-run RUN --source-candidate CANDIDATE` in place of `--source-image`
+to select a captured Studio image. A registered host mapping derives the
+provider's exact input-image and factor fields from the selected offering.
+Upload the selected carrier with the host bridge, bind its saved response with
+`record-external-upload`, and prepare the same choices. Prompt-free models
+receive no invented text field. Review the actual source and returned output
+including their measured dimensions.
+
 Follow its actual `next_actions`: read the selected contract and model guidance,
 fill unanswered choices, then prepare the same choices file. A plain enlargement
 needs no new subject, medium, framing, prompt or set of creative alternatives.
@@ -40,7 +49,7 @@ it grants no execution authority.
 python scripts/production_binding.py --root STUDIO --source images/input.png --model MODEL_ID --scale 2 --settings-file settings.json --render-intent render-intent.json --request-validation-file validation.json --out upscale-input.json
 ```
 
-The Production task uses route `upscale`, artifact `image`, execution `dispatcher`, and an authored-rendition delivery whose `path` is `upscale-input.json`. Declare `upscale.service`, `upscale.cost`, and the same `recording` contract as any other image task. The source image and validation evidence are captured; the original image is never uploaded directly after preparation. A sheet slot requires an explicit single-subject map and `sheet_panel=true`. Do not add a text-to-image `generation` block to an upscale task.
+For dispatcher execution, the Production task uses route `upscale`, artifact `image`, execution `dispatcher`, and an authored-rendition delivery whose `path` is `upscale-input.json`. Declare `upscale.service`, `upscale.cost`, and the same `recording` contract as any other image task. The source image and validation evidence are captured; the original image is never uploaded directly after preparation. A sheet slot requires an explicit single-subject map and `sheet_panel=true`. Do not add a text-to-image `generation` block to an upscale task.
 
 ```sh
 python scripts/production_workflow.py prepare --root STUDIO --task upscale-task.json
@@ -69,6 +78,13 @@ criteria. Reopening edited choices recomputes the action from the current target
 ## Results, review and external work
 
 The stored Upscale Package binds source and output paths, media hashes, dimensions, selected model record, factor, settings and audit. Verify actual files from disk. A returned image remains a candidate, not selected character canon. Compare generative and creative results with the Character Census; require explicit review and separate adoption for permanent changes.
+
+The review workspace presents `finishing_comparison` after the independent
+first observation. It uses the saved input and result bytes and displays the
+complete images in equal-sized panes, with the source on the left. The separate
+source and result paths retain the original pixels. Compare at original size
+when a detail matters, and assess requirement fit independently from the
+apparent effect of enlargement.
 
 For an upscaler with no transport, perform the separately authorized external operation and use `build_upscale_package.py` and `verify_upscale_package.py` on its real source/output files. Record external provenance with Studio rather than inventing a dispatcher run.
 

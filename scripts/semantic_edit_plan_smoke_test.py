@@ -20,10 +20,8 @@ REFERENCE_DIRECTION = ('Use Image {{reference:design:attachment_number}} for {{r
 PROMPT = ('Edit the cafe interior. Change the wall color behind the vase. ' + REFERENCE_DIRECTION)
 PROMPT_FINAL = ('Edit the cafe interior. Change the wall color behind the vase. '
                 'Use Image 2 for vase geometry; retain composition, camera framing from Image 1.')
-BOARD_REFERENCE_DIRECTION = ('Image {{reference:scene:attachment_number}}, panel (x, y, width, height): '
-    '{{reference:scene:region}}, supplies {{reference:scene:controls}}. '
-    'Image {{reference:design:attachment_number}}, panel (x, y, width, height): '
-    '{{reference:design:region}}, supplies {{reference:design:controls}}.')
+BOARD_REFERENCE_DIRECTION = ('Image {{reference:scene:attachment_number}} supplies {{reference:scene:controls}}. '
+    'Image {{reference:design:attachment_number}} supplies {{reference:design:controls}}.')
 TARGET = {'service': 'synthetic-host', 'model_identifier': 'vendor:example-editor@1', 'operation': 'edit'}
 
 
@@ -1082,7 +1080,7 @@ class ExternalPromptInputTests(unittest.TestCase):
 
     def test_absent_text_surface_cannot_accept_instruction_requests(self):
         self.plan['model']['prompt_input'] = prompt_input('none')
-        with self.assertRaisesRegex(ValueError, 'no instruction prompt surface'):
+        with self.assertRaisesRegex(ValueError, 'without a prompt surface cannot bind text fields'):
             inputs.validate(self.plan, self.root)
 
     def test_descriptive_input_inspects_declared_grammar_without_a_dictionary(self):

@@ -15,6 +15,7 @@ from production_diagnostics import ProductionError, from_exception
 TYPE = 'production-work-plan'
 SCOPES = ('save', 'prepared-input', 'delivery-only', 'studio-slot', 'sheet', 'catalog', 'withdraw')
 SCRIPT = Path(__file__).with_name('production_workflow.py')
+_NO_ANSWER = object()
 
 
 def add_request_arguments(parser) -> None:
@@ -39,6 +40,12 @@ def add_request_arguments(parser) -> None:
                         help='Execution kind for --request-file; use external for an available host image tool. '
                              'Defaults to authored or the retained source.')
     parser.add_argument('--from-run', help='Retained input to revise under --request-file.')
+    image = parser.add_mutually_exclusive_group()
+    image.add_argument('--source-image', help='Local image for a requested upscale operation.')
+    image.add_argument('--source-run', help='Run whose explicitly selected image supplies a requested upscale operation.')
+    parser.add_argument('--source-candidate', help='Explicit captured candidate of --source-run; omission uses its current selection.')
+    parser.add_argument('--scale', type=float, help='Requested upscale factor; selected-model contracts validate it.')
+    parser.add_argument('--purpose', help='Authored purpose of the requested upscale operation.')
     parser.add_argument('--operation', choices=('compose', 'amend'),
                         help='Authoring operation for --request-file; otherwise derived from the selected source.')
     from production_cli_arguments import add_change_scope_arguments
@@ -59,7 +66,8 @@ def request_from_arguments(root: Path, args) -> dict | None:
     source_names = {'run': 'run', 'choices': 'choices', 'request_file': 'request', 'batch': 'batch'}
     source_values = {name: getattr(args, name, None) for name in source_names}
     source_options = {name: value for name, value in source_values.items() if value is not None}
-    request_names = ('route', 'execution', 'from_run', 'operation', 'model', 'service')
+    request_names = ('route', 'execution', 'from_run', 'operation', 'model', 'service',
+                     'source_image', 'source_run', 'source_candidate', 'scale', 'purpose')
     from production_cli_arguments import change_scope_from_arguments
     change_scope = change_scope_from_arguments(args)
     result_names = {'influence': 'influence', 'registration_file': 'registration_file',
@@ -81,7 +89,7 @@ def request_from_arguments(root: Path, args) -> dict | None:
             raise ValueError('--candidate selects a result of --run.')
         source['candidate'] = args.candidate
     if 'request' in source:
-        source.update({name: getattr(args, name) for name in request_names if getattr(args, name) is not None})
+        source.update({name: getattr(args, name) for name in request_names if getattr(args, name, None) is not None})
         if args.feature:
             source['features'] = list(dict.fromkeys(args.feature))
         if change_scope is not None:
@@ -409,6 +417,16 @@ def _request_shape(request: dict) -> list[dict]:
                                  'Edit work-basis.json for an existing choices source.')
         if not isinstance(item['after'], list) or any(not isinstance(value, str) for value in item['after']):
             raise ValueError('Dependencies are item names in after.')
+        image_owners = [key for key in ('source_image', 'source_run', 'source_item') if key in source]
+        if len(image_owners) > 1:
+            raise ValueError('Choose one upscale image source: source_image, source_run or source_item.')
+        if image_owners or 'source_candidate' in source:
+            if 'request' not in source or source.get('route') != 'upscale':
+                raise ValueError('Upscale image selections belong to a new request with route upscale.')
+            if 'source_candidate' in source and 'source_run' not in source:
+                raise ValueError('source_candidate requires its owning source_run.')
+        if source.get('source_item') and source['source_item'] not in item['after']:
+            item['after'].append(source['source_item'])
     done = set()
     while len(done) < len(items):
         ready = [item['name'] for item in items if item['name'] not in done and set(item['after']).issubset(done)]
@@ -658,19 +676,28 @@ def _input(root: Path, directory: Path, entry: dict, spec: dict, *, advance: boo
     return True
 
 
-def _new_source(root: Path, directory: Path, entry: dict, spec: dict, task_id: str) -> None:
+def _new_source(root: Path, directory: Path, entry: dict, spec: dict, task_id: str,
+                *, plan_items: dict | None = None) -> None:
     import production_inputs
     source = entry['source']
     if 'request' not in source:
         return
     allowed = {'request', 'route', 'execution', 'model', 'service', 'features', 'operation',
-               'from_run', 'artifact', 'source_image', 'scale', 'purpose', 'focus', 'change_scope'}
+               'from_run', 'artifact', 'source_image', 'source_run', 'source_candidate', 'source_item',
+               'scale', 'purpose', 'focus', 'change_scope'}
     if set(source) - allowed:
         raise ValueError('Unknown new-work source fields: ' + ', '.join(sorted(set(source) - allowed)))
     out = directory / 'inputs'
     if (out / 'choices.json').exists():
         entry['source'] = {'choices': _relative(root, out / 'choices.json')}
         return
+    source_run, source_candidate = source.get('source_run'), source.get('source_candidate')
+    if source.get('source_item'):
+        predecessor = (plan_items or {}).get(source['source_item'])
+        if predecessor is None or predecessor.get('status') != 'complete' or not predecessor.get('run'):
+            raise ValueError('The selected source_item must complete with an actual image run before finishing.')
+        source_run = predecessor['run']
+        source_candidate = predecessor.get('candidate')
     previous = None
     if source.get('from_run'):
         import production_operations as operations
@@ -684,6 +711,7 @@ def _new_source(root: Path, directory: Path, entry: dict, spec: dict, task_id: s
                             'text' if execution == 'authored' else 'image'),
         model=source.get('model'), service=source.get('service'), features=source.get('features'),
         source_image=Path(source['source_image']) if source.get('source_image') else None,
+        source_run=source_run, source_candidate=source_candidate,
         scale=source.get('scale'), purpose=source.get('purpose'), focus=source.get('focus'),
         change_scope=source.get('change_scope'))
     entry['source'] = {'choices': _relative(root, out / 'choices.json')}
@@ -1559,15 +1587,44 @@ def refresh(root: Path, path: str) -> dict:
 
 
 @read_context.operation
-def advance(root: Path, path: str | None = None) -> dict:
+def advance(root: Path, path: str | None = None, *, answer_file: str | None = None,
+            answer=_NO_ANSWER) -> dict:
     root = c._root(root)
+    if (answer_file is None) != (answer is _NO_ANSWER):
+        raise ValueError('Use --answer-file and --answer-json together for one current pending answer.')
+    if answer is not _NO_ANSWER and not isinstance(answer, dict):
+        raise ValueError('The inline answer must be a complete JSON object; use the current answer_file as its contract.')
     path = path or _current_path(root)
     if path is None:
+        if answer_file is not None:
+            raise ValueError('There is no selected plan owning this answer; inspect or create its plan first.')
         return _request_template(root)
     file, initial, _ = _load(root, path)
     from catalog_retrieval.runtime import using_pack_runtime
     with using_pack_runtime(_runtime(initial['runtime'])), c.file_lock(file):
         file, state, definition = _load(root, path)
+        if answer_file is not None:
+            pending = set()
+            def current_answers(item):
+                if item.get('status') == 'complete':
+                    return
+                current = item.get('current') or {}
+                if current.get('answer_file'):
+                    pending.add(current['answer_file'])
+                for panel in (item.get('panels') or {}).values():
+                    current_answers(panel)
+            for item in state['items'].values():
+                current_answers(item)
+            if state.get('status') == 'work-required' and (state.get('work_input') or {}).get('answer_file'):
+                pending.add(state['work_input']['answer_file'])
+            if state.get('status') == 'complete' or answer_file not in pending:
+                raise ValueError('The selected file is not a current pending answer of this plan. '
+                                 'Inspect the plan and use its exact current answer_file.')
+            if _task(root, state['task_id']).get('production_plan') != path:
+                raise ValueError('This historical plan belongs to earlier work. Continue the current task\'s bound plan.')
+            target = c.local(root, answer_file)
+            with c.file_lock(target):
+                _save(target, answer)
         if state['status'] == 'complete':
             for spec in definition['items']:
                 _verify_entry(root, state['items'][spec['name']], spec, state['task_id'])
@@ -1585,7 +1642,7 @@ def advance(root: Path, path: str | None = None) -> dict:
             directory = file.parent / spec['name']
             directory.mkdir(parents=True, exist_ok=True)
             try:
-                _new_source(root, directory, entry, spec, state['task_id'])
+                _new_source(root, directory, entry, spec, state['task_id'], plan_items=state['items'])
                 if 'batch' in entry['source']:
                     _batch(root, directory, entry, spec, plan_answers=(file.parent, state))
                 elif entry['source'].get('kind') in {'imported', 'sheet'}:

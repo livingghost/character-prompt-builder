@@ -31,8 +31,6 @@ def fixture_reference_prompt(prompt: str, prepared: dict | None) -> str:
     for row in rows:
         use = row['reference_id']
         direction = 'Image {{reference:' + use + ':attachment_number}}'
-        if row['region_pixels'] is not None:
-            direction += ', panel (x, y, width, height) {{reference:' + use + ':region}}'
         directions.append(direction + ', supplies {{reference:' + use + ':controls}}.')
     return prompt + ('\n' + '\n'.join(directions) if directions else '')
 

@@ -408,6 +408,16 @@ Prompt keywords alone never determine the use case.
 `benign-minor-depiction` identifies ordinary depictions of minors independently from prohibited content.
 `policy-sensitive-use` is an author-declared selection scope; record the actual permitted purpose in the task's direction.
 Each stage uses its own mode, reference count and applicable preference scope.
+Use `single-character-production` for finished artwork centered on one depicted
+character, `multi-character-production` for finished artwork whose separate
+subjects and relationships must all survive, and `composition-pose-exploration`
+for a study commissioned to discover layout, silhouette, gesture or interaction
+possibilities. The exploration label does not waive the study's own review or
+turn its output into final identity evidence. For a tag-only production
+rendition, use one depicted character per generation as the default; assess a
+multi-character production target for evidenced relational or spatial control,
+or select separate operations. Natural-language support supplies a candidate
+means for those relationships, not a quality guarantee.
 Use the number of physically transmitted images after attachment deduplication or explicit board preparation, not the number of logical subject/use assignments.
 
 The assessment returns scoped recommendations, their evidence, input compatibility and `suggested_models`.

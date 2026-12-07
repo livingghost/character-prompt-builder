@@ -494,6 +494,9 @@
                 "dispatcher"
               ]
             },
+            "generation_model_requirements": {
+              "$ref": "authoring/production-task.schema.json#/properties/generation_model_requirements"
+            },
             "criteria": {
               "type": "array",
               "items": {

@@ -384,6 +384,21 @@
         "dispatcher"
       ]
     },
+    "generation_model_requirements": {
+      "type": ["object", "null"],
+      "description": "Explicit requirements from the commission for image generation models, independent of the selected model. Preserve these across revisions and upscales; an upscale itself is not checked against the generation requirement. Null explicitly clears an earlier requirement when its author changes the commission.",
+      "properties": {
+        "prompt_input_modes": {
+          "type": "array",
+          "description": "Allowed documented model prompt-input categories. For example, [\"tag-based\"] requires a tag-oriented generation model; a model with missing or unresolved evidence does not establish this requirement.",
+          "items": {"enum": ["tag-based", "descriptive"]},
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": ["prompt_input_modes"],
+      "additionalProperties": false
+    },
     "authored": {
       "$ref": "authoring/production-authored-contract.schema.json"
     },
@@ -1144,7 +1159,8 @@
           "generation": {
             "properties": {
               "production_spec": {},
-              "state_graphs": {}
+              "state_graphs": {},
+              "negative_provenance": {}
             },
             "additionalProperties": false
           }

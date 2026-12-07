@@ -3125,11 +3125,46 @@
             ],
             "reason": "Execute the exact saved request with its complete authority, input interpretation, transport, capture and recovery conditions. New authoring and construction procedures belong to a reopened input."
           }
+        ],
+        "references/performance-language-specification": [
+          {
+            "sections": [
+              "performance-language-specification",
+              "9-evidence-for-a-performance-judgment"
+            ],
+            "reason": "Assess the exact saved input against its declared subject, performance and construction without reopening their design. Read the complete applicable judgment sections; an actual edit returns to the authoring scope and its construction knowledge."
+          }
+        ],
+        "references/morphology-and-species-contracts": [
+          {
+            "sections": [
+              "morphology-and-species-contracts",
+              "1-purpose",
+              "2-ownership-and-precedence",
+              "17-resolved-morphology-for-a-shot",
+              "19-which-authority-settles-what",
+              "20-review-checklist"
+            ],
+            "reason": "Assess the exact saved input against its declared subject, performance and construction without reopening their design. Read the complete applicable judgment sections; an actual edit returns to the authoring scope and its construction knowledge."
+          }
+        ],
+        "references/finishing-layers-specification": [
+          {
+            "sections": [
+              "visual-construction-and-finishing",
+              "1-purpose",
+              "8-resolve-competition-and-choose-a-realizable-method",
+              "carry-the-construction-through-the-selected-interface"
+            ],
+            "reason": "Assess the exact saved input against its declared subject, performance and construction without reopening their design. Read the complete applicable judgment sections; an actual edit returns to the authoring scope and its construction knowledge."
+          }
         ]
       },
       "deferred_documents": {
         "templates/narrative/design/design-template": "The design template is an authoring form. Execution and review consume the selected saved design as source evidence; reopening that design reads the complete form.",
-        "references/runtime/authorial-intent": "Authoring establishes the portrayal choices. Execution consumes their saved source scope and exact request; review reads the complete applicable portrayal obligations."
+        "references/runtime/authorial-intent": "Authoring establishes the portrayal choices. Execution consumes their saved source scope and exact request; review reads the complete applicable portrayal obligations.",
+        "references/species-architecture": "Species design and family selection belong to authoring. Execution consumes the exact saved subject definition, resolved morphology and actual model input; changing that subject reopens its complete authoring knowledge.",
+        "references/creative-core": "New conceptions and alternative constructions belong to authoring. Execution assesses the saved commission, choices, criteria and exact rendition through the current input and performance judgment contracts; a creative change reopens authoring."
       }
     },
     "review": {
@@ -3546,6 +3581,51 @@
             "reason": "Construct the changed view, pose or depiction from the retained definition and independent criteria.",
             "profiles_any": [
               "amend-depiction"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "translate-established-facts-into-the-current-appearance",
+              "choose-the-expression",
+              "choose-framing-from-the-intended-effect",
+              "record-the-production-direction"
+            ],
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction"
+            ],
+            "conditions_any": [
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "form-a-prompt-from-an-image"
+            ],
+            "reason": "Read changed visual sources as actual evidence and express each bounded contribution in the input.",
+            "profiles_any": [
+              "amend-references"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "carry-the-selected-image-contribution-into-the-input"
+            ],
+            "reason": "Read changed visual sources as actual evidence and express each bounded contribution in the input.",
+            "profiles_any": [
+              "amend-references"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
             ]
           },
           {
@@ -3553,9 +3633,12 @@
               "form-a-prompt-from-an-image",
               "carry-the-selected-image-contribution-into-the-input"
             ],
-            "reason": "Read changed visual sources as actual evidence and express each bounded contribution in the input.",
+            "reason": "Keep both original visual-source interpretation and expression contracts while selected source content is unresolved.",
             "profiles_any": [
               "amend-references"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3569,6 +3652,26 @@
               "amend-references",
               "amend-rendition",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "carry-the-chosen-depiction-into-the-input",
+              "keep-authoring-context-out-of-consumer-instructions"
+            ],
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction",
+              "amend-references",
+              "amend-rendition",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3678,6 +3781,21 @@
             "profiles_any": [
               "amend-rendition",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-rendition",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           }
         ],
@@ -3688,6 +3806,21 @@
             "profiles_any": [
               "amend-rendition",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-rendition",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           }
         ],
@@ -3715,6 +3848,23 @@
             "profiles_any": [
               "amend-rendition",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "prompt-input"
+            ],
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-rendition",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3804,6 +3954,24 @@
               "amend-references",
               "amend-rendition",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "author-the-consumed-reference-direction"
+            ],
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-references",
+              "amend-rendition",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3816,6 +3984,24 @@
             "profiles_any": [
               "amend-references",
               "retarget"
+            ],
+            "stages": [
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "reference-identities-and-coverage",
+              "bind-the-actual-transport",
+              "retain-source-and-carrier-evidence"
+            ],
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-references",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3846,6 +4032,26 @@
             ],
             "executions": [
               "external"
+            ],
+            "stages": [
+              "prepare"
+            ]
+          },
+          {
+            "sections": [
+              "bind-external-media",
+              "bind-a-hosted-carrier-url"
+            ],
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-references",
+              "retarget"
+            ],
+            "executions": [
+              "external"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -3954,6 +4160,23 @@
               "amend-rendition",
               "amend-controls",
               "retarget"
+            ],
+            "stages": [
+              "rendition",
+              "prepare"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-references",
+              "amend-rendition",
+              "amend-controls",
+              "retarget"
+            ],
+            "conditions_any": [
+              "unknown-sources"
             ]
           },
           {
@@ -4281,6 +4504,59 @@
             "profiles_any": [
               "amend-depiction",
               "amend-references"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "morphology-and-species-contracts",
+              "1-purpose",
+              "2-ownership-and-precedence",
+              "5-body-regions-and-topology",
+              "6-counts-and-instance-identity",
+              "7-limbs-hands-feet-digits-claws-and-terminal-structures",
+              "8-head-and-sensory-cluster",
+              "9-tails-wings-fins-tentacles-and-special-appendages",
+              "10-skin-fur-scales-feathers-shells-and-materials",
+              "11-special-organs-and-capabilities",
+              "12-expression-and-communication-grammar",
+              "13-individual-morphology-contract",
+              "14-identity-versus-state",
+              "17-resolved-morphology-for-a-shot",
+              "18-coverage-planning",
+              "19-which-authority-settles-what",
+              "20-review-checklist",
+              "22-frame-character-per-part-measurement-and-accessory-geometry"
+            ],
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction",
+              "amend-references"
+            ],
+            "conditions_any": [
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "morphology-and-species-contracts",
+              "1-purpose",
+              "2-ownership-and-precedence",
+              "14-identity-versus-state",
+              "17-resolved-morphology-for-a-shot",
+              "19-which-authority-settles-what"
+            ],
+            "reason": "Preserve the saved individual, state and visible projection in actual input, including hidden-feature meaning and source authority, without designing or approving a species or individual again.",
+            "stages": [
+              "rendition",
+              "prepare"
+            ],
+            "profiles_any": [
+              "amend-depiction",
+              "amend-references"
             ]
           }
         ],
@@ -4488,8 +4764,28 @@
             "whole_source": true,
             "reason": "Keep the selected creative foundation for changed definition or depiction decisions.",
             "profiles_any": [
-              "amend-definition",
               "amend-depiction"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction"
+            ],
+            "conditions_any": [
+              "unknown-sources"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the selected creative foundation for changed definition or depiction decisions.",
+            "profiles_any": [
+              "amend-definition"
             ]
           },
           {
@@ -4501,6 +4797,19 @@
             ],
             "features_any": [
               "finishing"
+            ]
+          },
+          {
+            "sections": [
+              "creative-core",
+              "meaning-before-vocabulary"
+            ],
+            "reason": "Carry the saved pictured relationships, modifier scope and intended degree into supported input wording without reopening conception.",
+            "stages": [
+              "rendition"
+            ],
+            "profiles_any": [
+              "amend-depiction"
             ]
           }
         ],
@@ -4521,8 +4830,58 @@
             ],
             "reason": "Sparse discovery uses the complete general construction basis for the changed definition or depiction, retaining purpose, layers, dependencies, surface order, large form, color, drawing grammar and evidence limits.",
             "profiles_any": [
-              "amend-definition",
               "amend-depiction"
+            ],
+            "features_any": [
+              "sparse-retrieval"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "visual-construction-and-finishing",
+              "1-purpose",
+              "2-the-five-finishing-layers",
+              "3-composition-order",
+              "visibility-and-surface-order",
+              "large-form-interval-and-degree",
+              "color-and-value-as-a-shared-construction",
+              "shape-and-mark-as-one-drawing-grammar",
+              "8-resolve-competition-and-choose-a-realizable-method",
+              "9-observation-contract",
+              "10-layer-specific-cautions"
+            ],
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction"
+            ],
+            "features_any": [
+              "sparse-retrieval"
+            ],
+            "conditions_any": [
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "visual-construction-and-finishing",
+              "1-purpose",
+              "2-the-five-finishing-layers",
+              "3-composition-order",
+              "visibility-and-surface-order",
+              "large-form-interval-and-degree",
+              "color-and-value-as-a-shared-construction",
+              "shape-and-mark-as-one-drawing-grammar",
+              "8-resolve-competition-and-choose-a-realizable-method",
+              "9-observation-contract",
+              "10-layer-specific-cautions"
+            ],
+            "reason": "Sparse discovery uses the complete general construction basis for the changed definition or depiction, retaining purpose, layers, dependencies, surface order, large form, color, drawing grammar and evidence limits.",
+            "profiles_any": [
+              "amend-definition"
             ],
             "features_any": [
               "sparse-retrieval"
@@ -4532,8 +4891,34 @@
             "whole_source": true,
             "reason": "The explicitly selected finishing specialist requires every original section, example and limitation when changing the picture construction.",
             "profiles_any": [
-              "amend-definition",
               "amend-depiction"
+            ],
+            "features_any": [
+              "finishing"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "profiles_any": [
+              "amend-depiction"
+            ],
+            "features_any": [
+              "finishing"
+            ],
+            "conditions_any": [
+              "unknown-sources"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "The explicitly selected finishing specialist requires every original section, example and limitation when changing the picture construction.",
+            "profiles_any": [
+              "amend-definition"
             ],
             "features_any": [
               "finishing"
@@ -4548,6 +4933,46 @@
             ],
             "features_any": [
               "finishing"
+            ]
+          },
+          {
+            "sections": [
+              "visual-construction-and-finishing",
+              "1-purpose",
+              "2-the-five-finishing-layers",
+              "8-resolve-competition-and-choose-a-realizable-method",
+              "carry-the-construction-through-the-selected-interface",
+              "10-layer-specific-cautions"
+            ],
+            "reason": "Translate the saved construction through the actual interface, preserve each treatment layer and its authority, and identify unsupported means without inventing a new picture. Reopen depiction when the construction needs revision.",
+            "stages": [
+              "rendition"
+            ],
+            "features_any": [
+              "finishing"
+            ],
+            "profiles_any": [
+              "amend-depiction"
+            ]
+          },
+          {
+            "sections": [
+              "visual-construction-and-finishing",
+              "1-purpose",
+              "2-the-five-finishing-layers",
+              "carry-the-construction-through-the-selected-interface",
+              "9-observation-contract",
+              "10-layer-specific-cautions"
+            ],
+            "reason": "Inspect the bound input against the saved construction and reference roles, retain its layer distinctions and evidence limits, and leave conception and artifact assessment with their own operations.",
+            "stages": [
+              "prepare"
+            ],
+            "features_any": [
+              "finishing"
+            ],
+            "profiles_any": [
+              "amend-depiction"
             ]
           }
         ],

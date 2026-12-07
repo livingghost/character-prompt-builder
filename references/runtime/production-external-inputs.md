@@ -18,6 +18,14 @@ contracts and shows which published fields the builder supplies.
 kind's identity and evidence contract. These views read the current choices
 without selecting an interface, interpreting source meaning or issuing authority.
 
+For a selected catalog offering with a registered external host mapping, the
+builder derives the host request fields, provider operation and available
+model schema from that offering. Choose the actual independent controls at
+`external.request`; leave the derived `external_request` mapping unfilled.
+References retain their actual source and intended use; each still needs an
+actual host upload or a supported local-file binding. For an unregistered
+interface, author the native mapping using the procedure below.
+
 For external image work, a draft selects its actual target at `choices.target`
 and restores `external.image_input`, the native
 `external.request` object or array, and the recorded `external.media_slots`.
@@ -28,7 +36,8 @@ and attachment positions from the declared mapping, preserving unrelated text
 and controls. With one homogeneous media-array mapping, a new reference can
 omit its field position. Ambiguous mappings remain an explicit choice.
 
-For the first direct reference in a newly authored request, declare its native media
+When the interface has no registered host mapping, for the first direct reference
+in a newly authored request declare its native media
 array explicitly in `external.request` and name the item path in
 `transport.field`. Start a new empty array with `[]` and leave `media_slots`
 empty; a `null` placeholder is a populated slot, not an empty array. Preserve
@@ -71,6 +80,15 @@ then select its saved evidence, returned value and `transport.uploaded_file`
 in the same draft. Prepare the same editable choices after selecting that transport evidence. The owner chooses a new immutable output location. The builder compares
 the uploaded file's bytes with the current carrier before materializing the
 request. It performs no upload or generation itself.
+For a host that requires an uploaded media value, the host bridge in
+[External host execution](production-external-execution.md#external-and-manually-executed-work)
+uses `external-upload-payload` and `record-external-upload` to carry the
+selected bytes, preserve the actual response, and bind its returned media value
+to this same editable reference. The record operation accepts an explicit
+response value pointer; otherwise it locates the unique `mediaUUID` in the
+saved response. The full carrier digest is checked before binding. A saved
+result does not prove the provider retained the media indefinitely.
+
 The [synthetic input assembly example](../../examples/input-assembly/README.md) contains complete commands, choice fields, and actual output.
 
 ## Exact target and provider schema
@@ -83,6 +101,8 @@ Catalog status and repeated model identities are derived. A missing catalog reco
 is recorded explicitly and can proceed as an external trial. It is not a
 catalog capability or a proven rendering result. `target.operation` comes
 from the selected interface's wire contract, not the render execution mode.
+A registered transport supplies it from the selected model operation; when
+none is available, select the wire operation from actual external evidence.
 The builder resolves `model.prompt_input` and returns `prompt_authoring` from
 the selected model and acquired evidence. An unlisted interface can omit form
 metadata; the builder records it as unresolved without inventing evidence or
@@ -93,10 +113,12 @@ model missing. An external declaration cannot override its vocabulary or
 text-surface constraints. The exact request fields, parser, channels, media and
 parameters remain checked independently of prose/tag classification.
 
-Save one exact request JSON. `external_request` names its relative file and
+The builder saves one exact request JSON. `external_request` names its relative file and
 field paths as arrays of keys and array indices. It declares `prompt_field`,
 `model_field`, optional `operation_field`, optional `count_field`, expected
-`count` and ordered `reference_fields`. Each reference field includes the
+`count` and ordered `reference_fields`. A model with no prompt surface binds
+`prompt_field: null`; task direction is retained for review and is not sent as
+a prompt. Each reference field includes the
 reference ID and native `field` path, plus one of two representations:
 
 - `value` and `evidence` bind an opaque provider value and its actual upload evidence.
@@ -202,7 +224,7 @@ keywords remain in `schema_validation.unmeasured`. An unavailable schema yields
 `target-schema`. Neither state establishes effective reference use or image
 quality. Authority must cover the actual mode and exact-operation request.
 
-Prompt text equals production delivery exactly, including whitespace. A task
+When the model accepts a prompt, prompt text equals production delivery exactly, including whitespace. A task
 with applied `production-spec` or `render-intent` sources runs the common
 Production Specification and render validators. The render expression must
 appear in delivery, the declared model must agree, and subject assignments

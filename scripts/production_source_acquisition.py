@@ -142,9 +142,17 @@ def acquire_source(root: Path, choices_path: str, source_row_path: str) -> dict:
                         'then run acquire-source again. The previous draft is unchanged.') from error
         revised = work.acquire_source_row(basis, source, raw, file=source_row_path)
         projected, _, _ = work.project(revised, choices, Path(choices_path).parent.as_posix())
+        image = None
+        try:
+            from production_evidence import image_metadata
+            image = image_metadata(raw)
+        except (ValueError, OSError, TypeError):
+            # Other source formats remain ordinary acquired sources.
+            pass
         return choices, revised, {
             'source': source['id'], 'source_row': source_row_path,
-            'acquired': {'sha256': revised['sources'][source['id']]['sha256'], 'path': source_path},
+            'acquired': {'sha256': revised['sources'][source['id']]['sha256'], 'path': source_path,
+                         **({'image': image} if image is not None else {})},
             'projected_source': next((row for row in projected['authoring']['task']['sources']
                                       if row['id'] == source['id']), None),
             'applications': {key: copy.deepcopy(row) for key, row in revised['applications'].items()

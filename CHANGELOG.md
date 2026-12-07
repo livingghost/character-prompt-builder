@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026.12.07.6
+
+- Validate historical reading records against their recorded resources and complete delivery witnesses. Keep those records usable when current stage selection changes, while requiring all current originals and the selected prompt family before reuse or execution. Preserve exact issuance when binding a separate-ledger reading into its Studio.
+- Locate a generation document forbidden by the selected execution at its actual choices selector. Preserve its research and authored source, and return the field-specific guide before deriving input files.
+
+## 2026.12.07.5
+
+- Route new scenes and revisions through their recorded saved input, with applicable task requirements carried by `from_run`. Distinguish that work from independent commissions and curation of an existing result, including named image items; apply current instructions to scene criteria, model requirements, target changes and permissions at their actual owners.
+- Read a retained amendment's complete writing and native-input knowledge at its owning rendition or preparation stage, including when selecting another known target. Keep complete current model, source, depiction and specialist knowledge, preserve conservative reads for unresolved sources, and require deferred originals when their stage opens.
+
+## 2026.12.07.4
+
+- Validate a work plan's focus against the authoring subject choices before opening work. Keep separate scene descriptions in each item's actual request, and correct the multi-image example so its declared inputs advance into usable drafts.
+
+## 2026.12.07.3
+
+- Include the native image-inference operation when preparing a Runware external request without an indexed model schema; honor acquired closed or conflicting schemas and leave upscaler request fields unchanged.
+- Apply the saved-prompt reading scope to verified external prompt amendments. Compare saved catalog selections with current catalog selections, while retaining real changes to service, execution and operation as target changes.
+- At execution, read the complete judgment sections for the saved performance, morphology and finishing choices. Preserve exact-input, authority, transport and recovery contracts; returning to authoring reads the deferred construction sources, and review keeps its own complete scope.
+- Carry the chosen run's captured criteria, subject specification and cited work basis into external source-run upscale drafts. Keep explicit current edits and the generation-only model condition, and bind parent lineage only when the validated upscale source matches the selected candidate. Dispatcher upscale retains its existing schema and behavior.
+
+## 2026.12.07.2
+
+- Derive target-change reading from the same saved selection at issuance and compilation. Treat a first model selection and completion of a previously unanswered operation as such, while retaining comparison requirements for actual model, service or operation changes.
+- Resolve the retained original of an externally executed upscale for finishing comparison, using its captured image-input reference and exact saved bytes. Keep independent first observation separate from the side-by-side review.
+
+## 2026.12.07.1
+
+- Resume the recovered source and retain its existing uncommitted authoring improvements. This release reconstructs missing workflow changes; it is not the absent historical release.
+- Retain explicitly authored generation prompt-category requirements across revisions, selections and upscaling. Check the selected generation model, permit compliant alternatives, and preserve an explicit revocation.
+- Edit several authored choices atomically with inline JSON, and answer a plan's current saved question without a separate hand-written input file. Connect a later upscale item to an earlier selected result.
+- Derive supported external Runware request fields from the selected offering, transfer checked image bytes through the host bridge, and record the returned upload receipt without repeating the remote operation.
+- Open saved external prompts through the ordinary amendment inputs. Preserve retained source bytes, criteria and the current reading requirements.
+- Respect explicit geometry budgets and model-mode grids. Expose the selected controls, source image metadata, original candidate images and a saved-source comparison during finishing review.
+
 ## 2026.12.05.1
 
 - Preserve the selected model's complete recommended positive and negative prompt text in the transported channels. Do not silently drop, truncate or weaken recommendations because of model limits or grammar differences.

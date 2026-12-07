@@ -147,7 +147,7 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
         raise ValueError('the route manifest has no scoped reading owner for ' + operation)
     managed = profile['documents'] if profile is not None else {}
     deferred = profile.get('deferred_documents', {}) if profile is not None else {}
-    if (profile_name == 'amendment' and route == 'generation' and execution == 'dispatcher'
+    if (profile_name == 'amendment' and route == 'generation' and execution in {'dispatcher', 'external'}
             and (authoring_scope['observed_changes'] == ['rendition.passage'] or
                  (authoring_scope['change_scope']['change'] == ['rendition.prompt'] and
                   authoring_scope['observed_changes'] in ([], ['rendition.prompt'])))

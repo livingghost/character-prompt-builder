@@ -65,6 +65,18 @@ class RetargetTests(unittest.TestCase):
         return variation.retarget(self.root,self.run,kwargs.pop('task','retarget/task.json'),
                                   reason='Explicit synthetic comparison of targets.',**kwargs)
 
+    def test_direct_dispatcher_task_rejects_model_outside_explicit_generation_category(self):
+        import production_compiler
+        task = c.load(self.root / 'task.json')
+        task['generation_model_requirements'] = {'prompt_input_modes': ['tag-based']}
+        f.write(self.root / 'task.json', task)
+        compiled = production_compiler.compile_task(self.root, 'task.json')
+        self.assertFalse(compiled.report['publishable'])
+        mismatch = next(item for item in compiled.report['diagnostics']
+                        if item.get('pointer') == '$.generation_model_requirements.prompt_input_modes')
+        self.assertEqual((mismatch['expected'], mismatch['actual']), (['tag-based'], 'descriptive'))
+        self.assertEqual(mismatch['file'], 'task.json')
+
     def editable_target(self):
         import production_inputs
         result = authoring_fixtures.authoring_inputs(self.root, None, 'editor', from_run=self.run,

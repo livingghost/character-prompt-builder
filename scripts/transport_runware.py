@@ -40,6 +40,67 @@ UPLOAD_SOURCE = "bytes"
 STORAGE_HOSTS = frozenset({"mm.runware.ai"})
 
 
+def external_host_fields(model: dict, offering: dict, schema: dict | None) -> dict | None:
+    """Map this offering to the Runware host tool's arguments, without sending.
+
+    The host tool takes the model and model parameters directly. Its explicit
+    imageInference task type also identifies community models that are absent
+    from the host registry. The host owns the generated task UUID.
+    Return no template for incomplete offerings, so their acquired interface
+    remains an explicit authoring choice.
+    """
+    from request_contract import path_parts
+    keys = offering.get('request_keys') or {}
+    operation = model.get('operation_kind', 'generation')
+    if operation not in OPERATIONS:
+        return None
+    if operation == 'upscale' and model.get('supports_guidance_prompt'):
+        return None
+    prompt = (keys.get('prompt') or [None])[0]
+    media_role = ('input image' if operation == 'upscale' else
+                  'reference images' if keys.get('reference images') else
+                  'seed image' if keys.get('seed image') else
+                  'input image' if keys.get('input image') else None)
+    media = (keys.get(media_role) or [None])[0] if media_role else None
+    if (operation == 'upscale' and not media) or (operation != 'upscale' and not prompt):
+        return None
+    parameters = (schema or {}).get('schema', {}).get('properties', {})
+    operation_field = None
+    if operation != 'upscale':
+        # The model-parameter schema is sometimes a closed object which omits
+        # this host envelope field. Include the task type when no schema was
+        # acquired, or when its structural constraints admit the exact value;
+        # never add it to an acquired contract that rejects it.
+        if schema is None:
+            operation_field = ['taskType']
+        else:
+            contract = schema.get('schema')
+            complex_constraints = {'$ref', '$dynamicRef', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then',
+                                   'else', 'dependentSchemas', 'dependentRequired', 'unevaluatedProperties'}
+            if isinstance(contract, dict) and not (set(contract) & complex_constraints):
+                from state_protocol import validate_against_schema
+                schema_keys = ('type', 'properties', 'patternProperties', 'additionalProperties', 'propertyNames')
+                structural = {key: contract[key] for key in schema_keys if key in contract}
+                if not validate_against_schema({'taskType': OPERATIONS[operation]}, structural,
+                                               _root_schema=contract):
+                    operation_field = ['taskType']
+    modes = (offering.get('execution_profile') or {}).get('modes') or {}
+    syntaxes = [value.get('prompt_syntax') for value in modes.values()]
+    syntax = syntaxes[0] if syntaxes and all(value == syntaxes[0] for value in syntaxes) else None
+    result = {'model_field': ['model'], 'prompt_field': path_parts(prompt) if prompt else None,
+              'operation_field': operation_field,
+              'count_field': ['numberResults'] if 'numberResults' in parameters else None,
+              'count': 1,
+              'media_field': path_parts(media) if media else None,
+              'media_array': media_role == 'reference images'}
+    negative = (keys.get('negative prompt') or [None])[0]
+    if negative:
+        result['negative_field'] = path_parts(negative)
+    if syntax is not None and prompt is not None:
+        result['prompt_syntax'] = syntax
+    return result
+
+
 def endpoint(service: dict[str, Any]) -> str:
     """The record's endpoint, only where it is https on the Runware API host."""
     url = str((service.get("endpoint") or {}).get("base_url") or "").strip()

@@ -232,6 +232,32 @@ def _selected_target_identity(root: Path, target: dict, task: dict, external: di
     return result
 
 
+def _baseline_target_identity(root: Path, basis: dict, *, read_source=None) -> dict | None:
+    """Compare with an actual earlier selection, never an unanswered target.
+
+    The saved work basis is available both while issuing an editable reading
+    and while checking its compiled task. An unanswered initial candidate is
+    not evidence of a previous model, while a selected but unreadable baseline
+    remains conservatively unknown.
+    """
+    baseline = basis.get('baseline') or {}
+    previous_task = (baseline.get('authoring') or {}).get('task') or baseline.get('task')
+    if previous_task is None or previous_task.get('execution') not in {'dispatcher', 'external'}:
+        return None
+    try:
+        if baseline.get('authoring') is not None:
+            previous = _selected_target_identity(root, baseline.get('target') or {}, previous_task,
+                                                 baseline.get('external') or {}, read_source=read_source)
+        else:
+            read = read_source or (lambda path: c.read(c.local(root, path)))
+            prior = task_selection(root, previous_task, read)
+            previous = _selected_target_identity(root, prior.get('target') or {}, previous_task,
+                                                 prior.get('external') or {}, read_source=read)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return previous if previous.get('model') is not None or previous.get('service') is not None else None
+
+
 def selection(root: Path, choices: dict, task: dict, *, basis: dict | None = None,
               context: dict | None = None, selected_stage: str | None = None, read_source=None) -> dict:
     """Project the one authored selection into reproducible reading conditions."""
@@ -289,13 +315,31 @@ def selection(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     if 'plot' in documents:
         conditions.add('plot')
     target = choices.get('target') or {}
-    previous = (((context or {}).get('derived_from') or {}).get('source_run') or {}).get('target_identity')
+    saved_identity = (((context or {}).get('derived_from') or {}).get('source_run') or {}).get('target_identity')
+    # A saved external run records its provider wire ID in target_identity,
+    # while its captured editable baseline records the catalog selection.
+    # Compare the like-for-like selection first; the saved run still owns
+    # independently recorded execution, service and operation facts.
+    baseline_identity = _baseline_target_identity(root, basis, read_source=read_source)
+    previous = baseline_identity if baseline_identity is not None else saved_identity
     if previous is not None:
         try:
             from production_target import identity_changed
             now = _selected_target_identity(root, target, task, external, read_source=read_source)
-            changed = (not now.get('model') or not now.get('service')
-                       or identity_changed(previous, now))
+            # A previously unanswered operation is not a different operation.
+            # Compare explicit facts present on both sides; keep an entirely
+            # unreadable prior selection conservative, and require a current
+            # model and service before assuming equality.
+            comparable = {key: value for key, value in now.items()
+                          if value is not None and previous.get(key) is not None}
+            changed = (not (previous.get('model') or previous.get('service'))
+                       or not now.get('model') or not now.get('service')
+                       or identity_changed(previous, comparable))
+            if baseline_identity is not None and saved_identity is not None:
+                saved_facts = {key: value for key, value in now.items()
+                               if key != 'model' and value is not None and saved_identity.get(key) is not None}
+                changed = (changed or not (saved_identity.get('model') or saved_identity.get('service'))
+                           or identity_changed(saved_identity, saved_facts))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             changed = True
         if changed:
@@ -402,23 +446,7 @@ def from_task(root: Path, task: dict, *, read_source=None, retained_inputs=None)
         retained = retained_inputs.captured.references()
         read_source = SavedReferenceReader(retained_inputs.captured, read_source)
     choices = task_selection(root, task, read_source, compare_amend=compare, saved_references=retained)
-    context = None
-    baseline = basis.get('baseline') or {}
-    previous_task = (baseline.get('authoring') or {}).get('task') or baseline.get('task')
-    if previous_task is not None and previous_task.get('execution') in {'dispatcher', 'external'}:
-        try:
-            if baseline.get('authoring') is not None:
-                previous = _selected_target_identity(root, baseline.get('target') or {}, previous_task,
-                                                     baseline.get('external') or {}, read_source=read_source)
-            else:
-                prior = task_selection(root, previous_task, read_source)
-                previous = _selected_target_identity(root, prior.get('target') or {}, previous_task,
-                                                     prior.get('external') or {}, read_source=read_source)
-            context = {'derived_from': {'source_run': {'target_identity': previous}}}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            # An unavailable selected baseline establishes no target equality.
-            context = {'derived_from': {'source_run': {'target_identity': {}}}}
-    result = selection(root, choices, task, basis=basis, context=context, selected_stage='prepare',
+    result = selection(root, choices, task, basis=basis, selected_stage='prepare',
                        read_source=read_source)
     conflicts = production_change_scope.diagnostics(result, basis_path=task.get('work_basis'))
     if conflicts:

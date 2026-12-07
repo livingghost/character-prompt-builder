@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import generation_geometry as geometry  # noqa: E402
 from model_prompt_input_fixtures import prompt_input
 
-EXPECTED_CHECKS = 32
+EXPECTED_CHECKS = 36
 
 # One megapixel with both sides a multiple of 8, the size table published for
 # this lineage. Two rows are labelled 4:3 because the table resolves one of them
@@ -275,6 +275,25 @@ def main() -> int:
             report = json.loads(printed.getvalue())
             check(f"{label} reaches an aspect-ratio service as the ratio the record declares",
                   code == 0 and report["service"]["size_fields"] == {"input.aspect_ratio": "16:9"}, report)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = geometry.main([*selectors, "--model", "fixture-runtime-model", "--ratio", "2:3",
+                                  "--pixels", "2000000", "--multiple", "8"])
+        report = json.loads(printed.getvalue())
+        check("an explicit pixel budget replaces the nominal ratio bucket",
+              code == 0 and report['pixels'] > 1900000 and (report['width'], report['height']) != (832, 1216)
+              and report['sides_are_multiples'], report)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = geometry.main([*selectors, "--model", "fixture-runtime-model", "--ratio", "2:3", "--multiple", "128"])
+        report = json.loads(printed.getvalue())
+        check("an explicit grid rejects an incompatible recorded bucket",
+              code == 1 and not report['sides_are_multiples'] and report['refused_by_the_selected_grid'], report)
+        with contextlib.redirect_stderr(io.StringIO()):
+            check("an explicit budget requires an explicit grid",
+                  refused(lambda: geometry.main([*selectors, "--model", "fixture-runtime-model", "--ratio", "2:3", "--pixels", "2000000"])))
+            check("an explicit size cannot silently discard a pixel budget",
+                  refused(lambda: geometry.main([*selectors, "--model", "fixture-runtime-model", "--width", "832", "--height", "1216", "--pixels", "2000000"])))
 
     passed = sum(1 for row in results if row["passed"])
     report = {"ok": len(results) == EXPECTED_CHECKS and passed == len(results), "checks": len(results),

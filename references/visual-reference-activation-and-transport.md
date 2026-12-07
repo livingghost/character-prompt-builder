@@ -107,8 +107,9 @@ direction while carrying that depiction into the actual input.
    organizing relationships at the chosen degree. Establish any premise needed
    to understand the action, performance or visual construction through the
    actual prompt and supplied media.
-2. Assign the delivered references to their subjects and permitted uses in
-   the authored prompt, guided by the canonical bindings. Express required
+2. Bind the delivered references to their subjects and permitted uses in the
+   canonical reference plan. Add a semantic assignment to the authored prompt
+   when it helps resolve the depiction or a material ambiguity. Express required
    precedence, including the distinction between the source of a subject's
    design and the treatment applied to it here.
 3. Describe target changes as the chosen result. Keep a required exclusion when
@@ -194,7 +195,7 @@ For a target that accepts several images, keep identity, structure, color, and l
 
 Match transport claims to the exact interface:
 
-- When the interface supports several ordered images but no per-image role controls, preserve separate carriers and bind each order position to its prompt clause.
+- When the interface supports several ordered images but no per-image role controls, preserve separate carriers and bind each order position internally. Add a prompt clause when the model needs that order to resolve a subject or role.
 - When it supports role-specific adapters, weights, or controls, map each setting to the same semantic reading; a high weight never grants broader authority.
 - When it accepts only one seed image for image-to-image, treat that input as holistic coupling. Do not claim independent character, pose, and environment control. Use a reviewed single board or one coherent carrier only when the adapter supports it, disclose the reduced control, or stop and revise the plan.
 - When it accepts raster only, rasterize the selected SVG deterministically. Do not send raw SVG, replace it with a nearby artifact, or redraw it from memory.

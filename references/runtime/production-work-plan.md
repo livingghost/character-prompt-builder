@@ -7,6 +7,7 @@ view refresh and work completion through their existing owners.
 
 ## Contents
 
+- [Choose the source](#choose-the-source)
 - [Begin and continue](#begin-and-continue)
 - [Select the commissioned result](#select-the-commissioned-result)
 - [Create several distinct images](#create-several-distinct-images)
@@ -19,6 +20,62 @@ view refresh and work completion through their existing owners.
 - [Finish and recover work](#finish-and-recover-work)
 - [Inspect effort and repeated attempts](#inspect-effort-and-repeated-attempts)
 - [Public request contract](#public-request-contract)
+
+## Choose the source
+
+Select the source that owns the requested continuation before choosing a model
+or opening new inputs.
+
+| Requested work | Plan source |
+| --- | --- |
+| Continue unfinished authoring | The current plan and its exact `choices`; keep its authored content and pending answers. |
+| Start an independent commission | Its actual `request`, with the route and result scope it needs. |
+| Create a new scene or revision from saved work | Its new `request` and the actual `from_run`, using `amend` or `compose` at the scope below. |
+| Select, deliver or adopt an existing result | Its `run` and applicable `candidate`, with the requested result scope. |
+
+When continuing saved production inputs, identify their owning run from the
+recorded candidate and image origin. Inspect that input, including its request,
+source authority, explicit model requirements and prior scene criteria:
+
+```bash
+python scripts/production_workflow.py inspect-inputs --root STUDIO --from-run RUN
+```
+
+An image reference supplies pixels and its authored uses; it does not select a
+saved task contract. A new `compose` request may use that image as a reference
+with its actual identity, style or scene role, without continuing the old task.
+Use `from_run` when the requested work retains that production input. Preserve
+identity, source authority and requirements actually stated for
+the commission at their applicable scopes. A previously selected model or an
+operator's trial setup does not create a commission restriction or a required
+sequence of model types. Correct misrecorded conditions. Record an actual
+requirement change, correction or withdrawal at the
+[target and model-requirement owner](production-authoring.md#select-and-change-the-target);
+set `authoring.task.generation_model_requirements` to `null` to clear a
+withdrawn or mistakenly recorded restriction. The saved source remains intact.
+Choose the current target from
+its documented capabilities and the requirements of the actual operation.
+
+Author the new scene, prompt, reference uses and scene-specific review criteria
+under the current request. An earlier action is not a condition of every later
+picture. Task-specific grants and completed provider claims remain with their
+original operations; assess any continuing grants at their actual scopes.
+
+For a new image continuing a completed source, name the actual later goal and
+request. The source restores its saved inputs, execution kind and target:
+
+```bash
+python scripts/production_workflow.py plan --root STUDIO --from-run RUN --operation amend --request-file next-scene.txt --route generation --scope delivery-only --goal "Create the requested next scene from the saved work." --fresh-context
+```
+
+Use `amend` for changes within the retained identity and source boundary. Use
+`--operation compose` when the request reopens source selection or the whole
+realization; selecting `from_run` still restores that source's applicable task
+requirements. Select an actual target change at its ordinary input owner.
+Several continuing scenes select their own requests and `from_run` values in
+[named items](#create-several-distinct-images). An existing open plan follows
+[its revision procedure](#revise-the-result-or-items); earlier authoring and
+completed results remain available.
 
 ## Begin and continue
 
@@ -65,6 +122,24 @@ After the applicable plan command, continue the result with:
 python scripts/production_workflow.py advance --root STUDIO
 ```
 
+An answer may be supplied in the same continuation call. Use the exact pending
+`current.answer_file` and pass its complete authored object with `--answer-json`:
+
+```bash
+python scripts/production_workflow.py advance --root STUDIO \
+  --answer-file work/plans/PLAN/item-1/candidate.json \
+  --answer-json '{"candidate":1}'
+```
+
+The example selects a candidate only where that is the current answer contract.
+Other phases expose their own required fields. The plan checks that the file
+belongs to a current pending judgment, saves the answer atomically, then continues
+through the existing validation and authority owners. If continuation is
+interrupted after saving, ordinary `advance` uses the same answer. It never
+replaces an unrelated file or a completed plan's historical answer. Large answers
+can still be edited in their existing file; a separate temporary value file is
+unnecessary.
+
 If preparation is blocked after the stage becomes structurally ready, the plan
 shows the actual compilation findings and their input owners before its detailed
 items. Follow the returned `check --choices` action, repair those named fields,
@@ -88,6 +163,10 @@ For new or revised requests, `--feature` is repeatable and `--from-run`,
 meanings. A retained amendment can also declare repeatable `--retain` and
 `--change` owners under [retained amendment scope](production-authoring.md#declare-a-retained-amendment).
 `--goal` supplies the actual new task for later use of completed work.
+For an upscale request, select `--source-image` or `--source-run`, with an optional
+`--source-candidate`, and author `--scale` and `--purpose`. A run without an
+explicit candidate uses its current recorded selection. An unselected run
+returns the selection action instead of choosing its first image.
 Catalog use also names `--registration-file` and `--pack-dir`; requested local
 authored delivery can name `--delivery-path`.
 
@@ -140,6 +219,18 @@ declaration below in a UTF-8 JSON file inside the Studio:
 ```bash
 python scripts/production_workflow.py plan --root STUDIO --file work-request.json
 ```
+
+An upscale item's source can name `source_item` to use an earlier item's selected
+image. For example, its source can contain `request: "finish.txt"`, `route:
+"upscale"`, the chosen `execution`, `model`, `service` and `scale`, and
+`source_item: "initial-image"`. This automatically adds that item's dependency.
+The earlier result must complete with a real image run and an explicit selection.
+The runtime passes that saved run and candidate to the ordinary upscale draft,
+which acquires the stored image and retains its provenance. Candidate absence,
+cycles and unknown item names remain actionable failures. Repeating `advance`
+reuses the registered draft and prepared run; it does not import or generate the
+source again. `source_image`, `source_run` and `source_item` are alternative image
+owners for the new request.
 
 `plan` returns the saved `plan` path. With no `--file`, `advance` selects only
 the active task's bound plan. Retain the returned path to resume a suspended
@@ -289,11 +380,15 @@ commission: `prepared-input` ends at preparation, while `delivery-only` includes
 the actual image result and review. Neither a route nor a count chooses those
 scopes for the author.
 
-This synthetic example uses one shared commission and two explicitly scoped
-items. Replace the focus statements with the actual requested image scopes.
-Keep shared character requirements in their source definition and apply that
-source to each relevant item; an item-specific scene change stays at that
-item's owner.
+This synthetic example uses one shared commission in `request.txt` and two
+item requests. Write `opening-request.txt` and `closing-request.txt` with each
+image's requested scene and the applicable shared conditions from that
+commission. Each item's `request` selects its actual text. The optional
+`focus` selects the work subject: `character` (the default) or
+`supporting-setting` for setting-only work. Put the scene description in the
+item's request and authored depiction. Keep shared character requirements in
+their source definition and apply that source to each relevant item; an
+item-specific scene change stays at that item's owner.
 When splitting a retained multi-scene draft, inspect each item's prompt,
 native request and review criteria as well as its name. Give it only the
 commissioned scene and its actual output count. Apply the shared definition to
@@ -306,6 +401,30 @@ against the commission; copying every scene's hard criteria into every item
 would ask each single image to satisfy the other images' scenes as well.
 Naming separate items does not rewrite those authored inputs.
 
+For new scenes retaining saved production inputs, use the
+[recorded source selection](#choose-the-source) for each item. In the example
+below, replace an item's new-work `source` with the actual retained input and
+that item's new request:
+
+```json
+{
+  "request": "opening-request.txt",
+  "from_run": "RUN",
+  "operation": "amend",
+  "route": "generation"
+}
+```
+
+The closing item selects `closing-request.txt` and its own applicable saved
+run. Both may use the same run. Use `compose` when reopening the broader source
+or realization choices, while keeping `from_run`. Inspect each resulting
+draft's inherited conditions against the current instructions, apply any
+authorized requirement or target change at its owner, and author the item's
+commissioned scene and review basis. A shared image reference alone does not
+carry a saved task's conditions into either item. When the request uses only
+the earlier image as a visual reference, new compose items remain a supported
+choice. The complete new-work declaration is:
+
 ```json
 {
   "goal": "Create the two separate illustrations requested in request.txt",
@@ -313,7 +432,7 @@ Naming separate items does not rewrite those authored inputs.
     {
       "name": "opening",
       "source": {
-        "request": "request.txt", "focus": "The opening illustration requested in the commission",
+        "request": "opening-request.txt", "focus": "character",
         "route": "batch", "execution": "external", "features": ["unlisted-interface"]
       },
       "result": {"scope": "delivery-only"}
@@ -321,7 +440,7 @@ Naming separate items does not rewrite those authored inputs.
     {
       "name": "closing",
       "source": {
-        "request": "request.txt", "focus": "The closing illustration requested in the commission",
+        "request": "closing-request.txt", "focus": "character",
         "route": "batch", "execution": "external", "features": ["unlisted-interface"]
       },
       "result": {"scope": "delivery-only"}

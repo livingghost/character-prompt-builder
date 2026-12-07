@@ -340,8 +340,6 @@ class ReviewTests(ReviewCase):
                 for selected in references['selected_references']:
                     reference = reference_id(selected)
                     address = 'Image {{reference:' + reference + ':attachment_number}}'
-                    if mode == 'single-board':
-                        address += ' at rectangle (left, top, width, height) {{reference:' + reference + ':region}}'
                     prompt += ' Use ' + address + ' for {{reference:' + reference + ':controls}}.'
                 fixtures.write(folder / 'retrieval.json',
                                reference_retrieval(self.root, self.case['task'], prompt, references))
@@ -380,8 +378,9 @@ class ReviewTests(ReviewCase):
                         for path in self.root.rglob('*') if path.is_file()}
         view = workspace.workspace(self.root, self.run, phase='observe', candidate=self.candidate)
         self.assertEqual(set(view), {'phase', 'run', 'candidate', 'instruction'})
+        self.assertNotIn('finishing_comparison', view)
         actual = view['candidate']
-        self.assertEqual(set(actual), {'id', 'evidence_id', 'files', 'media', 'image_export'})
+        self.assertEqual(set(actual), {'id', 'evidence_id', 'files', 'media', 'image_export', 'image_view'})
         self.assertEqual(actual['id'], self.candidate)
         self.assertEqual(actual['evidence_id'], 'candidate')
         self.assertEqual((actual['media']['width'], actual['media']['height']), (32, 32))
@@ -389,13 +388,87 @@ class ReviewTests(ReviewCase):
             raw = Path(item['path']).read_bytes()
             self.assertEqual(c.digest(raw), item['sha256'])
             self.assertEqual(len(raw), item['size'])
+        self.assertEqual(len(actual['image_view']), 1)
+        display = actual['image_view'][0]
+        self.assertEqual(Path(display['path']).suffix, '.png')
+        self.assertEqual(c.digest(Path(display['path']).read_bytes()), actual['files'][0]['sha256'])
         guide = workflow.review_authoring_guide(self.root, self.run, self.candidate)
         evidence = next(item for item in guide['automatic_evidence'] if item['id'] == 'candidate')
         self.assertEqual(actual['image_export'], evidence['image_export'])
         self.assertFalse(actual['image_export']['requires_author_input'])
         self.assertEqual(store.event_rows(self.root, self.run), before)
-        self.assertEqual({path.relative_to(self.root).as_posix(): path.read_bytes()
-                          for path in self.root.rglob('*') if path.is_file()}, before_files)
+        after_files = {path.relative_to(self.root).as_posix(): path.read_bytes()
+                       for path in self.root.rglob('*') if path.is_file()}
+        self.assertEqual({path: after_files[path] for path in before_files}, before_files)
+        self.assertTrue(all(path.startswith('reviews/candidate-images/')
+                            for path in set(after_files) - set(before_files)))
+
+    def test_finishing_comparison_uses_retained_source_and_equal_display_panes(self):
+        import io
+        from types import SimpleNamespace
+        from PIL import Image
+        import production_finishing
+        def png(size, color):
+            output = io.BytesIO()
+            Image.new('RGB', size, color).save(output, format='PNG')
+            return output.getvalue()
+        original, finished = png((40, 60), 'red'), png((80, 120), 'blue')
+        source_hash, result_hash = c.digest(original), c.digest(finished)
+        original_file = self.root / 'upscale-source.png'
+        original_file.write_bytes(original)
+        acquired = {source_hash: original, result_hash: finished}
+        loaded = SimpleNamespace(prepared={'task': {'route': 'upscale'}, 'run': self.run},
+            artifacts={'package.json': {'source': {'path': 'upscale-source.png', 'sha256': source_hash}}},
+            evidence=SimpleNamespace(read=acquired.__getitem__))
+        row = {'data': {'media': {'kind': 'image'}, 'files': [{'sha256': result_hash}]}}
+        original_file.write_bytes(b'Changed after preparation')
+        result = production_finishing.comparison(self.root, loaded, self.candidate, row)
+        self.assertEqual(Path(result['source']['path']).read_bytes(), original)
+        self.assertEqual(Path(result['result']['path']).read_bytes(), finished)
+        with Image.open(result['path']) as compared:
+            self.assertEqual(compared.size, (80, 60))
+            self.assertEqual(compared.getpixel((20, 30)), (255, 0, 0))
+            self.assertEqual(compared.getpixel((60, 30)), (0, 0, 255))
+        self.assertEqual(result['display_pane'], {'width': 40, 'height': 60})
+        self.assertEqual(production_finishing.comparison(self.root, loaded, self.candidate, row), result)
+
+    def test_external_upscale_comparison_reads_the_saved_bound_reference(self):
+        import io
+        from types import SimpleNamespace
+        from PIL import Image
+        import production_finishing
+
+        def png(size, color):
+            output = io.BytesIO()
+            Image.new('RGB', size, color).save(output, format='PNG')
+            return output.getvalue()
+
+        original, finished, replacement = png((40, 60), 'red'), png((80, 120), 'blue'), png((40, 60), 'green')
+        source_hash, result_hash = c.digest(original), c.digest(finished)
+        source_path = self.root / 'external-upscale-source.png'
+        source_path.write_bytes(original)
+        saved_run = self.root / 'retained-external-evidence'
+        c.object_store(saved_run, original)
+        c.object_store(saved_run, finished)
+        loaded = SimpleNamespace(prepared={'task': {'route': 'upscale', 'execution': 'external'}, 'run': self.run},
+            artifacts={}, consumer={'image_input': {'references': [{'id': 'upscale-source',
+                'role': 'upscale-source', 'file': 'external-upscale-source.png', 'sha256': source_hash}]}},
+            evidence=SimpleNamespace(read=lambda digest: c.object_read(saved_run, digest)))
+        row = {'data': {'media': {'kind': 'image'}, 'files': [{'sha256': result_hash}]}}
+        source_path.write_bytes(replacement)
+        with patch('production_store.stable_bytes', side_effect=AssertionError('must not reread the editable source')):
+            result = production_finishing.comparison(self.root, loaded, self.candidate, row)
+        self.assertEqual(result['source']['sha256'], source_hash)
+        self.assertEqual(Path(result['source']['path']).read_bytes(), original)
+        self.assertEqual(Path(result['result']['path']).read_bytes(), finished)
+        self.assertEqual((result['source']['media']['width'], result['source']['media']['height']), (40, 60))
+        self.assertEqual((result['result']['media']['width'], result['result']['media']['height']), (80, 120))
+        with Image.open(result['path']) as compared:
+            self.assertEqual(compared.size, (80, 60))
+            self.assertEqual(compared.getpixel((20, 30)), (255, 0, 0))
+            self.assertEqual(compared.getpixel((60, 30)), (0, 0, 255))
+        loaded.consumer['image_input']['references'].append({'id': 'other', 'sha256': result_hash})
+        self.assertIsNone(production_finishing.comparison(self.root, loaded, self.candidate, row))
 
     def test_candidate_image_export_preserves_saved_pixels_and_excludes_assessment(self):
         loaded = workflow.read_run(self.root, self.run)
@@ -1070,7 +1143,6 @@ class IdentityMediaReviewCase(ReviewCase):
         reference = reference_id(references['selected_references'][0])
         prompt = (self.root / task['delivery']['path']).read_text(encoding='utf-8')
         prompt += (' Use Image {{reference:' + reference + ':attachment_number}}'
-                   ' at rectangle (left, top, width, height) {{reference:' + reference + ':region}}'
                    ' for {{reference:' + reference + ':controls}}.')
         fixtures.write(self.root / task['delivery']['path'], prompt)
         fixtures.write(self.root / 'identity-media-retrieval.json',

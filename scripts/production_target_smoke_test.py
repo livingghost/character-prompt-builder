@@ -12,6 +12,7 @@ from unittest.mock import patch
 import execution_contract as c
 import execution_target
 import generation_payload_builder as builder
+import image_input
 from input_evidence import InputEvidence
 import pack_manager as packs
 from pack_cache import load_runtime_catalog
@@ -202,6 +203,38 @@ class TargetProjectionTests(unittest.TestCase):
             {**before, 'model': fixtures.ALTERNATE_UPSCALE_MODEL_ID})
         self.assertEqual(result['task']['upscale']['service'], 'synthetic')
 
+    def test_mode_geometry_and_scale_choices_use_the_selected_interface(self):
+        from types import SimpleNamespace
+        from PIL import Image
+        import production_target_geometry as sizes
+        from production_report_view import _target_knowledge
+        modes = {}
+        for name, multiple in [('text-to-image', 8), ('image-to-image', 64)]:
+            modes[name] = {'controls': {key: {'status': 'required', 'binding': 'package',
+                'schema': {'type': 'integer', 'multipleOf': multiple}}
+                for key in ('width', 'height')}}
+        resolved = SimpleNamespace(model={'size_hints': {'2:3': '832x1216'}}, offering={
+            'request_keys': {'width': ['width'], 'height': ['height']},
+            'execution_profile': {'modes': modes}})
+        selection = {'execution_mode': 'image-to-image', 'parameters': {'width': 840, 'height': 1216}}
+        geometry = sizes.geometry(resolved, selection, {'authoring': {}})
+        self.assertEqual(geometry['current']['status'], 'refused')
+        self.assertEqual(geometry['current']['problems'][0]['parameter'], 'width')
+        self.assertEqual(geometry['modes']['text-to-image']['width']['schema']['multipleOf'], 8)
+        selection['execution_mode'] = 'text-to-image'
+        self.assertEqual(sizes.geometry(resolved, selection, {'authoring': {}})['current']['status'], 'checked')
+        self.assertEqual(_target_knowledge({'model': 'fixture', 'geometry': geometry})['geometry'], geometry)
+
+        Image.new('RGB', (80, 120), 'blue').save(self.root / 'input.png')
+        upscale = SimpleNamespace(model={'supported_scale_factors': [2, 4, 8]}, offering={
+            'parameter_keys': {'scale': 'scale'}, 'constraints': {'upscale_factor': {'one_of': [2, 4, 8]}},
+            'execution_profile': {'modes': {'upscale': {'controls': {'scale': {
+                'schema': {'type': 'integer', 'enum': [2, 4]}}}}}}})
+        shown = sizes.upscale(upscale, {'authoring': {'upscale': {'source': 'input.png', 'scale_factor': 2}}}, self.reader)
+        self.assertEqual([x['factor'] for x in shown['scale_options']], [2, 4])
+        self.assertEqual(shown['output_dimensions'], {'width': 160, 'height': 240})
+        self.assertEqual((shown['source']['width'], shown['source']['height']), (80, 120))
+
     def test_prepared_and_projected_targets_share_exact_identity(self):
         projected = self.project({'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'})
         current = target.projected_identity(projected)
@@ -286,7 +319,7 @@ class TargetProjectionTests(unittest.TestCase):
             'model_identifier': 'synthetic:alternate', 'operation': 'generate'})
         self.assertEqual(c.decode(result['files']['target/model.json'])['id'], fixtures.ALTERNATE_MODEL_ID)
         self.assertEqual(model['evidence']['sha256'], c.digest(result['files']['target/model.json']))
-        self.assertIsNone(result['resolved_target'].transport)
+        self.assertEqual(result['resolved_target'].transport.__name__, 'transport_synthetic')
         with self.source.using():
             files, trace = external_inputs.build(result['choices']['external'], task, self.reader,
                 self.root, 'built', fixtures.PROMPT.encode(), derived_files=result['files'])
@@ -294,6 +327,30 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(trace['request'], {'model': 'synthetic:alternate', 'prompt': fixtures.PROMPT,
             'count': 2, 'steps': 20})
         self.assertEqual(files['target/model.json'], result['files']['target/model.json'])
+
+    def test_host_request_derives_image_inference_for_unindexed_model_without_schema(self):
+        """The provider host cannot infer an unknown model's task from its ID."""
+        import transport_runware
+        resolved = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
+        host_target = target.AcquiredTarget(resolved.model_id, resolved.model, resolved.offering,
+                                            transport=transport_runware)
+        task = {'route': 'generation', 'execution': 'external'}
+        selection = {'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'}
+        files = {}
+        external = external_inputs.template()
+        external['request'] = {'width': 800, 'height': 640, 'negative_prompt': 'synthetic exclusion'}
+        external = external_inputs.derive_host_choices(external, host_target, 'built', files)
+        external['image_input']['model'] = target._external_model(selection, host_target, 'built', files)
+        with self.source.using():
+            _, report = external_inputs.build(external, task, self.reader, self.root, 'built',
+                                               fixtures.PROMPT.encode(), derived_files=files)
+        self.assertEqual(report['state'], 'materialized')
+        self.assertEqual(report['schema_validation']['mode'], 'bounded-probe')
+        self.assertEqual(report['request']['taskType'], 'imageInference')
+        self.assertEqual(report['request']['model'], resolved.offering['model_identifier'])
+        self.assertEqual(report['request']['prompt'], fixtures.PROMPT)
+        self.assertEqual(report['request']['negative_prompt'], 'synthetic exclusion')
+        self.assertEqual((report['request']['width'], report['request']['height']), (800, 640))
 
     def test_external_evidence_and_native_binding_survive_extraction_and_projection(self):
         (self.root / 'interface.txt').write_text('Explicit synthetic interface evidence.', encoding='utf-8')
@@ -380,7 +437,7 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(model['catalog_model'], fixtures.UPSCALE_MODEL_ID)
         self.assertEqual(model['prompt_input']['mode'], 'none')
         self.assertEqual(result['knowledge']['prompt_input']['mode'], 'none')
-        with self.source.using(), self.assertRaisesRegex(ValueError, 'no instruction prompt surface'):
+        with self.source.using(), self.assertRaisesRegex(ValueError, 'without a prompt surface'):
             external_inputs.build(result['choices']['external'], task, self.reader,
                 self.root, 'built', fixtures.PROMPT.encode(), derived_files=result['files'])
         selected['model']['prompt_input'] = prompt_input('descriptive')
@@ -442,6 +499,86 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(switched['choices']['external']['image_input']['model']['target']['model_identifier'],
             'synthetic:alternate')
         self.assertEqual(switched['choices']['external']['request']['steps'], 20)
+
+
+class CatalogHostTests(unittest.TestCase):
+    """Known offering projection, using local evidence and no provider calls."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        base = Path(cls.temp.name)
+        pack = Path(__file__).resolve().parents[1] / 'packs/commons'
+        identifier = c.load(pack / 'pack.json')['pack_id']
+        settings = packs.default_settings(extra_roots=[pack], state_file=base / 'state.json',
+            cache_dir=base / 'cache', managed_root=base / 'managed', default_enabled_packs=[identifier])
+        packs.save_state(settings.state_file, {'pack_roots': [], 'enabled_packs': [identifier],
+            'disabled_packs': [], 'pack_order': [identifier]})
+        cls.source = CompileRuntime.from_catalog(load_runtime_catalog(settings), settings)
+
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        self.root = Path(self.work.name)
+        self.reader = InputEvidence(self.root)
+
+    def test_real_catalog_generation_derives_host_request_and_keeps_independent_controls(self):
+        task = {'route': 'generation', 'execution': 'external'}
+        external = external_inputs.template()
+        external['request'] = {'width': 1024, 'height': 1024, 'settings': {'quality': 'medium'}}
+        choices = {'target': {'kind': 'catalog', 'model': 'gpt-image-2.5-flare', 'service': 'runware'},
+                   'authoring': {'task': copy.deepcopy(task)}, 'external': external}
+        original = copy.deepcopy(choices)
+        with self.source.using():
+            projected = target.project(choices, task, self.root, self.reader, 'built', source=self.source)
+            self.assertEqual(projected['unresolved'], [])
+            files, report = external_inputs.build(projected['choices']['external'], task, self.reader,
+                self.root, 'built', b'A copper lighthouse on a quiet coast.', derived_files=projected['files'])
+        self.assertEqual(choices, original)
+        self.assertEqual(report['state'], 'materialized')
+        self.assertEqual(report['model']['target']['operation'], 'imageInference')
+        self.assertEqual(report['request']['model'], 'openai:gpt-image@2.5-flare')
+        self.assertEqual(report['request']['positivePrompt'], 'A copper lighthouse on a quiet coast.')
+        self.assertEqual((report['request']['width'], report['request']['height'], report['request']['settings']['quality']),
+                         (1024, 1024, 'medium'))
+        self.assertNotIn('taskType', report['request'])
+        self.assertEqual(report['schema_validation']['mode'], 'target-schema')
+        self.assertEqual(c.decode(files['external-request.json']), report['request'])
+
+    def test_real_catalog_upscale_uses_selected_source_and_prompt_free_schema(self):
+        from PIL import Image
+        image = self.root / 'source.png'
+        Image.new('RGB', (12, 10), 'blue').save(image)
+        media = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+        (self.root / 'upload.json').write_bytes(c.encoded({'mediaUUID': media}))
+        task = {'route': 'upscale', 'execution': 'external'}
+        upscale = {'source': 'source.png', 'scale_factor': 4, 'settings': {}, 'guidance_prompt': None,
+                   'render_intent': {'artifact_type': 'render-intent', 'execution_mode': 'upscale'}}
+        external = external_inputs.template()
+        external['image_input'] = {'artifact_type': 'image-input-plan', 'external_request': None,
+            'references': [{'id': 'upscale-source', 'transport': {'value': media,
+                'evidence': {'path': 'upload.json', 'locator': '$["mediaUUID"]'}}}]}
+        choices = {'target': {'kind': 'catalog', 'model': 'real-esrgan', 'service': 'runware'},
+            'authoring': {'task': copy.deepcopy(task), 'upscale': upscale}, 'external': external}
+        with self.source.using():
+            projected = target.project(choices, task, self.root, self.reader, 'built', source=self.source)
+            self.assertEqual(projected['unresolved'], [])
+            files, report = external_inputs.build(projected['choices']['external'], task, self.reader,
+                self.root, 'built', b'Enlarge the actual selected image.', derived_files=projected['files'])
+            binding = image_input.validate(c.decode(files['image-input.json']), self.root,
+                read=lambda path: (files[path.removeprefix('built/')] if path.startswith('built/')
+                                   else (self.root / path).read_bytes()))
+            image_input.validate_binding(binding)
+        self.assertEqual(report['request'], {'model': 'runware:504@1', 'upscaleFactor': 4,
+                                             'inputs': {'image': media}})
+        self.assertEqual(report['schema_validation']['mode'], 'target-schema')
+        self.assertEqual(report['prompt_check']['state'], 'no-prompt')
+        self.assertEqual(report['references'][0]['sha256'], c.sha256_file(image))
+        invalid = copy.deepcopy(choices)
+        invalid['authoring']['upscale']['scale_factor'] = 3
+        with self.source.using(), self.assertRaisesRegex(Exception, 'scale factor'):
+            target.project(invalid, task, self.root, InputEvidence(self.root), 'other', source=self.source)
 
 
 if __name__ == '__main__':

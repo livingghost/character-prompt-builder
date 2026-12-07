@@ -57,6 +57,35 @@ def resolve_prompt_input(record: Mapping[str, Any]) -> dict[str, Any]:
     return copy.deepcopy(value)
 
 
+def generation_requirement_mismatch(task: Mapping[str, Any], record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Compare a commissioned category against the actual generation model.
+
+    The task owns the requirement. Never derive it from the selected model,
+    the wording of a request, or an upscale target. Unknown model evidence is
+    not proof that it satisfies an explicit category requirement.
+    """
+    requirement = task.get('generation_model_requirements')
+    if (requirement is None or task.get('artifact') != 'image'
+            or task.get('execution') not in {'dispatcher', 'external'} or task.get('route') == 'upscale'):
+        return None
+    allowed = requirement['prompt_input_modes']
+    actual = resolve_prompt_input(record)['mode']
+    return None if actual in allowed else {'expected': list(allowed), 'actual': actual}
+
+
+def require_generation_model(task: Mapping[str, Any], record: Mapping[str, Any], *, file: str | None = None) -> None:
+    mismatch = generation_requirement_mismatch(task, record)
+    if mismatch is not None:
+        from production_diagnostics import ProductionError
+        raise ProductionError('INPUT_CONSISTENCY_ERROR',
+            'The selected image generation model does not establish the commissioned prompt-input category.',
+            phase='target-contract', file=file, pointer='$.generation_model_requirements.prompt_input_modes',
+            required_action='Select a generation target whose documented prompt_input.mode is one of the '
+                'allowed categories in authoring.task.generation_model_requirements.prompt_input_modes. '
+                'If the commission has changed, edit that requirement at its authored owner using the new instructions.',
+            **mismatch)
+
+
 def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict[str, Any]:
     """Turn documented choices into writing instructions, not an exclusivity claim."""
     mode = value["mode"]

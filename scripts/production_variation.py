@@ -170,6 +170,9 @@ def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dic
     root = c._root(root)
     source = read_run(root, run)
     task = source.prepared['task']
+    if task['execution'] == 'external' and task.get('route') != 'upscale':
+        return _external_prompt_draft(root, source, destination, reading_options=reading_options,
+                                      reason=reason, task_id=task_id)
     plan = source.artifacts.get('execution-plan.json') or {}
     if task['execution'] != 'dispatcher' or 'prompt' not in plan.get('mutable_fields', {}):
         raise ProductionError('VARIANT_NOT_APPLICABLE', 'The selected run has no editable dispatcher prompt.',
@@ -209,6 +212,59 @@ def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dic
                                             reading_options, draft=result, reason=reason, task_id=task_id)
     c.atomic(target, prompt)
     return result
+
+
+def _external_prompt_draft(root: Path, source, destination: str, *, reading_options: dict,
+                           reason: str | None, task_id: str | None) -> dict:
+    """Open external wording through its ordinary saved-input amendment owner."""
+    import production_inputs
+    import production_choice_edits
+    import route_reading
+    from cli_invocation import python_argv, shown
+    from production_saved_inputs import CapturedInputs, SavedReferenceReader
+
+    target = c.local(root, destination, exists=False)
+    if root / 'work' not in target.parents:
+        raise ValueError('Choose a new editable prompt file under the Studio work directory.')
+    if target.exists():
+        raise FileExistsError(f'{destination} already exists; inspect its registered draft or select a new prompt path.')
+    out_dir = target.with_name(target.stem + '-inputs').relative_to(root).as_posix()
+    # Read the retained prompt before opening a new draft. Missing or invalid
+    # retained bytes must not leave a misleading new authoring branch.
+    captured = CapturedInputs(root, source)
+    read = SavedReferenceReader(captured, captured.bytes)
+    task = source.prepared['task']
+    prompt = read(task['delivery']['path'])
+    prompt_text = prompt.decode('utf-8')
+    draft = production_inputs.draft_inputs(root, None, out_dir,
+        from_run=source.prepared['run'], task_id=task_id, operation='amend', stage='rendition',
+        change_scope={'change': ['rendition.prompt'], 'retain': []})
+    choices_path = (Path(out_dir) / 'choices.json').as_posix()
+    choices = c.load(c.local(root, choices_path))
+    selector = copy.deepcopy(choices['authoring']['delivery'])
+    selector.pop('content', None)
+    selector.pop('field', None)
+    selector['file'] = destination
+    c.atomic(target, prompt)
+    production_choice_edits.edit_choices(root, choices_path, '/authoring/delivery', value=selector)
+    inspection = production_inputs.inspect_inputs(root, choices_path=choices_path)
+    preview_argv = python_argv(Path(__file__).with_name('production_workflow.py'),
+                              'check', '--root', str(root), '--choices', choices_path)
+    inspect_argv = python_argv(Path(__file__).with_name('production_workflow.py'),
+                              'inspect-inputs', '--root', str(root), '--choices', choices_path)
+    result = {'ok': True, 'state': 'prompt-draft', 'draft_file': destination,
+        'choices_file': choices_path, 'source_run_id': source.prepared['run'], 'prompt_source': prompt_text,
+        'authoring_work': draft['authoring_work'], 'criteria': task['criteria'],
+        'formal_run_created': False, 'external_effect': False,
+        'next_actions': inspection.get('next_actions', []),
+        'next_action': {'argv': inspect_argv, 'shown': shown(inspect_argv),
+            'reason': 'Continue the registered external amendment, including its current reading and authored files.'},
+        'preview_action': {'argv': preview_argv, 'shown': shown(preview_argv),
+            'reason': 'After editing the selected prompt, follow the current reading and stage actions through prepare, '
+                      'then check the ordinary external request.'}}
+    if reason:
+        result['reason'] = reason
+    return route_reading.decorate_context(result, **reading_options)
 
 
 def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bool = False,

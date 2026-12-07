@@ -53,13 +53,22 @@ class AmendmentProfileTests(unittest.TestCase):
                 self.assertEqual(source['sections'], [section.metadata() for section in routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path).sections])
 
     def test_reference_changes_read_acquisition_coverage_and_transport(self):
-        result = self.resolve(['references'])
-        self.assertIn('acquire-a-production-source',
-                      self.sections(result, 'references/runtime/production-authoring'))
-        selected = self.sections(result, 'references/runtime/reference-delivery')
-        self.assertTrue({'selection-and-authority', 'reference-identities-and-coverage',
-                         'bind-the-actual-transport', 'retain-source-and-carrier-evidence'} <= selected)
-        self.assertNotIn('templates/narrative/design/design-template', result['section_owners'])
+        path = 'references/runtime/reference-delivery'
+        original = routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path)
+        transport = {'bind-the-actual-transport', 'retain-source-and-carrier-evidence'}
+        for stage in ('depiction', 'rendition', 'prepare'):
+            with self.subTest(stage=stage):
+                result = self.resolve(['references'], stage=stage)
+                self.assertIn('acquire-a-production-source',
+                              self.sections(result, 'references/runtime/production-authoring'))
+                selected = self.sections(result, path)
+                self.assertTrue({'selection-and-authority', 'reference-identities-and-coverage'} <= selected)
+                self.assertEqual(selected & transport, transport if stage == 'prepare' else set())
+                self.assertEqual('author-the-consumed-reference-direction' in selected, stage != 'depiction')
+                source = next(row for row in result['reads'] if row['document_id'] == path)
+                for section in source['sections']:
+                    self.assertEqual(section, original.section(section['section_id']).metadata())
+                self.assertNotIn('templates/narrative/design/design-template', result['section_owners'])
 
     def test_numeric_controls_do_not_reopen_writing_or_finishing(self):
         features = [*self.features, 'finishing']
@@ -92,14 +101,24 @@ class AmendmentProfileTests(unittest.TestCase):
                 self.assertIn('feature:finishing', explicit['read_owners'][path])
 
     def test_retarget_selects_new_target_and_wording_dependencies(self):
-        result = self.resolve(['target'], features=[*self.features, 'gpt-image'])
-        self.assertIn('select-and-change-the-target',
-                      self.sections(result, 'references/runtime/production-authoring'))
-        self.assertIn('compare-inputs-and-change-the-target',
-                      self.sections(result, 'references/runtime/model-evidence'))
-        self.assertIn('references/runtime/prompt-writing-guide', result['section_owners'])
-        self.assertIn('bind-the-actual-transport',
-                      self.sections(result, 'references/runtime/reference-delivery'))
+        path = 'references/runtime/prompt-writing-guide'
+        original = routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path)
+        for stage in ('depiction', 'rendition', 'prepare'):
+            with self.subTest(stage=stage):
+                result = self.resolve(['target'], stage=stage, features=[*self.features, 'gpt-image'])
+                self.assertIn('select-and-change-the-target',
+                              self.sections(result, 'references/runtime/production-authoring'))
+                self.assertIn('compare-inputs-and-change-the-target',
+                              self.sections(result, 'references/runtime/model-evidence'))
+                self.assertIn('read-the-models-guidance',
+                              self.sections(result, 'references/runtime/render-contract'))
+                if stage == 'depiction':
+                    self.assertNotIn(path, result['section_owners'])
+                else:
+                    source = next(row for row in result['reads'] if row['document_id'] == path)
+                    self.assertEqual(source['sections'], [section.metadata() for section in original.sections])
+                self.assertEqual('bind-the-actual-transport' in
+                    self.sections(result, 'references/runtime/reference-delivery'), stage == 'prepare')
 
     def test_recording_keeps_provenance_without_prompt_development(self):
         result = self.resolve(['recording.slot'], stage='prepare')
@@ -124,10 +143,26 @@ class AmendmentProfileTests(unittest.TestCase):
         self.assertEqual(len(actual), len(set(actual)))
 
     def test_stage_selection_alone_does_not_add_unchanged_design_work(self):
-        selections = [self.resolve(['depiction.view'], stage=stage)['reads']
-                      for stage in ('definition', 'depiction', 'rendition')]
-        self.assertEqual(selections[0], selections[1])
-        self.assertEqual(selections[1], selections[2])
+        path = 'references/runtime/production-direction'
+        original = routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path)
+        construction = {'translate-established-facts-into-the-current-appearance', 'choose-the-expression',
+                        'choose-framing-from-the-intended-effect', 'record-the-production-direction'}
+        transfer = {'carry-the-chosen-depiction-into-the-input', 'keep-authoring-context-out-of-consumer-instructions'}
+        for stage in ('definition', 'depiction', 'rendition', 'prepare'):
+            with self.subTest(stage=stage):
+                result = self.resolve(['depiction.view'], stage=stage)
+                self.assertNotIn('templates/narrative/design/design-template', result['section_owners'])
+                self.assertNotIn('references/species-architecture', result['section_owners'])
+                selected = self.sections(result, path)
+                self.assertNotIn('establish-the-character-for-this-use', selected)
+                self.assertEqual(selected & construction,
+                                 construction if stage in ('definition', 'depiction') else set())
+                self.assertEqual(selected & transfer, transfer if stage in ('rendition', 'prepare') else set())
+                self.assertIn('identity-obligations-for-the-current-view',
+                              self.sections(result, 'references/character-identity-contract'))
+                source = next(row for row in result['reads'] if row['document_id'] == path)
+                for section in source['sections']:
+                    self.assertEqual(section, original.section(section['section_id']).metadata())
 
     def test_compose_still_selects_the_full_definition_and_costs_are_separate(self):
         scope = self.scope(['definition'], stage='definition')

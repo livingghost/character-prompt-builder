@@ -253,20 +253,8 @@
               ]
             },
             "prompt_field": {
-              "type": "array",
-              "items": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                ]
-              },
-              "minItems": 1
+              "$ref": "#/$defs/nullable-field-path",
+              "description": "The actual prompt field, or null for a model with no prompt input."
             },
             "reference_text": {
               "type": "object",

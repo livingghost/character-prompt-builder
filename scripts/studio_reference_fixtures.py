@@ -201,8 +201,6 @@ def reference_task(case) -> tuple[str, dict]:
     task = copy.deepcopy(case.task)
     reference = reference_id(refs['selected_references'][0])
     address = 'Image {{reference:' + reference + ':attachment_number}}'
-    if refs['transport_mode'] == 'single-board':
-        address += ' at rectangle (left, top, width, height) {{reference:' + reference + ':region}}'
     prompt = (root / task['delivery']['path']).read_text(encoding='utf-8')
     prompt += ' Use ' + address + ' for {{reference:' + reference + ':controls}}.'
     task['delivery']['path'] = 'reference-prompt.txt'

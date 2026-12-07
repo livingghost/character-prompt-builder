@@ -254,6 +254,24 @@ class SourceAcquisitionTests(SourceAcquisitionFixture, unittest.TestCase):
     def acquire(self):
         return acquisition.acquire_source(self.root, self.choices_path, self.row_path)
 
+    def test_acquired_image_reports_actual_format_dimensions_and_embedded_metadata(self):
+        from PIL import Image, PngImagePlugin
+        image = Image.new('RGB', (35, 27), 'blue')
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text('parameters', 'Steps: 30, Sampler: Euler')
+        path = self.root / 'reference.data'
+        image.save(path, format='PNG', pnginfo=metadata)
+        raw = path.read_bytes()
+        row = source_row(path='reference.data', role='reference')
+        row.pop('identity')
+        (self.root / self.row_path).write_bytes(c.encoded(row))
+        report = self.acquire()
+        details = report['acquired']['image']
+        self.assertEqual(details['media_type'], 'image/png')
+        self.assertEqual((details['media']['width'], details['media']['height']), (35, 27))
+        self.assertEqual(details['embedded']['text']['parameters']['value'], 'Steps: 30, Sampler: Euler')
+        self.assertEqual(core.source_bytes(c.load(self.root / self.basis_path)['sources']['design']), raw)
+
     def concurrent_acquisitions(self, rows):
         processes = []
         try:

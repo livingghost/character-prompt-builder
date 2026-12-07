@@ -185,8 +185,8 @@
         },
         {
           "section_id": "discover-input-structures",
-          "sha256": "cd9fb0f4c6ce5b368180f81340faf3d1d63af783dd7986cf875b4750136fdaa1",
-          "size": 3258
+          "sha256": "24c9bf406ef55093a9399c7d0cb83ded67dbbb8711262a1b65d11244122c1c5d",
+          "size": 3541
         },
         {
           "section_id": "select-a-production-specification",
@@ -235,8 +235,8 @@
         },
         {
           "section_id": "acquire-a-production-source",
-          "sha256": "d79a05f80fe19f8cb4dd80278fd1ba5252fac46db8b06911271324e985adc989",
-          "size": 3245
+          "sha256": "1c1866fd2b1695e84212e8b34bd51d6df89cf2432e4e7476e92c648e7a6ed95d",
+          "size": 3557
         },
         {
           "section_id": "read-an-input-summary",
@@ -245,8 +245,8 @@
         },
         {
           "section_id": "select-and-read-the-current-knowledge",
-          "sha256": "2b20d2ef49df20a99c1473be00a228d13c93f1f94b61e1de796cf7131b01151c",
-          "size": 2935
+          "sha256": "ae5d5b54781dd142080969e2979c5a1ebb02b123c6674819e51c4b4b66be26f1",
+          "size": 3163
         },
         {
           "section_id": "read-the-required-source-bodies",
@@ -270,8 +270,8 @@
         },
         {
           "section_id": "preserve-reading-scope-and-evidence",
-          "sha256": "4ec06f29266a9f93a83eaa33d5756c1aa61f3d5598866065cf0d0b5fd47ff4d3",
-          "size": 1317
+          "sha256": "cff9bf958c242436f896909e7a71a47a7489ae72d4bf4f7a16a135fa81f74fec",
+          "size": 1866
         },
         {
           "section_id": "reuse-complete-knowledge-in-this-context",
@@ -310,8 +310,8 @@
         },
         {
           "section_id": "prepare-an-enlargement",
-          "sha256": "a16530b0dcfa4dd3bad7010b202d67ce76ea2846152f36e21b79d91ee1d336bb",
-          "size": 2033
+          "sha256": "a23f84b9d148971e07040a259bf05e60f2d6f0816b34ab767746cb72df120f09",
+          "size": 3013
         },
         {
           "section_id": "start-an-existing-image-edit",
@@ -335,8 +335,8 @@
         },
         {
           "section_id": "select-and-change-the-target",
-          "sha256": "e38e91423a7220060a5f314740c4b76637fc011936ea59f920db5382806b9bdd",
-          "size": 3082
+          "sha256": "9bb6a4656cc872a5d62924303856a62a2821e5914449e81d059583194802de5d",
+          "size": 4591
         },
         {
           "section_id": "keep-branches-and-reopen-completed-work",
@@ -535,8 +535,8 @@
         },
         {
           "section_id": "rendered-reference-identity-transfer",
-          "sha256": "06720896ba725341c38512c7993126481f1ca53c0990528a282bb4f9be8647a9",
-          "size": 3315
+          "sha256": "607f62dbfae0d8edc0ad932f68f205f581c5293632300dbfbd56f4b225466f68",
+          "size": 3499
         },
         {
           "section_id": "reference-selection-and-materialization",
@@ -710,8 +710,8 @@
         },
         {
           "section_id": "carry-the-construction-into-supported-means",
-          "sha256": "55da3300057fa01e29eeb74ceb54230decd1b3981c82b0382021068bbcdbeb43",
-          "size": 9930
+          "sha256": "bff83f9bfc82b8f3c92facae212b941d088dc7c7369605aeee39cb852dcb7df3",
+          "size": 11140
         },
         {
           "section_id": "describe-the-intended-result-first",
@@ -727,6 +727,11 @@
           "section_id": "controlled-comparison",
           "sha256": "abcc83ed4899038e5b5c2313878309d8ba8175f0d3788b6b6f9f155568dcf5e6",
           "size": 506
+        },
+        {
+          "section_id": "full-body-pose-face-style-risk",
+          "sha256": "bc3cb191edd222ac86dba02562906a5ca41aa1ab42374bff96044bcba0feb65d",
+          "size": 1630
         },
         {
           "section_id": "read-the-rendition-back-before-it-is-sent",
@@ -825,13 +830,13 @@
         },
         {
           "section_id": "author-the-consumed-reference-direction",
-          "sha256": "065900e5bf79db63ebb3188d552bc7ec6389514f98adc153a4246e06259d8f11",
-          "size": 4061
+          "sha256": "44c558753a5be896034df4fbc922d75bed61f8793555a58d1946e60ccfeff40d",
+          "size": 3921
         },
         {
           "section_id": "bind-the-actual-transport",
-          "sha256": "6d105f59cfed0e2003cbc6bd175a5fd3c8da9e846ca48678f588136477cf7ed7",
-          "size": 4457
+          "sha256": "895eb2a5ced42143615d3408a950f4fa808c39210cc6f3718e1d989f8931f812",
+          "size": 4543
         },
         {
           "section_id": "bind-a-hosted-carrier-url",
@@ -885,8 +890,8 @@
         },
         {
           "section_id": "apply-the-authors-model-selection-preferences",
-          "sha256": "edfbdf3caef0c3f420b0505b98236d8df5485b9590ed5b3adbf50d628bd00fcb",
-          "size": 5857
+          "sha256": "c900dc55364a62ff49cbc8efcfc66f29669ae148daa1d9db11c6852adc340eee",
+          "size": 6613
         },
         {
           "section_id": "declare-controls-by-operation",
@@ -1027,19 +1032,19 @@
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-writing-guide/guide.json",
-      "sha256": "fb34eb165de1562b7e9b754abb97237d92b18877980a5749fcd16a222f8204ba",
+      "sha256": "a13050d4114713d5e29e71886dc54be8ee0b694e3e855c572790a67c1cc77533",
       "dialect": null
     },
     "prompt-dialects": {
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-dialects/dialects.json",
-      "sha256": "800446bcb0ef98fc7ccb1d8ebb8e6f7426a78f64806bf1e1d96c25df0bd56f4e",
+      "sha256": "f0d3e971d5e99722b62efa934d7d062a72bb966abdbeac54720fa1fa6c63efed",
       "dialect": null
     }
   },
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "2a90957d3b9b065afa762ea37e44a4ee"
+  "reading_key": "c792397df2a5e05840ce1b82fb443ba6"
 }

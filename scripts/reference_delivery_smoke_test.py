@@ -82,13 +82,14 @@ class ReferenceDeliveryTests(unittest.TestCase):
         self.assertIsNone(unresolved['slots'][0]['selected_controls'])
         self.assertIn('target camera framing and crop', unresolved['slots'][0]['available_controls'])
 
-    def test_locators_alone_do_not_deliver_selected_contributions(self):
+    def test_reference_direction_is_optional(self):
         from model_rendition import resolve_reference_text
-        from production_diagnostics import ProductionError
-        with self.assertRaises(ProductionError) as caught:
-            resolve_reference_text('Use Image {{reference:subject:attachment_number}}.',
-                d.bindings('multi-image', self.rows[:1]))
-        self.assertEqual(caught.exception.diagnostic.code, 'REFERENCE_TEXT_UNRESOLVED')
+        rows = d.bindings('multi-image', self.rows[:1])
+        located = resolve_reference_text('Use Image {{reference:subject:attachment_number}}.', rows)
+        self.assertEqual(located['text'], 'Use Image 1.')
+        direct = resolve_reference_text('A tiger seated in a quiet hallway.', rows)
+        self.assertEqual(direct['text'], 'A tiger seated in a quiet hallway.')
+        self.assertEqual(direct['trace'], [])
 
     def test_reordering_and_deduplication_rebind_stable_uses_in_authored_relation(self):
         from model_rendition import resolve_reference_text
@@ -102,19 +103,21 @@ class ReferenceDeliveryTests(unittest.TestCase):
         shared = resolve_reference_text(source, d.bindings('multi-image', self.rows))
         self.assertEqual(shared['text'], 'Use enduring shape from Image 1 within spatial arrangement from Image 1.')
 
-    def test_board_scope_consumes_actual_region_with_author_owned_syntax(self):
-        from model_rendition import resolve_reference_text
-        source = ('Image {{reference:subject:attachment_number}} ({{reference:subject:region}}): '
-                  '{{reference:subject:controls}}; Image {{reference:space:attachment_number}} '
-                  '(x={{reference:space:x}}, y={{reference:space:y}}, w={{reference:space:width}}, '
-                  'h={{reference:space:height}}): {{reference:space:controls}}.')
-        rows = d.bindings('single-board', self.rows, self.board)
-        result = resolve_reference_text(source, rows)
-        self.assertEqual(result['text'], 'Image 1 (0, 0, 100, 100): enduring shape; '
-            'Image 1 (x=100, y=0, w=100, h=100): spatial arrangement.')
+    def test_board_coordinates_stay_internal_and_coordinate_markers_are_rejected(self):
+        from model_rendition import reference_text_slots, resolve_reference_text
         from production_diagnostics import ProductionError
-        with self.assertRaises(ProductionError):
-            resolve_reference_text(source.replace('{{reference:subject:region}}', 'top panel'), rows)
+        rows = d.bindings('single-board', self.rows, self.board)
+        self.assertEqual(rows[1]['region_pixels'], {'x': 100, 'y': 0, 'width': 100, 'height': 100})
+        slots = reference_text_slots(rows)
+        for slot in slots:
+            self.assertEqual(set(slot['values']), {'attachment_number', 'controls', 'must_not_control'})
+            self.assertNotIn('required', slot)
+        direct = resolve_reference_text('tiger, wolf, hallway', rows)
+        self.assertEqual(direct['text'], 'tiger, wolf, hallway')
+        for field in ('region', 'x', 'y', 'width', 'height'):
+            with self.subTest(field=field), self.assertRaises(ProductionError) as caught:
+                resolve_reference_text('{{reference:subject:' + field + '}}', rows)
+            self.assertEqual(caught.exception.diagnostic.code, 'REFERENCE_TEXT_GEOMETRY_NOT_PERMITTED')
 
     def test_target_expressions_and_explicit_exceptions_preserve_authored_grammar(self):
         from reference_contract import authority_for
@@ -128,9 +131,8 @@ class ReferenceDeliveryTests(unittest.TestCase):
         explicit = source + '; leave {{reference:subject:must_not_control}} with the scene.'
         self.assertIn(', '.join(rows[0]['must_not_control']), resolve_reference_text(explicit, rows)['text'])
 
-    def test_only_selected_text_channel_requires_scope_consumption(self):
+    def test_reference_direction_is_optional_in_every_text_channel(self):
         from model_rendition import resolve_reference_channels, validate_reference_channels
-        from production_diagnostics import ProductionError
         rows = d.bindings('multi-image', self.rows[:1])
         source = 'Image {{reference:subject:attachment_number}} supplies {{reference:subject:controls}}.'
         result = resolve_reference_channels({'prompt': 'Working draft.', 'integrated_prompt': source}, rows,
@@ -138,9 +140,10 @@ class ReferenceDeliveryTests(unittest.TestCase):
         self.assertEqual(result['selected_channel'], 'integrated_prompt')
         self.assertEqual(result['channels']['integrated_prompt']['text'], 'Image 1 supplies enduring shape.')
         validate_reference_channels(result, rows, reference_mode='authored-rendition', negative_transport='integrated-critical')
-        with self.assertRaises(ProductionError):
-            resolve_reference_channels({'prompt': source, 'integrated_prompt': 'Unused scopes.'}, rows,
-                reference_mode='authored-rendition', negative_transport='integrated-critical')
+        unused = resolve_reference_channels({'prompt': source, 'integrated_prompt': 'Unused scopes.'}, rows,
+            reference_mode='authored-rendition', negative_transport='integrated-critical')
+        self.assertEqual(unused['channels']['integrated_prompt']['text'], 'Unused scopes.')
+        validate_reference_channels(unused, rows, reference_mode='authored-rendition', negative_transport='integrated-critical')
         changed = copy.deepcopy(result)
         changed['channels']['integrated_prompt']['text'] = 'Image 1 supplies every feature.'
         with self.assertRaises(ValueError):

@@ -453,7 +453,8 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
                      requires=['task-contract'], file=task_path, pointer=pointer)
     if task.get('image_input'):
         import image_input
-        checks.check('image-input', lambda: bounded(image_input.task_binding, 'image_input'),
+        checks.check('image-input', lambda: bounded(
+            lambda base, value, add: image_input.task_binding(base, value, add, task_file=task_path), 'image_input'),
                      requires=['task-contract', dependency('$.image_input')],
                      file=task['image_input'], pointer='$.image_input')
     if task.get('semantic_edit'):
@@ -590,6 +591,8 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
         result=builder.resolve_target(values['model'],selected['service'],source=runtime_source)
         if result.offering is None or result.service is None:
             raise ProductionError('MODEL_PROFILE_MISSING','The declared target has no selected offering or service.',phase='runtime-resolution')
+        from model_prompt_input import require_generation_model
+        require_generation_model(task, result.model, file=task_path)
         return result
     def preflight():
         from reference_plan_runtime import preflight_dependencies, DependencyPreflightError

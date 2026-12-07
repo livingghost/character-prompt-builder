@@ -125,6 +125,55 @@ class PlanProjectionCases(unittest.TestCase):
         self.assertEqual(diagnostic['item'], 'invalid')
         self.assertFalse((self.root / 'work').exists())
 
+    def test_scene_prose_in_focus_is_rejected_before_opening_single_or_multiple_work(self):
+        import work_ledger
+        source = {'request': 'request.txt', 'route': 'generation', 'execution': 'external',
+                  'focus': 'The opening illustration requested in the commission'}
+        result = {'scope': 'delivery-only'}
+        requests = [
+            {'source': source, 'result': result},
+            {'items': [
+                {'name': 'first', 'source': {**source, 'focus': 'character'}, 'result': result},
+                {'name': 'second', 'source': source, 'result': result},
+            ]},
+        ]
+        for request in requests:
+            with self.subTest(request=request), self.assertRaisesRegex(ValueError, 'focus'):
+                plans.create(self.root, request=request)
+            self.assertIsNone(work_ledger.read_current(self.root))
+            self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_two_image_requests_advance_into_separate_character_drafts(self):
+        import studio_workspace
+        studio_workspace.init(self.root, 'two-scenes', 'Synthetic two-scene commission')
+        requests = {
+            'opening': 'A courier in a green coat unfolds a map beside the station clock.\n',
+            'closing': 'The same courier in the same green coat folds the map aboard a train.\n',
+        }
+        items = []
+        for name, request in requests.items():
+            path = name + '-request.txt'
+            f.write(self.root / path, request)
+            items.append({'name': name, 'source': {'request': path, 'focus': 'character',
+                'route': 'batch', 'execution': 'external', 'features': ['unlisted-interface']},
+                'result': {'scope': 'delivery-only'}})
+        created = plans.create(self.root, request={'goal': 'Create the two commissioned courier scenes.',
+                                                   'items': items})
+        report = plans.advance(self.root, created['plan'])
+        self.assertEqual({item['name'] for item in report['items']}, set(requests))
+        choices_paths = set()
+        for item in report['items']:
+            self.assertEqual(item['phase'], 'authoring', item)
+            self.assertEqual(item['state'], 'needs-input', item)
+            current = item['current']
+            self.assertEqual(current['inspection']['authoring_stage']['stage'], 'definition')
+            choices_paths.add(current['choices'])
+            basis = c.load(self.root / Path(current['choices']).parent / 'work-basis.json')
+            self.assertEqual(basis['focus'], 'character')
+            self.assertEqual(basis['request'], requests[item['name']])
+        self.assertEqual(len(choices_paths), 2)
+        self.assertEqual(store.runs(self.root, task_id=created['task_id']), [])
+
     def test_nested_owner_reports_stay_compact_and_every_action_reference_resolves(self):
         status = report_cases.long_authoring_status()
         inspection = status['current_task']['authoring']
@@ -241,7 +290,7 @@ class PlanProjectionCases(unittest.TestCase):
         # The explicit declaration controls the result; route and request prose
         # do not silently create items or authorize image execution.
         self.assertEqual(list(c.load(self.root / path)['items']), ['item-1'])
-        multi = {'items': [{'name': name, 'source': {**source, 'focus': name + ' scene'},
+        multi = {'items': [{'name': name, 'source': {**source, 'focus': 'character'},
                             'result': {'scope': 'delivery-only'}} for name in ('opening', 'middle', 'closing')],
                  'work_steps': request['work_steps']}
         for revised_request in ({**request, 'result': {'scope': 'delivery-only'}}, multi):

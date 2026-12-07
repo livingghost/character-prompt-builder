@@ -34,7 +34,7 @@ TASK_META = {'task_id', 'production_id', 'authority', 'route_reading', 'work_bas
              'authored_basis', 'execution_decisions', 'delivery', 'generation', 'image_input', 'authored', 'upscale'}
 TASK_DEPICTION = {'direction', 'criteria', 'world_views', 'moment_views', 'scene_materials'}
 TASK_KNOWN = TASK_META | TASK_DEPICTION | {'sources', 'recording', 'route', 'features',
-    'artifact', 'execution', 'semantic_edit', 'upload_sources'}
+    'artifact', 'execution', 'semantic_edit', 'upload_sources', 'generation_model_requirements'}
 
 
 def validate_change_scope(value: dict | None) -> None:
@@ -123,7 +123,8 @@ def _external_owners(root: Path, external: dict, *, read_source=None, retained=F
     if isinstance(plan, str):
         plan = c.decode(_read(root, plan, read_source))
     if not isinstance(plan, dict):
-        return {'controls': None, 'negative': None, 'wording_fields': None, 'target': None, 'transport': None}
+        return {'controls': None, 'negative': None, 'wording_fields': None, 'target': None,
+                'transport': None, 'vocabulary_record': None}
     binding = plan.get('external_request') or {}
     request = copy.deepcopy(external.get('request'))
     if request is None:
@@ -146,11 +147,14 @@ def _external_owners(root: Path, external: dict, *, read_source=None, retained=F
     if reference_text is not None and binding.get('negative_field') is not None:
         negative = reference_text['channels']['negative_prompt']['source_text']
     target = {key: copy.deepcopy(binding[key]) for key in
-        ('model_field', 'model_identity', 'operation_field', 'schema', 'syntax', 'vocabulary_record') if key in binding}
-    for key in ('schema', 'vocabulary_record'):
+        ('model_field', 'model_identity', 'operation_field', 'schema', 'syntax') if key in binding}
+    for key in ('schema',):
         if key in target:
             target[key] = _evidence(root, target[key], external.get('source_files') or {},
                                     read_source=read_source, retained=retained)
+    vocabulary = binding.get('vocabulary_record')
+    vocabulary = (_evidence(root, vocabulary, external.get('source_files') or {},
+                            read_source=read_source, retained=retained) if vocabulary is not None else None)
     if isinstance(target.get('model_identity'), dict) and 'evidence' in target['model_identity']:
         target['model_identity']['evidence'] = _evidence(root, target['model_identity']['evidence'],
             external.get('source_files') or {}, read_source=read_source, retained=retained)
@@ -158,7 +162,7 @@ def _external_owners(root: Path, external: dict, *, read_source=None, retained=F
     transport = {'slots': external.get('media_slots') or [row['field'] for row in binding.get('reference_fields', [])]}
     wording_fields = {key: copy.deepcopy(binding[key]) for key in ('prompt_field', 'negative_field') if key in binding}
     return {'controls': controls, 'negative': negative, 'wording_fields': wording_fields,
-            'target': target, 'transport': transport}
+            'target': target, 'transport': transport, 'vocabulary_record': vocabulary}
 
 
 def _transport(root: Path, value: dict | None, external: dict, *, read_source=None, retained=False):
@@ -379,6 +383,7 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     rendition['translation_notes'] = delivery.get('translation_notes')
     rendition['external_negative'] = external_owners['negative']
     rendition['external_wording_fields'] = external_owners['wording_fields']
+    rendition['external_vocabulary_record'] = external_owners['vocabulary_record']
     vocabulary = (choices.get('target') or {}).get('vocabulary_record')
     rendition['vocabulary_record'] = (_measured(root, vocabulary, authored.get('source_files') or {},
         read_source=read_source, retained=retained) if vocabulary is not None else None)
@@ -406,6 +411,7 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
             'upscale': authored.get('upscale'), 'external': external_owners['controls']},
         'controls.render-intent': render,
         'target': {'selection': target, 'external': external_owners['target'],
+                   'generation_model_requirements': task.get('generation_model_requirements'),
                    'execution': task.get('execution'), 'artifact': task.get('artifact')},
         'references': references, 'recording': {'destination': task.get('recording'),
             'authored_result': {key: authored_contract[key] for key in ('completion_state', 'requirements') if key in authored_contract}},

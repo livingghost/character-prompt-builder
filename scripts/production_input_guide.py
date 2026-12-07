@@ -59,6 +59,8 @@ CHILD_OWNERS = {
                                  'references/runtime/production-direction.md#record-the-production-direction'),
     'authoring.task.criteria': ('Own independent review criteria, subject comparisons and their declared identity bindings.',
                                'references/character-identity-contract.md#source-to-input-and-review-coverage'),
+    'authoring.task.generation_model_requirements': ('Keep explicit commissioned image generation model categories across revisions and enlargement.',
+                               'references/runtime/production-authoring.md'),
     'authoring.task.recording': ('Own explicit subject IDs and their Studio character assignments for recording.',
                                 'references/character-identity-contract.md#source-to-input-and-review-coverage'),
     'target.model': ('Select the actual model name or acquired external interface.', EXTERNAL_DOCUMENT),
@@ -609,9 +611,9 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
                               'explain_command': 'python scripts/production_document_contracts.py explain authority',
                               **contracts.guidance('authority')},
                 **{key: {'schema': row['content_schema'], 'pointer': '/properties/' + key}
-                   for key in ('sources', 'criteria', 'recording', 'world_views')},
+                   for key in ('sources', 'criteria', 'recording', 'world_views', 'generation_model_requirements')},
             }
-            for child in ('criteria', 'recording'):
+            for child in ('criteria', 'recording', 'generation_model_requirements'):
                 row['child_contracts'][child]['explain_action'] = action(
                     root, choices_path, field='authoring.task.' + child)
         if name == 'authoring.task.direction':
@@ -627,12 +629,18 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
             row['required_action'] = ('Edit this declared direction in the current choices file. Follow contract_action '
                 'for its production-direction schema and contextual checks; task sources, independent criteria and '
                 'actual authority remain separate inputs.')
-        if name in {'authoring.task.criteria', 'authoring.task.recording'}:
+        if name in {'authoring.task.criteria', 'authoring.task.recording', 'authoring.task.generation_model_requirements'}:
             row['content_schema'] = 'schemas/authoring/production-task.schema.json'
             row['schema_pointer'] = '/properties/' + parts[-1]
             fragment = c.load(ROOT / row['content_schema'])['properties'][parts[-1]]
             row['declaration'] = _field_shape(fragment)
             row['schema_fragment'] = fragment
+        if name == 'authoring.task.generation_model_requirements':
+            row['required_action'] = ('Set only requirements explicitly given by the commission, for example '
+                '{"prompt_input_modes": ["tag-based"]} for tag-oriented image generation. Keep the '
+                'requirement when enlarging a result; it is checked again on the next generation model. '
+                'An absent requirement imposes no category restriction. If new instructions withdraw an '
+                'earlier requirement, set this owner to null. Do not derive it from the selected model.')
         if name == 'authoring.task.recording':
             row['subject_declaration'] = {'choices_pointer': '/authoring/task/recording/subject_map',
                 'schema_pointer': '/properties/recording/properties/subject_map',

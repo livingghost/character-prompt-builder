@@ -143,6 +143,39 @@ def image_presentation(raw: bytes) -> dict:
     return {'media': measured, 'suffix': suffix, 'media_type': media_type}
 
 
+def image_metadata(raw: bytes) -> dict:
+    """Describe image bytes and embedded text/EXIF without changing the original.
+
+    Long text is identified and excerpted in the response; the complete value
+    remains in the acquired image. Binary metadata is reported by size only.
+    """
+    import hashlib
+    from PIL import Image, ExifTags
+    presentation = image_presentation(raw)
+    result = {**presentation, 'embedded': {'text': {}, 'exif': {}, 'other': {}}}
+    if presentation['media']['format'] == 'SVG':
+        return result
+
+    def describe(value):
+        if isinstance(value, bytes):
+            return {'bytes': len(value), 'sha256': hashlib.sha256(value).hexdigest()}
+        if isinstance(value, str):
+            raw_value = value.encode('utf-8', errors='replace')
+            return {'value': value[:4096], 'characters': len(value),
+                    'sha256': hashlib.sha256(raw_value).hexdigest(), 'truncated': len(value) > 4096}
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        return str(value)
+
+    with Image.open(io.BytesIO(raw)) as image:
+        for key, value in image.info.items():
+            bucket = 'text' if isinstance(value, str) else 'other'
+            result['embedded'][bucket][str(key)] = describe(value)
+        for key, value in image.getexif().items():
+            result['embedded']['exif'][ExifTags.TAGS.get(key, str(key))] = describe(value)
+    return result
+
+
 def locator(value: Any, media: dict, raw: bytes) -> set[str]:
     if not isinstance(value, dict):
         raise ValueError('observation locator must be an object')

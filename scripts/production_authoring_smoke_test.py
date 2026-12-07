@@ -233,6 +233,85 @@ class InitialCLITests(unittest.TestCase):
                              for row in result['unresolved']))
         self.assertTrue(result['next_actions'])
 
+    def test_external_upscale_upload_records_actual_response_and_pinned_source(self):
+        from PIL import Image
+        source = self.root.parent / 'external-upscale.png'
+        Image.effect_noise((384, 256), 100).convert('RGB').save(source)
+        result = self.call(['draft-inputs', '--root', str(self.root), '--route', 'upscale',
+            '--execution', 'external', '--source-image', str(source), '--scale', '4',
+            '--purpose', 'Enlarge this image four times.', '--model', 'real-esrgan',
+            '--service', 'runware', '--out-dir', 'work/external-upscale'])
+        choices_path = result['choices_file']
+        choices = c.load(self.root / choices_path)
+        carrier = choices['authoring']['upscale']['source']
+        self.assertEqual(choices['authoring']['task']['execution'], 'external')
+        self.assertEqual((self.root / carrier).read_bytes(), source.read_bytes())
+        self.assertEqual(choices['external']['image_input']['references'][0]['id'], 'upscale-source')
+        self.assertFalse(any(row['field'] in {'external.request', 'external.image_input.external_request',
+                                              'target.operation'} for row in result['unresolved']))
+        import base64
+        assembled, offset, chunks = '', 0, 0
+        digest = c.sha256_file(self.root / carrier)
+        while True:
+            args = ['external-upload-payload', '--root', str(self.root), '--choices', choices_path,
+                '--reference', 'upscale-source', '--carrier', carrier, '--offset', str(offset)]
+            if chunks:
+                args += ['--carrier-sha256', digest]
+            chunk = self.call(args)
+            self.assertEqual((chunk['offset'], chunk['carrier_sha256'], chunk['media_type']),
+                             (offset, digest, 'image/png'))
+            assembled += chunk['base64']
+            chunks += 1
+            if chunk['next_offset'] is None:
+                break
+            offset = chunk['next_offset']
+        self.assertGreater(chunks, 1)
+        self.assertEqual(base64.b64decode(assembled, validate=True), source.read_bytes())
+        media = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+        response = {'content': [{'type': 'text', 'text': 'Media stored:\n\n' +
+                                 json.dumps({'taskType': 'mediaStorage', 'mediaUUID': media})}],
+                    'structuredContent': None, 'isError': False}
+        (self.root / 'upload-response.json').write_bytes(c.encoded(response))
+        self.call(['record-external-upload', '--root', str(self.root), '--choices', choices_path,
+            '--reference', 'upscale-source', '--carrier', carrier, '--response', 'upload-response.json',
+            '--carrier-sha256', digest])
+        choices = c.load(self.root / choices_path)
+        transport = choices['external']['image_input']['references'][0]['transport']
+        self.assertEqual((transport['value'], transport['uploaded_file']), (media, carrier))
+        self.assertEqual(choices['external']['source_uploads'][0]['carrier_sha256'], digest)
+        before = (self.root / choices_path).read_bytes()
+        self.call(['record-external-upload', '--root', str(self.root), '--choices', choices_path,
+            '--reference', 'upscale-source', '--carrier', carrier, '--response', 'upload-response.json',
+            '--carrier-sha256', 'a' * 64], code=2)
+        self.assertEqual((self.root / choices_path).read_bytes(), before)
+
+        # Issue the fixture's real route-reading receipt, then exercise the
+        # ordinary preparation boundary without invoking a provider.
+        from unittest.mock import patch
+        from reading_fixtures import fixture_reading
+        from catalog_retrieval.runtime import configure_pack_runtime
+        ledger = self.root / 'work' / 'reads.jsonl'
+        with patch.dict(os.environ, {'CPB_HOME': str(self.home), 'CPB_READS_LEDGER': str(ledger)}):
+            configure_pack_runtime(None)
+            reading = fixture_reading(execution='external', route='upscale', studio=self.root, ledger=ledger,
+                operation='prepare', model='real-esrgan', service='runware')
+        configure_pack_runtime(None)
+        choices['reading']['reading_key'] = reading['reading_key']
+        (self.root / choices_path).write_bytes(c.encoded(choices))
+        self.env['CPB_READS_LEDGER'] = str(ledger)
+        prepared = self.call(['prepare', '--root', str(self.root), '--choices', choices_path])
+        self.assertTrue(prepared['ok'], prepared)
+        self.assertEqual(prepared['request_preview'], {'model': 'runware:504@1', 'upscaleFactor': 4,
+                                                        'inputs': {'image': media}})
+        reopened = self.call(['draft-inputs', '--root', str(self.root), '--from-run', prepared['run'],
+                              '--out-dir', 'work/external-upscale-reopened'])
+        restored = c.load(self.root / reopened['choices_file'])
+        self.assertEqual(restored['authoring']['upscale']['scale_factor'], 4)
+        self.assertEqual((self.root / restored['authoring']['upscale']['source']).read_bytes(), source.read_bytes())
+        repeated = self.call(['prepare', '--root', str(self.root), '--choices', reopened['choices_file']])
+        self.assertTrue(repeated['ok'], repeated)
+        self.assertEqual(repeated['request_preview'], prepared['request_preview'])
+
 
 class DispatcherAuthoringTests(input_cases.DispatcherInputFixture, unittest.TestCase):
 

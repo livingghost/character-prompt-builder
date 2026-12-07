@@ -20,6 +20,7 @@ from search_prompt_vocabulary import VocabularyIndex, _term_index, load_vocabula
 
 ARTIFACT_TYPE = 'prompt-vocabulary-selection'
 TERM_FIELDS = ('quality_terms', 'rating_terms', 'period_terms', 'dataset_terms', 'meta_terms')
+NEGATIVE_PROMPT_CATEGORIES = frozenset({'negative-prompts', 'negative-prompt-only'})
 
 
 def _sha(value: Any) -> str:
@@ -89,13 +90,22 @@ def _terms(prompt: str, negative: str, syntax: str) -> list[dict]:
     return rows
 
 
+def _definitions_for_channel(definitions: list[dict], channel: str) -> list[dict]:
+    if channel != 'positive':
+        return definitions
+    return [row for row in definitions if row.get('category') not in NEGATIVE_PROMPT_CATEGORIES]
+
+
 def search_selection(*, prompt: str, negative: str, model_record: dict,
                      syntax: str = 'literal', previous: dict | None = None,
                      dictionary_path: Path | None = None,
                      dialect_path: Path | None = None) -> dict:
     """Run real dictionary searches for every final clause term and supplied alternative query.
 
-Exact existing words and aliases retain their complete definitions. An authored
+Exact existing words and aliases retain their complete definitions. Positive wording
+does not select entries from the negative prompt categories; a duplicated term
+can still use its ordinary positive definition. Negative wording retains both
+negative and positive senses for scope review. An authored
 extension stays open until the author records why available wording does not
 preserve the intended meaning, scope or degree. No semantic choice is inferred
 from lexical ranking.
@@ -132,9 +142,12 @@ from lexical ranking.
                 raise ValueError('vocabulary queries must be nonempty strings')
             candidates = []
             for match in index.search(query, limit=20):
-                candidates.append({**match.as_json(), 'definitions': copy.deepcopy(meanings.get(word_key(match.term), []))})
+                if row['channel'] == 'positive' and match.category_id in NEGATIVE_PROMPT_CATEGORIES:
+                    continue
+                definitions = _definitions_for_channel(meanings.get(word_key(match.term), []), row['channel'])
+                candidates.append({**match.as_json(), 'definitions': copy.deepcopy(definitions)})
             searches.append({'query': query, 'candidates': candidates})
-        definitions = copy.deepcopy(meanings.get(row['term'], []))
+        definitions = copy.deepcopy(_definitions_for_channel(meanings.get(row['term'], []), row['channel']))
         choice = None
         if definitions:
             choice = {'kind': 'dictionary', 'definitions': definitions}

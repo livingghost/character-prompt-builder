@@ -54,6 +54,11 @@ The document registry supplies required and permitted keys, the canonical
 schema when one exists, the logical validator otherwise, examples and remaining
 contextual checks. A document-level success does not establish request readiness.
 
+When the selected execution forbids a generation document, inspection names its
+selector in `authoring.documents` and the choices file that owns it. Correct
+that selector through its returned field guide while retaining the research
+or authored content in its existing source file.
+
 #### Select a Production Specification
 
 When a Production Specification is selected, its contract's `scaffold` links to
@@ -266,10 +271,16 @@ The complete current ProductionTask path remains available through
 `draft-inputs --task FILE`. Initial `draft-inputs --route ROUTE --operation compose`
 creates the current editable scaffold without requiring an earlier run.
 
+When the acquired original is an image, `acquired.image` reports its decoded
+format, dimensions and embedded text or EXIF metadata. Long metadata values
+are excerpted with their length and digest; the acquired image retains all
+original bytes. Metadata describes saved information, not verified model behavior.
+
 ### Edit an authored choices field
 
-Use `edit-choices` for one structural JSON edit. Save the intended JSON value
-in a file, then name the authored field with a JSON Pointer:
+Use `edit-choices` for authored JSON edits. Pass a small value directly with
+`--value-json`, or select a saved value with `--value-file`. Name the authored
+field with a JSON Pointer:
 
 ```bash
 python scripts/production_workflow.py edit-choices --root STUDIO \
@@ -280,8 +291,25 @@ python scripts/production_workflow.py edit-choices --root STUDIO \
 For example, `purpose.json` can contain the JSON string
 `"Show the connection between the two synthetic shell segments."`.
 Use `add` for a new member or array entry, `replace` for an existing value and
-`remove` without `--value-file` to remove the selected member. A JSON Pointer
+`remove` without a value to remove the selected member. A JSON Pointer
 escapes a literal slash as `~1` and a tilde as `~0`.
+
+For related changes, pass one `--edits-json` array or select it with
+`--edits-file`. Each entry contains `pointer`, an optional `operation`
+(default `replace`), and `value` for add or replace. For example:
+
+```bash
+python scripts/production_workflow.py edit-choices --root STUDIO \
+  --choices work/input/choices.json \
+  --edits-json '[{"pointer":"/authoring/task/direction/purpose","value":"Show the joined surfaces."},{"pointer":"/authoring/task/criteria/0/text","value":"Inspect both visible joins."}]'
+```
+
+The shared draft owner validates the complete proposal and publishes the
+choices and basis together. An invalid later edit leaves all earlier edits
+unpublished. Inline JSON can preserve literal strings, numbers, nulls, objects
+and arrays without temporary value files. Shell quoting still applies; in a
+programmatic host, pass the JSON as one argument rather than interpolating it
+into shell code. This operation supplies no authority or review decision.
 
 This operation checks the draft's structure while allowing unfinished authored
 values. It owns the same choices/basis locks and source boundary as
@@ -365,8 +393,11 @@ profiles below. Sparse discovery keeps its general construction basis when the
 picture is reopened; a changed finishing decision receives the complete selected
 specialist. Specialists without an explicit scoped profile remain complete.
 A profile refines only selected documents and never activates an unrelated
-specialist. Required model cards and writing resources are delivered completely;
-unchanged wording need not select a writing resource for a controls-only or
+specialist. Required model cards and writing resources are delivered completely.
+Writing resources serve rendition and final request inspection; selecting a
+known target does not bring those later amendment obligations into definition
+or depiction. Its complete model guidance remains current at every stage.
+Unchanged wording need not select a writing resource for a controls-only or
 recording-only amendment. The prompt-knowledge boundary remains required.
 
 #### Declare a retained amendment
@@ -403,7 +434,15 @@ carry retained scene meaning through the current depiction and source scope.
 Retaining `finish`
 preserves the rendering declaration while permitting numeric parameter edits.
 Retaining `controls` also preserves that declaration. The changed owners select
-the following knowledge; combined edits receive the union of complete sections.
+the following knowledge; combined edits receive the union of complete sections
+for the decisions made at the current stage. With a known current target,
+writing guidance, prompt channels, consumed-reference wording and native request
+construction belong to rendition and preparation. Exact carrier transport and
+external media bindings belong to preparation. These originals return completely
+at those stages; current source interpretation, coverage, selected model guidance
+and applicable specialists remain available. A known target change retains its
+complete model guidance without reopening later-stage procedures. Unresolved
+source comparison keeps its conservative knowledge requirements.
 
 | Change | Reading profile and responsibility |
 | --- | --- |
@@ -454,7 +493,13 @@ The plan starts at the first needed stage and exposes `remaining_stages` and
 changes begin at `depiction`; wording, controls and retargeting begin at
 `rendition`; recording-only changes begin at `prepare`. The selected profiles
 persist across stages, so moving to `depiction` alone adds no unrelated design
-template or species architecture. Actual new edits can enlarge the profiles.
+template or species architecture. Later stages carry the saved construction
+through their complete original translation and preservation sections. They do
+not repeat its conception merely because `amend-depiction` remains in the
+profile. Return to the owning stage when revising those earlier decisions.
+A changed definition or rendering intent and unresolved source content retain
+their complete applicable construction knowledge. Actual new edits can enlarge
+the profiles.
 
 Preparation independently rederives the scope from the actual saved task,
 basis and sources. It retains exact request, source, identity, authority and
@@ -683,6 +728,14 @@ its ledger before publishing an index or source body. Following a document link,
 viewing a section index or retaining a file path alone does not deliver that
 source's contents.
 
+Historical ledger integrity checks the recorded resource scope and its complete
+delivery witnesses. Later selection changes do not invalidate a complete earlier
+delivery that included more knowledge. Current use separately requires every
+applicable original and the current prompt family; an earlier key alone supplies
+no knowledge in a fresh context. Binding a completed reading from an explicitly
+selected ledger copies its exact issuance into the Studio ledger so the choices
+remain resolvable there. Both ledgers retain their existing history.
+
 ##### Reuse complete knowledge in this context
 
 Start the current uninterrupted model context with `--fresh-context` on the
@@ -877,6 +930,22 @@ To enlarge an image already captured by Production, select its run and exact
 candidate directly. `status` and the review workspace identify all candidates;
 choose the intended result even when several came from one request:
 
+With `--source-run RUN` and no candidate argument, the current explicitly
+selected candidate of that run is used; if none is selected, review and select
+one or supply its exact `--source-candidate`. This never chooses the first
+candidate merely because it exists. Explicit generation model requirements
+on the selected run remain in the new upscale task and apply when generation
+is next prepared.
+
+For external source-run enlargement, the draft also restores the selected
+run's captured criteria, direction, subject specification and cited work
+basis. The current upscale model and render intent replace their earlier
+operation-specific fields. An explicit enlargement purpose adds its own
+criterion; ordinary edits remain editable before preparation. Source ancestry
+is recorded only while the validated upscale image still matches the selected
+candidate. Dispatcher enlargement keeps its native upscale task schema and
+does not copy a generation specification into that task.
+
 ```bash
 python scripts/production_workflow.py draft-inputs --root STUDIO --operation compose --request-file request.txt --route upscale --source-run RUN --source-candidate CANDIDATE --scale 2 --purpose "Enlarge the selected image while preserving its content." --model MODEL_ID --service SERVICE_ID --out-dir work/enlargement
 ```
@@ -1010,6 +1079,21 @@ references for that interface. Portable authored text can leave `target` null.
 For target-specific authored text, keep its execution mode, native parameters,
 syntax and vocabulary record with that same target selection.
 
+If the commission explicitly restricts the kind of image generation model,
+keep that requirement independently at `authoring.task.generation_model_requirements`.
+For example, a request for tag-oriented generation models is
+`{"prompt_input_modes": ["tag-based"]}`. Omit the field if the commission gives
+no such restriction; an earlier model choice or operator trial setup does not
+create a user requirement. Correct a mistakenly recorded restriction at this
+owner, preserving the original run. Inspect the field with
+`explain-inputs --field authoring.task.generation_model_requirements`.
+Generation checks the selected model’s documented `prompt_input.mode` against
+the allowed categories; unresolved evidence cannot establish a match. A
+different matching model is permitted. A change to the requirement must follow
+the actual instructions from its owner; set it to `null` to withdraw an earlier
+restriction or correct one that the commission never imposed. The task retains it across reopened work and
+upscaling, while an upscale is not checked as a generation model.
+
 The input owner projects that selection into compiled generation and upscale
 inputs, the selected Production Specification and model-facing reference
 bindings. Keep model and service selection at `choices.target`; the builder
@@ -1047,6 +1131,13 @@ The new request uses current applicable source evidence, guidance and controls.
 It receives no submission claim or exact-request authorization from its parent.
 Existing grants still apply according to their actual scope. Follow
 [Input variations](production-variation.md) for the complete retarget contract.
+
+Draft and input inspection expose `target_knowledge.geometry` from the selected
+offering: declared size choices, mode-specific controls, supplied dimensions
+and individual schema problems. An unchecked or missing control remains
+unknown. `target_knowledge.upscale` lists factors allowed by the model and
+offering and derives output dimensions from the selected source image. These
+are request choices, not a promise of visual quality.
 
 ### Keep branches and reopen completed work
 

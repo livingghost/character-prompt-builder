@@ -25,7 +25,7 @@ Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> 
 
 [Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in every revision. For [saved wording](references/runtime/production-variation.md), open `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`, read, edit and run `preview_action`. Use `--replace-text OLD NEW` for one passage or `repeat` for unchanged input.
 
-[Plans](references/runtime/production-work-plan.md) use `production_workflow.py plan --root STUDIO --fresh-context --request-file FILE`. Text uses `--route prompt-only --scope save`, host images `--route generation --execution external --scope delivery-only`, separate images named `items`, retained results `--run RUN`. Follow [stage reads](references/runtime/production-workflow.md#read-the-current-stage), answer files and `advance`. Reread after compaction. Conversation reads applicable originals.
+[Plans](references/runtime/production-work-plan.md#choose-the-source): `python scripts/production_workflow.py plan --root STUDIO --request-file FILE --fresh-context`. `--from-run` (`amend|compose`) retains input; `--run` curates results. Check commission conditions; images alone carry no task contract. Use its examples, [stage reads](references/runtime/production-workflow.md#read-the-current-stage), answer files and `advance`. Reread after compaction. Conversation reads applicable originals.
 
 ## Core contract
 

@@ -168,6 +168,23 @@ CFG, negative field, denoise strength or seed does not transfer automatically
 to an instruction model. Choose a method from supported capabilities; a text
 description alone does not establish exact identity control.
 
+Make the subject-count choice for each stage and actual input form. For finished
+production artwork, default to one depicted character per generation in a
+tag-only rendition when separate identity, wardrobe, expression or action
+ownership matters. This is a selection baseline rather than a model-wide ban.
+For a finished multi-character scene, prefer evidenced relational or spatial
+control, or plan separate generation, compositing or regional editing. A
+natural-language interface can express the scene's relationships directly, but
+still requires output review and proves no success by itself.
+
+A tag-only target can still produce multiple characters for an explicitly
+selected composition or pose study. Record that exploratory purpose and assess
+the returned image for useful layout, silhouette, gesture or interaction
+evidence. Do not promote the study to final character identity evidence or
+claim that it satisfies the finished scene merely because part of its
+composition is useful. Keep the study's actual candidate review and any later
+production selection separate.
+
 ## Prepare and execute the exact input
 
 Use ordinary `generation` for asset creation and `repose` for reuse in a

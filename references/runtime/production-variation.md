@@ -10,6 +10,8 @@ Start a wording revision by opening the selected run's prompt in a new editable 
 python scripts/production_workflow.py variant --root STUDIO --from RUN --draft-prompt work/revisions/portrait.txt --reason "Use the approved corridor composition." --fresh-context
 ```
 
+For an external generation run, `--draft-prompt` opens a registered amendment under the Studio work directory. It returns the editable prompt, `choices_file`, and the ordinary input inspection and `check --choices` actions. Complete the current reading and edit the selected prompt in place. Use `prepare --choices` when the checked request is ready. The source run retains its original bytes; this new draft remains separately recoverable.
+
 First [work out the resulting picture](authoring-work.md#write-the-revised-image).
 When one passage covers the change and its visible consequences, select the
 exact old passage in the saved prompt and supply its replacement and reason.

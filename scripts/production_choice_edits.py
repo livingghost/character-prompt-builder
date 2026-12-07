@@ -23,7 +23,8 @@ POINTER_SHELL_GUIDANCE = (
     'In Windows Git Bash, prefix this command with MSYS_NO_PATHCONV=1; '
     'quoting alone does not disable its automatic path conversion.')
 TASK_OWNERS = frozenset({'route', 'features', 'artifact', 'execution', 'criteria', 'direction',
-    'recording', 'world_views', 'moment_views', 'scene_materials', 'upload_sources'})
+    'recording', 'world_views', 'moment_views', 'scene_materials', 'upload_sources',
+    'generation_model_requirements'})
 TOP_OWNERS = frozenset({'target', 'reading', 'visual', 'validation', 'external'})
 AUTHORING_OWNERS = frozenset({'delivery', 'generation', 'references', 'upscale'})
 REFERENCE_FIELDS = frozenset({'transport_mode', 'max_side', 'reference_use_plan',
@@ -249,12 +250,12 @@ def _native_fields(choices: dict) -> list[tuple[tuple, tuple]]:
 
 
 def apply_edit(choices: dict, pointer: str, value: Any = _UNSET, *, operation: str = 'replace',
-               file: str | None = None) -> dict:
+               file: str | None = None, _defer_validation: bool = False) -> dict:
     """Return one structurally valid partial draft, leaving its input untouched."""
     from production_inputs import _validate_choices, normalize_task_choices
     if operation not in {'add', 'replace', 'remove'} or (operation == 'remove') != (value is _UNSET):
         _error('Add and replace require a JSON value; remove takes no value.', file=file, pointer=pointer,
-            cause='choice-edit-arguments', required_action='Use --value-file with add or replace; omit it with remove.')
+            cause='choice-edit-arguments', required_action='Use --value-json or --value-file with add or replace; omit the value with remove.')
     try:
         parts = tuple(pointers._tokens(pointer))
         owner = editable_owner(pointer)
@@ -320,32 +321,66 @@ def apply_edit(choices: dict, pointer: str, value: Any = _UNSET, *, operation: s
             _error('The parent replacement changes a native field owned by another choice.', file=file,
                 pointer=_pointer(protected), cause='choice-owner-protected',
                 repair_owner={'file': file, 'pointer': _pointer(actual_owner)})
-    _validate_choices(after, file=file)
+    if not _defer_validation:
+        _validate_choices(after, file=file)
     return after
 
 
-def edit_choices(root: Path, choices_path: str, pointer: str, *, operation: str = 'replace',
-                 value_file: str | None = None) -> dict:
-    """Acquire one value and publish one guarded edit through the shared owner."""
+def edit_choices(root: Path, choices_path: str, pointer: str | None = None, *, operation: str = 'replace',
+                 value_file: str | None = None, value: Any = _UNSET,
+                 edits: list[dict] | None = None, edits_file: str | None = None) -> dict:
+    """Publish authored edits together through the existing guarded draft owner.
+
+    Inline values and a batch have the same ownership checks as a file-backed
+    edit. The whole proposed draft is validated before any part is published.
+    """
     from production_draft_mutation import update_draft
-    if (operation == 'remove') != (value_file is None):
-        _error('Add and replace require --value-file; remove takes no --value-file.',
+    batch = edits is not None or edits_file is not None
+    if (edits is not None and edits_file is not None) or (batch and (
+            pointer is not None or value_file is not None or value is not _UNSET or operation != 'replace')):
+        _error('Choose a single pointer and value, or one batch of authored edits.',
             file=choices_path, pointer=pointer, cause='choice-edit-arguments',
-            required_action='Supply one JSON value file for add or replace, or omit it for remove.')
+            required_action='Use --edits-json or --edits-file alone; each entry carries its own pointer, operation and value.')
+    supplied = int(value_file is not None) + int(value is not _UNSET)
+    if not batch and (pointer is None or supplied != (0 if operation == 'remove' else 1)):
+        _error('Add and replace require one value; remove takes no value.',
+            file=choices_path, pointer=pointer, cause='choice-edit-arguments',
+            required_action='Supply --pointer and one of --value-json or --value-file for add or replace; omit the value for remove.')
 
     def transform(choices, basis, reader):
-        value = _UNSET if value_file is None else reader.json(reader.select(value_file))
-        updated = apply_edit(choices, pointer, value, operation=operation, file=choices_path)
-        from production_inputs import normalize_task_choices
-        return updated, basis, {'edit': {'pointer': pointer, 'operation': operation,
-            'owner': {'file': choices_path, 'pointer': editable_owner(pointer)},
-            'changes': pointers.changes(normalize_task_choices(choices), updated)}}
+        from production_inputs import normalize_task_choices, _validate_choices
+        if batch:
+            selected = reader.json(reader.select(edits_file)) if edits_file is not None else edits
+        else:
+            actual = reader.json(reader.select(value_file)) if value_file is not None else value
+            selected = [{'pointer': pointer, 'operation': operation,
+                         **({'value': actual} if actual is not _UNSET else {})}]
+        if not isinstance(selected, list) or not selected:
+            raise ValueError('authored edits must be a nonempty JSON array')
+        updated = choices
+        records = []
+        for item in selected:
+            if not isinstance(item, dict) or set(item) - {'pointer', 'operation', 'value'} or 'pointer' not in item:
+                raise ValueError('each authored edit requires pointer and accepts only operation and value')
+            edit_operation = item.get('operation', 'replace')
+            before = updated
+            updated = apply_edit(updated, item['pointer'], item.get('value', _UNSET),
+                operation=edit_operation, file=choices_path, _defer_validation=True)
+            records.append({'pointer': item['pointer'], 'operation': edit_operation,
+                'owner': {'file': choices_path, 'pointer': editable_owner(item['pointer'])},
+                'changes': pointers.changes(normalize_task_choices(before), updated)})
+        _validate_choices(updated, file=choices_path)
+        details = {'edits': records, 'changes': pointers.changes(normalize_task_choices(choices), updated)}
+        if not batch:
+            details['edit'] = records[0]
+        return updated, basis, details
 
     result = update_draft(root, choices_path, transform, operation='edit-choices')
     import operation_context
     current = operation_context.current()
     if current is not None:
         current.link(choices=choices_path)
-        current.event('authored_edit', choices=choices_path, pointer=pointer, operation=operation,
-                      changed=bool(result['changed']), owner=result['edit']['owner'])
+        for item in result['edits']:
+            current.event('authored_edit', choices=choices_path, pointer=item['pointer'], operation=item['operation'],
+                          changed=bool(item['changes']), owner=item['owner'])
     return result

@@ -610,6 +610,23 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
         rows = workflow.load_run(self.root, prepared['run'])[3]
         self.assertFalse(any(row['event'] in {'authorization', 'handoff', 'external-claim'} for row in rows))
 
+    def test_external_build_materializes_negative_provenance(self):
+        run, draft, _, _ = self.external_choice()
+        choices = c.load(self.root / draft['choices_file'])
+        provenance = {
+            'activated_sources': [],
+            'diagnostic_sources_retained': [],
+            'semantic_exclusions_user_supplied': [],
+            'recommended_prompt_exclusions': [],
+        }
+        choices['authoring']['documents']['negative_provenance'] = {'file': 'negative-provenance.json'}
+        (self.root / 'negative-provenance.json').write_bytes(c.encoded(provenance))
+        (self.root / draft['choices_file']).write_bytes(c.encoded(choices))
+        built = tool.build_inputs(self.root, None, draft['choices_file'], 'external-built', from_run=run)
+        self.assertTrue(built['ok'], built)
+        task = c.load(self.root / built['inputs']['production-task']['path'])
+        self.assertEqual(c.load(self.root / task['generation']['negative_provenance']), provenance)
+
     def test_external_builder_checks_existing_evidence_hashes(self):
         run, draft, plan_path, plan = self.external_choice()
         choices = c.load(self.root / draft['choices_file'])

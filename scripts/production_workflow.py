@@ -26,7 +26,9 @@ COMMAND_HELP = {
     'review-authored': 'Record an evidence-backed review of the saved authored artifact against its independent assessment basis.',
     'draft-execution': 'Write the unanswered execution decision file for every operation of a prepared run.',
     'acquire-source': 'Acquire one complete Production source row and regenerate its applications, subjects and derived task sources.',
-    'edit-choices': 'Edit one authored choices owner with a JSON Pointer, then publish the checked draft and basis together.',
+    'edit-choices': 'Edit authored choices with JSON Pointers, then publish the checked draft and basis together.',
+    'record-external-upload': 'Apply an already saved provider upload response to its exact authored image reference without resending.',
+    'external-upload-payload': 'Read a bounded, checked part of the selected upload carrier for the host bridge without sending it.',
     'draft-principal-approval': 'Retain an actual instruction and bind an unanswered approval draft to this exact run and request.',
     'draft-authority-update': 'Draft additional execution, reviewed selection or selected canonical-use grants under an already registered authority, deriving run bindings and predecessor.',
     'execute': 'Apply the separate execution decisions, then dispatch or hand the exact request to its external host once.',
@@ -186,7 +188,7 @@ def build_parser():
     for name in COMMAND_HELP:
         p = sub.add_parser(name, help=COMMAND_HELP[name], description=COMMAND_HELP[name])
         p.add_argument('--root', type=Path, required=name not in {'logs', 'logs-export', 'logs-cleanup'})
-        if name not in {'plan', 'advance', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices'}:
+        if name not in {'plan', 'advance', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices', 'record-external-upload', 'external-upload-payload'}:
             p.add_argument('--run', required=True)
         if name in {'plan', 'advance'}:
             from route_reading import add_context_arguments
@@ -209,6 +211,12 @@ def build_parser():
                     'No request JSON is needed. --file selects an existing plan or a multi-item request. '
                     'The intended scope grants no permission; fill only the current authored answer and continue with advance. '
                     'See references/runtime/production-work-plan.md for the complete workflow.')
+            else:
+                p.add_argument('--answer-file',
+                    help='Exact pending answer_file returned by this plan; pair with --answer-json to save an answer and continue.')
+                p.add_argument('--answer-json',
+                    help='Complete authored answer as an inline JSON object. Saves through the plan owner before continuing; '
+                         'does not invent authority, review, selection or completion.')
         if name in {'status', 'logs', 'logs-export'}:
             p.add_argument('--run')
         if name == 'logs':
@@ -229,15 +237,40 @@ def build_parser():
             p.add_argument('--source-row', required=True,
                 help='Studio-relative JSON file containing one public ProductionTask source row: id, path, role, '
                      'disposition, locator, reason and any identity.subject_ids/selectors. Acquisition derives the task sources.')
+        if name == 'external-upload-payload':
+            p.add_argument('--choices', required=True, help='Studio-relative draft owning the selected image reference.')
+            p.add_argument('--reference', required=True, help='Exact authored reference ID returned by its upload action.')
+            p.add_argument('--carrier', required=True, help='Saved upload carrier named by that action.')
+            p.add_argument('--offset', type=int, default=0, help='Byte offset returned by the preceding payload chunk.')
+            p.add_argument('--carrier-sha256', help='Expected digest from the upload action or first payload chunk.')
+        if name == 'record-external-upload':
+            p.add_argument('--choices', required=True, help='Studio-relative draft owning the selected image reference.')
+            p.add_argument('--reference', required=True, help='Exact authored reference ID returned by its upload action.')
+            p.add_argument('--carrier', required=True, help='Saved upload carrier named by that action.')
+            p.add_argument('--response', dest='response_file', required=True,
+                           help='Actual provider response already saved in this Studio; this operation sends nothing.')
+            p.add_argument('--value-pointer',
+                           help='Optional JSON array locating the returned media identifier; omission derives the unique '
+                                'mediaUUID from the actual saved host response.')
+            p.add_argument('--carrier-sha256', required=True, help='Carrier digest printed by the original upload action.')
         if name == 'edit-choices':
             p.add_argument('--choices', required=True, help='Current Studio-relative editable choices.json.')
-            p.add_argument('--pointer', required=True,
+            selection = p.add_mutually_exclusive_group(required=True)
+            selection.add_argument('--pointer',
                 help='JSON Pointer of one authored owner or its child; use explain-inputs to locate editable fields. '
                      'In Windows Git Bash, prefix the command with MSYS_NO_PATHCONV=1 to preserve the pointer.')
+            selection.add_argument('--edits-json',
+                help='Inline JSON array of edits, each with pointer, optional operation and a value for add/replace. '
+                     'Publish all edits together; any invalid edit leaves the draft unchanged.')
+            selection.add_argument('--edits-file',
+                help='Studio-relative JSON file containing the same array accepted by --edits-json.')
             p.add_argument('--operation', choices=('add', 'replace', 'remove'), default='replace',
                 help='Apply the JSON Pointer operation; replace by default. Array add inserts and a final - appends.')
-            p.add_argument('--value-file',
-                help='Studio-relative JSON file containing the exact new value; required for add or replace and omitted for remove.')
+            value = p.add_mutually_exclusive_group()
+            value.add_argument('--value-file',
+                help='Studio-relative JSON file containing the exact new value; use this or --value-json for add/replace.')
+            value.add_argument('--value-json',
+                help='Exact new value as inline JSON, including a quoted string, null, number, object or array; omit for remove.')
             p.epilog = ('Edits retain unfinished authoring judgments and check the registered identity-source boundary before '
                 'publishing. Selected delivery and document files own their content; generated bindings and measurements '
                 'remain with their builders. A refused identity-source change returns the retained actual proposal and '
@@ -647,7 +680,9 @@ def main() -> int:
             context_options = route_reading.resolve_context_options(args)
             result = (production_work_plan.create(root, args.file,
                           request=production_work_plan.request_from_arguments(root, args)) if name == 'plan'
-                      else production_work_plan.advance(root, args.file))
+                      else production_work_plan.advance(root, args.file, answer_file=args.answer_file,
+                          **({} if args.answer_json is None else {
+                              'answer': c.decode(args.answer_json.encode('utf-8'))})))
             result = route_reading.decorate_context(result, **context_options)
         elif name in CRAFT_COMMANDS:
             import craft_consultation
@@ -663,10 +698,23 @@ def main() -> int:
         elif name == 'acquire-source':
             from production_source_acquisition import acquire_source
             result = acquire_source(root, args.choices, args.source_row)
+        elif name == 'external-upload-payload':
+            from production_external_inputs import upload_payload
+            result = upload_payload(root, args.choices, args.reference, args.carrier,
+                                    offset=args.offset, carrier_sha256=args.carrier_sha256)
+        elif name == 'record-external-upload':
+            from production_external_inputs import record_upload
+            result = record_upload(root, args.choices, args.reference, args.carrier, args.response_file,
+                                   None if args.value_pointer is None else c.decode(args.value_pointer.encode('utf-8')),
+                                   args.carrier_sha256)
         elif name == 'edit-choices':
             from production_choice_edits import edit_choices
+            from execution_contract import decode
+            inline = {} if args.value_json is None else {'value': decode(args.value_json.encode('utf-8'))}
             result = edit_choices(root, args.choices, args.pointer,
-                operation=args.operation, value_file=args.value_file)
+                operation=args.operation, value_file=args.value_file,
+                edits=None if args.edits_json is None else decode(args.edits_json.encode('utf-8')),
+                edits_file=args.edits_file, **inline)
         elif name in {'draft-principal-approval', 'draft-authority-update'}:
             from production_execution import draft_principal_approval, draft_authority_update
             result = (draft_principal_approval(root, args.run, args.instruction_file, args.actor)
