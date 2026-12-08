@@ -79,6 +79,10 @@ contributions. A source can supply a coherent complete presentation; preserve
 its related choices when that is the assigned use. Keep the actual adopted
 contributions in the existing direction and render intent.
 
+For a tag-based target, add a medium or rendering technique only when the actual user request or an applied adopted source supplies it. Keep complete selected-model recommendations in their assigned channels, including any rendering vocabulary they contain. A repeated style tag elsewhere still needs its own basis. When the same word has a material or tool sense, choose the searched definition actually used. Depiction, action, lighting, composition and visible materials still need to make the intended scene legible.
+
+For an authored tag treatment, record `selection.basis` with `kind: user-request` and a literal `quote`, or with `kind: adopted-source`, its applied `source` ID and a literal `quote`. Bind the treatment to its exact prompt span. The quote comes from the acquired request or selected applied source; the author judges whether it establishes the treatment at its stated scope.
+
 An authored rendering declaration records who chose it (`user` or `agent`) and why.
 Ask about a material ambiguity; otherwise choose deliberately within the user's open creative space.
 The base axes record selected constraints on the shared treatment. Regional overrides assign
@@ -268,6 +272,8 @@ One interface never inherits another interface's capabilities implicitly.
 
 ### Prompt input
 
+Use the selected model record's `prompt_input.mode` for the rendition. A tag-based choice uses searched tags throughout, including for action, subject relationships and reference uses. A descriptive choice can use natural-language or the selected structured caption from the first generation.
+
 Model records retain their `prompt_input` declaration as evidence and an
 authoring workflow. Model cards and selected route reads present the derived
 `prompt_authoring`. The draft's `target_knowledge` identifies the target, prompt
@@ -439,6 +445,10 @@ Preserve the assessment as an applied task source and express the selected reali
 Parameter contracts keep their own immutable interface controls; preference changes affect new selection decisions and leave those controls intact.
 
 ## Declare controls by operation
+
+Read any `authoring_policy` from the selected model card before composing. It lists the owner's default rating, control values, recommended ranges, primary resolution and exact-approval requirement. The stated ranges guide selection within the provider's actual supported control schemas. Inspect the final selected rating tag, complete positive and negative, dimensions, steps, guidance and output count together.
+
+For a policy that ties primary resolution to the user request, keep its default until the actual instruction selects a change. Record `resolution_request` on the render intent with the literal `quote` and its intended `width` and `height` in pixels. For external work, put that intent under `external.image_input.external_request.render_intent`. The builder checks the quote against the acquired current request. For exact approval, prepare and show the complete request before obtaining the actual principal instruction.
 
 Every mode names its media semantics and its controls using exact request paths.
 Nested controls use dotted paths in the execution profile and nested JSON objects in authored parameters.

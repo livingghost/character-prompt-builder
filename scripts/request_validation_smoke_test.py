@@ -234,6 +234,14 @@ class OfferingSchemaTests(unittest.TestCase):
     def current_choices(self, *, policy=None):
         return {'mode':'target-schema','contract':None,'evidence':None,'execution_policy':policy}
 
+    def test_text_only_target_does_not_require_an_unused_reference_policy(self):
+        target = self.acquired_target(offering={**self.offering,
+            'reference_instruction_transport': {'mode': 'authored-rendition',
+                'contract': {'path': 'reference.json', 'sha256': 'a' * 64}}})
+        acquired, policy = rv.acquire_target_choices(self.current_choices(), target, self.reader)
+        self.assertIsNone(policy.get('reference_instruction_transport'))
+        self.assertEqual(acquired.record['target'], self.target)
+
     def alternate_target(self):
         model={**self.model,'id':'synthetic-alternate'}
         offering={**self.offering,'model_identifier':'synthetic:alternate','schema_snapshot':'alternate.json'}

@@ -19,7 +19,7 @@ COMMAND_HELP = {
     'plan': 'Create a saved production plan, inspect its results or refresh changed current judgments.',
     'advance': 'Continue the saved plan and return its next judgment. Input-only completion verifies the selected publications, Studio structure, work trail and activity timeline.',
     'check': 'Check a task and show its request preview and execution plan without creating a run.',
-    'prepare': 'Check a task and publish it as a prepared run with its exact request and execution plan.',
+    'prepare': 'Check a task and publish its exact request; editable candidate totals above provider capacity become independently approved child runs.',
     'save': 'Save an authored revision from its editable choices, retaining unresolved input when --draft is selected.',
     'record-save': 'Record the saved authored revision after an interrupted publication.',
     'deliver': 'Copy this saved authored revision to a local destination, or record actual external presentation or attachment evidence.',
@@ -205,7 +205,9 @@ def build_parser():
                 'schemas/authoring/production-work-request.schema.json for complete examples and conditions.')
             if name == 'plan':
                 from production_work_plan import add_request_arguments
+                from pack_runtime_cli import add_pack_runtime_arguments
                 add_request_arguments(p)
+                add_pack_runtime_arguments(p)
                 p.epilog = ('For one result, select --run, --choices, --request-file or --batch and --scope. '
                     'Example: plan --root STUDIO --run RUN --scope sheet --influence identity. '
                     'No request JSON is needed. --file selects an existing plan or a multi-item request. '
@@ -404,6 +406,14 @@ def build_parser():
                                 'receive it on the same run; no regeneration is needed.')
             p.add_argument('--image-pointer', dest='image_pointers', action='append', type=json.loads, default=[],
                            help='JSON array of keys/indices selecting a base64 image or image data URL in the response; repeat as needed.')
+            p.add_argument('--output-id-pointer', dest='output_id_pointers', action='append', type=json.loads, default=[],
+                           help='JSON key/index array selecting each actual provider output ID from the saved response; repeat in provider order.')
+            p.add_argument('--acquired-output-id-pointer', dest='acquired_output_id_pointers', action='append', type=json.loads, default=[],
+                           help='JSON selector for each listed --artifact and --image-pointer, in that combined order; use when acquisition order differs or is partial.')
+            p.add_argument('--returned-outputs-pointer', type=json.loads,
+                           help='JSON array selector for all outputs the provider returned, including outputs not saved locally.')
+            p.add_argument('--output-seed-pointer', dest='output_seed_pointers', action='append', type=json.loads, default=[],
+                           help='JSON selector for an exact provider output seed in the saved response; repeat in provider order.')
             p.add_argument('--call', dest='submission_file', help='Actual saved host call, when available.')
             p.add_argument('--request-pointer', type=json.loads, help='JSON key/index array selecting the request in --call; [] selects its root.')
             p.add_argument('--model-identity-pointer', type=json.loads, help='JSON key/index array selecting observed model identity in --call.')
@@ -413,7 +423,9 @@ def build_parser():
             p.epilog = ('When the host saves a returned file outside the Studio, copy that existing file into the '
                 'Studio and preserve the original. Pass its Studio-relative path to --artifact and receive it with '
                 'the same --run and --response; no new host call is needed. For an inline image in the actual saved '
-                'response, --image-pointer selects its base64 or image data URL directly.')
+                'response, --image-pointer selects its base64 or image data URL directly. Use --output-id-pointer '
+                'and --output-seed-pointer to retain exact provider identifiers and seeds. --returned-outputs-pointer '
+                'counts every provider return, even when a local artifact could not be acquired.')
         if name == 'draft-authorization':
             p.add_argument('--intent', required=True)
         if name in {'revision-intent', 'revise'}:
@@ -666,7 +678,7 @@ def main() -> int:
         if root is not None:
             _studio_arguments(root, args)
             _stdin_inputs(root, args)
-        if name in {'prepare', 'check', 'save', 'retarget'}:
+        if name in {'plan', 'prepare', 'check', 'save', 'retarget'}:
             from pack_runtime_cli import has_pack_runtime_arguments
             if has_pack_runtime_arguments(args):
                 from production_input_adapters import configure_runtime
@@ -860,7 +872,11 @@ def main() -> int:
             result = operations.receive_external(root, args.run, response_file=args.response_file, artifacts=args.artifacts,
                 image_pointers=args.image_pointers, final=not args.pending, reason=args.reason,
                 submission_file=args.submission_file, request_pointer=args.request_pointer,
-                model_identity_pointer=args.model_identity_pointer, cost_pointer=args.cost_pointer)
+                model_identity_pointer=args.model_identity_pointer, cost_pointer=args.cost_pointer,
+                output_id_pointers=args.output_id_pointers,
+                acquired_output_id_pointers=args.acquired_output_id_pointers,
+                returned_outputs_pointer=args.returned_outputs_pointer,
+                output_seed_pointers=args.output_seed_pointers)
         elif name == 'workspace':
             from production_workspace import workspace
             result = workspace(root, args.run, phase=args.phase, candidate=args.candidate)

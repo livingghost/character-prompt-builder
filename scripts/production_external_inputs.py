@@ -54,10 +54,17 @@ def derive_host_choices(selection: dict | None, target, out_dir: str, files: dic
     if not isinstance(plan, dict):
         return result
     if plan.get('external_request') is not None:
-        # An explicitly authored native mapping remains its own owner.
+        # A manual mapping may fill an unknown interface, but cannot remap a
+        # field whose path is fixed by the selected provider contract.
+        from candidate_quantity import validate_count_field
+        validate_count_field(plan['external_request'].get('count_field'),
+                             fields.get('count_field'), known=True)
         return result
     media_field = fields.pop('media_field')
     media_array = fields.pop('media_array')
+    if target.model.get('operation_kind', 'generation') != 'upscale':
+        from candidate_quantity import default_count
+        fields['count'] = default_count(requested=None, is_new_generation=True)
     if target.parameter_schema is not None:
         raw = c.encoded(target.parameter_schema)
         name = 'target/provider-schema.json'
@@ -536,6 +543,7 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
         selected.pop('prepared_references')
     external = selected['external_request']
     external.pop('recommendation_exclusions', None)
+    external.pop('authoring_policy', None)
     fields = external.pop('reference_fields')
     references = selected['references']
     if not isinstance(fields, list) or [row['reference'] for row in fields] != [row['id'] for row in references]:
@@ -1102,6 +1110,20 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
             if before != value:
                 changes.append({'field': path, 'owner': owner, 'before': before, 'after': value})
 
+        def read(path):
+            return generated[path] if path in generated else reader.read(reader.select(path))
+
+        model_record, offering = image_input._model_contract(plan['model'])
+        from model_authoring_policy import binding as bind_authoring, bound_parameters, request_source, resolve
+        policy = resolve(model_record)
+        if policy is not None:
+            resolution = (external.get('render_intent') or {}).get('resolution_request')
+            actual = request_source(task, read) if resolution is not None else None
+            authoring = bind_authoring(policy, offering, resolution=resolution, request=actual)
+            external['authoring_policy'] = authoring
+            configured = bound_parameters(authoring, request, resolution=resolution)
+            for path in authoring['controls'].values():
+                bind(path, rc.get(configured, path), 'model.authoring_policy')
         bind(external['prompt_field'], delivery.decode('utf-8'), 'delivery')
         bind(external['model_field'], plan['model']['target']['model_identifier'], 'model.target')
         bind(external['operation_field'], plan['model']['target']['operation'], 'model.target')
@@ -1115,10 +1137,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         external.update(file=(Path(out_dir) / 'external-request.json').as_posix(), sha256=c.digest(raw))
         generated[external['file']] = raw
 
-        def read(path):
-            return generated[path] if path in generated else reader.read(reader.select(path))
-
-        binding = image_input.validate(plan, validation_root, read=read)
+        binding = image_input.validate(plan, validation_root, read=read, task=task)
         image_input._request(binding, binding['external_request'], request, prompt=delivery.decode('utf-8'))
         files.update({'external-request.json': raw, 'image-input.json': c.encoded(plan)})
         return files, {'source': source, 'state': 'materialized', 'unresolved': [],

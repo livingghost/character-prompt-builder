@@ -104,6 +104,8 @@ def main(argv=None) -> int:
     make.add_argument('--mode', required=True, choices=sorted(r.MODES))
     make.add_argument('--chosen-by', choices=['user','agent'])
     make.add_argument('--reason')
+    make.add_argument('--request-quote', help='Literal user or applied-source text that specifies the rendering')
+    make.add_argument('--adopted-source', help='Applied source ID for --request-quote; otherwise the actual user request')
     make.add_argument('--presentation')
     make.add_argument('--prompt-expression', help='Exact span for a selected rendering declaration; complete before generation')
     make.add_argument('--out')
@@ -145,6 +147,7 @@ def main(argv=None) -> int:
                         'status, required_action and, when applicable, the expected schema or available selections.')
             p.add_argument('--intent', required=True);p.add_argument('--parameters', required=True)
             p.add_argument('--prompt-file', required=True);p.add_argument('--reference-count', required=True, type=int)
+            p.add_argument('--request-file', help='Actual user request containing a declared primary resolution change')
             p.add_argument('--out');p.add_argument('--text', action='store_true')
     args = parser.parse_args(argv)
     from pack_manager import PackError
@@ -155,14 +158,23 @@ def main(argv=None) -> int:
             result = {'presets':list(r.presets(render_presets=render_presets).values()),
                       'custom':'Set preset=null and record only selected axes; an empty axes object adds no constraints.'}
         elif args.command == 'intent':
+            basis = None
+            if args.adopted_source and not args.request_quote:
+                raise ValueError('--adopted-source requires --request-quote')
+            if args.request_quote:
+                basis = {'kind': 'adopted-source' if args.adopted_source else 'user-request',
+                         'quote': args.request_quote}
+                if args.adopted_source:
+                    basis['source'] = args.adopted_source
             if args.preset is None:
-                if any(value is not None for value in (args.chosen_by, args.reason, args.presentation, args.prompt_expression)):
+                if any(value is not None for value in (args.chosen_by, args.reason, args.presentation, args.prompt_expression, basis)):
                     raise ValueError('rendering selection options require --preset; author custom rendering in an intent document')
                 result = r.operation_intent(args.mode)
             else:
                 result = r.make_intent(args.preset, mode=args.mode, chosen_by=args.chosen_by,
                                       reason=args.reason, presentation=args.presentation,
-                                      prompt_expression=args.prompt_expression or '',render_presets=render_presets)
+                                      prompt_expression=args.prompt_expression or '',render_presets=render_presets,
+                                      basis=basis)
         elif args.command == 'validate-intent':
             r.validate_intent(load(args.file), for_generation=not args.draft,render_presets=render_presets);result={'ok':True}
         elif args.command == 'validate-profile':
@@ -242,9 +254,14 @@ def main(argv=None) -> int:
                     raise ValueError('reference count must be nonnegative')
                 from catalog_retrieval.runtime import load_pack_catalog
                 render_presets = r.RenderPresets(source=load_pack_catalog().builder_inputs)
+                request = None
+                if args.request_file:
+                    from execution_contract import digest
+                    raw = Path(args.request_file).read_bytes()
+                    request = {'path': args.request_file, 'sha256': digest(raw), 'text': raw.decode('utf-8')}
                 result = r.compile_contract(record, offering, load(args.intent), load(args.parameters),
                     prompt=Path(args.prompt_file).read_text(encoding='utf-8'),reference_count=args.reference_count,
-                    render_presets=render_presets)
+                    render_presets=render_presets,authoring_request=request)
         raw = json.dumps(result,indent=2,ensure_ascii=False,allow_nan=False)+'\n'
         if getattr(args,'out',None):
             path=Path(args.out)

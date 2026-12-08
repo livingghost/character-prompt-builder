@@ -4,6 +4,8 @@ Execute one exact prepared input under its actual authority. The operation reade
 
 ## Execute the prepared request
 
+When the selected model requires exact principal approval, show each complete prepared request and obtain the actual user's instruction covering its text, target, rating, settings, media and count. Run `draft-principal-approval` for that dispatcher or external image run using the actual instruction file. Complete the approval only when the instruction covers that request, then select its saved document as `principal_approval` in the submission decision. A delegated case can be required by the current grant and still needs this exact approval. New prepared inputs have their own identity and approval.
+
 ```text
 python scripts/production_workflow.py draft-execution --root STUDIO --run RUN --out decisions.json
 python scripts/production_workflow.py execute --root STUDIO --run RUN --decisions-file decisions.json

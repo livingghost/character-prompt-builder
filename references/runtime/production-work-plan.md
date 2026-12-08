@@ -79,6 +79,12 @@ completed results remain available.
 
 ## Begin and continue
 
+When activation used an explicit pack runtime, pass the same `--state-file`,
+`--cache-dir`, `--managed-root` and any `--pack-root` selectors to `plan`.
+The saved plan retains that selection for `advance`, new editable inputs and
+their returned reading actions. A separate `pack_cli ready` invocation does
+not change another process's default runtime.
+
 For an intentional repeat or a literal edit to a prepared dispatcher prompt,
 use the [variant and repeat commands](production-variation.md#input-variants-and-intentional-repeats).
 They can prepare a new run directly from the saved input.

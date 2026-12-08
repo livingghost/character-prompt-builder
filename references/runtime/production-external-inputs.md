@@ -146,9 +146,11 @@ also applies to the actual projected request, using its saved schema evidence.
 An external URL or provider identifier retains the service's own availability
 and content contract; a local filename-shaped value does not make it a local file.
 
-For tag-based input, also declare `negative_field` (null when absent), the
-interface's `prompt_syntax`, and `vocabulary_record` with `path`, `sha256` and
-`locator` selecting the ordinary prompt retrieval record. Search that exact
+For tag-based input, also declare `negative_field` (null when absent) and the
+interface's `prompt_syntax`. Select the settled ordinary prompt retrieval record
+once at `target.vocabulary_record` using its Studio-relative path. The builder
+derives the external `vocabulary_record` path, locator and content hash; it
+reports conflicting explicit selections rather than replacing them. Search that exact
 prompt and negative text with `prompt_retrieval.py --search-vocabulary` using
 the catalog `--model`, or an acquired `--model-file` for an external target.
 `prompt_syntax` declares a default grammar and either `control: null` for a

@@ -250,10 +250,13 @@ class ExternalRetargetTests(unittest.TestCase):
             'evidence': {'path': 'catalog-evidence.json', 'sha256': c.sha256_file(self.root / 'catalog-evidence.json'),
                          'locator': 'whole catalog record'}}
         plan['external_request']['prompt_field'] = ['positivePrompt']
+        # This fixture claims the catalog offering, including its native count field.
+        plan['external_request']['count_field'] = ['numberResults']
         write(self.root, 'image-input.json', plan)
         request = c.load(self.root / 'request.json')
         request.update(model=offering['model_identifier'], operation='imageInference',
-                       positivePrompt=request.pop('prompt'))
+                       positivePrompt=request.pop('prompt'),
+                       numberResults=plan['external_request']['count'])
         write(self.root, 'request.json', request)
         parent = workflow.prepare(self.root, 'task.json')
         opened = variation.draft_prompt(self.root, parent['run'], 'work/catalog/next.txt', reading_options={})

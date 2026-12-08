@@ -199,6 +199,11 @@
               ],
               "minLength": 1
             },
+            "vocabulary_record": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Studio path of the settled vocabulary record for the selected target and exact prompt channels."
+            },
             "assessment": {
               "type": "object",
               "additionalProperties": false,

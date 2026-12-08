@@ -102,6 +102,10 @@ Optional `--call`, `--request-pointer` and `--model-identity-pointer` select rea
 
 For a further external trial, use `draft-inputs --from-run RUN --operation compose|amend`, supply a changed request with `--request-file FILE`, edit the relevant source files, then `prepare --choices FILE`. The source run and its earlier candidates remain intact. A changed target requires its explicit model/interface evidence and applicable route reading; a changed depiction still requires its own input review. For a changed target, `retarget --from RUN --choices FILE --reason REASON --prepare` uses the same compiler and records the previous exact request as lineage. Dispatcher `variant` and `repeat` retain their declared same-target purposes. `production_direction_smoke_test.py` exercises external decisions and reception with synthetic local files and no provider call.
 
+
+`receive-external` keeps the requested, returned, acquired and final counts separate in its receipt. `--returned-outputs-pointer` selects the complete provider output array, including results whose local download failed; their IDs and acquisition failures remain recorded. Use `--output-id-pointer` and `--output-seed-pointer` to select exact IDs and seeds from the saved response. `--acquired-output-id-pointer` aligns those IDs to each supplied artifact and inline image. A final short or excess result is retained as a terminal outcome; excess images remain candidates, and receiving never sends the host request again.
+
+The saved work-plan `external-result` answer uses the matching fields `returned_outputs_pointer`, `output_id_pointers`, `acquired_output_id_pointers` and `output_seed_pointers`. It records the same receipt counts and failure details beside the run evidence.
 ## Prepared JSON and recorded host-call evidence
 
 `request-preview.json` and `execution-plan.prepared_request_sha256` identify
@@ -117,6 +121,8 @@ Supply the actual call record directly when receiving its result. This synthetic
 ```sh
 python scripts/production_workflow.py receive-external --root STUDIO --run RUN --response evidence/response.json --artifact received/result.png --call evidence/host-call.json --request-pointer '["arguments"]' --model-identity-pointer '["tool"]' --reason "The host returned its final response and image."
 ```
+
+`--output-id-pointer '["images",0,"id"]'` selects the actual provider ID, `--output-seed-pointer '["images",0,"seed"]'` selects its returned seed, and `--returned-outputs-pointer '["images"]'` counts every result in that response array, including one that could not be downloaded into the Studio.
 
 `request_pointer` selects the actual recorded argument object. For endpoint or
 tool identity, `model_identity_pointer` selects its exact recorded value; use

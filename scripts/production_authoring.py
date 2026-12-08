@@ -14,6 +14,7 @@ import tempfile
 import execution_contract as c
 from production_diagnostics import choice_required
 import production_document_contracts
+import candidate_quantity
 
 DOCUMENTS = production_document_contracts.DOCUMENT_KEYS
 TEXT_DOCUMENTS = frozenset({'negative', 'integrated_prompt', 'native_negative'})
@@ -82,8 +83,12 @@ def blank(task: dict) -> dict:
                 'render_intent': {'artifact_type': 'render-intent', 'execution_mode': 'upscale'}}
         else:
             authored['documents'] = {'parameters': {}}
+            generation = task.get('generation') or {}
+            count = candidate_quantity.default_count(
+                requested=generation.get('count'),
+                is_new_generation=task.get('route') != 'upscale')
             authored['generation'] = {'render_intent': None,
-                'count': 1, 'seed': None, 'continuity': {}}
+                'count': count, 'seed': None, 'continuity': {}}
     return authored
 
 
@@ -188,8 +193,11 @@ def draft(root: Path, task: dict, reader, *, saved: dict | None = None,
                 'render_intent': {'artifact_type': 'render-intent', 'execution_mode': 'upscale'}}
         else:
             result['documents'] = {'parameters': {}}
+            count = candidate_quantity.default_count(
+                requested=generation.get('count'),
+                is_new_generation=initial and task.get('route') != 'upscale')
             result['generation'] = {'model': None, 'render_intent': None,
-                'service': None, 'count': 1, 'seed': None, 'continuity': {}}
+                'service': None, 'count': count, 'seed': None, 'continuity': {}}
     return result
 
 

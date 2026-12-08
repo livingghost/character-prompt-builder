@@ -187,6 +187,27 @@ target uses `--model-file MODEL_JSON` instead of `--model`; the file supplies
 its exact identity and any acquired input declaration. The script keeps absent
 form metadata unresolved without asking the author to choose a category.
 
+The default search output summarizes every prompt choice, unresolved count and
+multiple-definition warning. The complete searches and definitions remain in
+the saved record, whose path, byte count and SHA-256 are reported. Inspect them
+without rerunning or changing the search:
+
+```bash
+python scripts/prompt_retrieval.py lookups.json --view selected
+python scripts/prompt_retrieval.py lookups.json --view full --entry-id ENTRY_ID
+python scripts/prompt_retrieval.py lookups.json --view full
+```
+
+The selected view lists complete choice definitions and shared category
+metadata; the entry view includes its complete candidate searches. The full
+view emits the exact saved record bytes. Use the exact entry ID from the summary;
+multiple definitions flag a review need without asserting that senses conflict.
+
+After reviewing and resolving its returned wording choices, use its `next_action`
+to settle the exact model, prompt channels, parser and runtime into a new output.
+Add `--plot-file` when this work selects a plot. For external generation, set
+`target.vocabulary_record` to the settled output's Studio-relative path.
+
 The same command resolves the selected model's search requirement. When lookup
 is not required, it returns that result and the writing guidance without
 inventing vocabulary selections. A no-text operation rejects supplied text.
@@ -194,7 +215,27 @@ When lookup is required, it searches every parsed term in the positive and negat
 It records returned candidates, complete matching definitions, the model's
 input contract, parser and resource hashes. Exact terms and aliases receive
 dictionary choices automatically. That is lexical resolution; the author still
-chooses the applicable sense and judges whether it serves the depiction.
+chooses the applicable sense and judges whether it serves the depiction. When a
+term has more than one relevant definition, select the intended searched category:
+
+```bash
+python scripts/prompt_retrieval.py lookups.json --select-sense TERM CATEGORY \
+  --model MODEL_ID --prompt-file prompt.txt --negative-file negative.txt \
+  --weighting literal
+```
+
+Repeat `--select-sense` for separate terms. Use the exact row ID to distinguish
+occurrences; omit the negative option if absent. A selected sense is retained
+when its definition remains available. Search again after changing the text.
+
+When using Danbooru terms, check whether `solo` describes a subject count while
+`multiple views` describes views, and keep the actor and recipient of contact
+clear. Distinguish a material object from a rendering medium by its actual
+searched sense. Spaces and underscores can name the same site tag, while the
+model parser and any site metatags have their own syntax. Danbooru rating labels
+include `questionable`; use the actual selected model policy for generation
+rating values instead of equating site and provider labels. A dictionary alias
+or a familiar tag order is not evidence of a model's visual output.
 
 The channels use the dictionary differently. Positive wording does not select
 entries from `negative-prompts` or `negative-prompt-only`; a duplicated term
@@ -239,12 +280,18 @@ generation, settle the record under
 bind the prompt channels, input contract, parser and resource content.
 Preparation re-runs the search and verifies that binding; an empty construction
 list cannot bypass it. The existing rendition review assesses meaning;
-dictionary membership adds no semantic approval or image-quality verdict.
+dictionary membership adds no semantic approval or image-quality verdict. An
+unknown term appearing only within one exact, complete recommendation from the
+selected model is recorded as `model-recommendation`; it is still searched and
+its location is rechecked against the current text. An additional occurrence
+outside that recommendation needs its own supported wording or authored reason.
 
 `scripts/prompt_vocabulary_selection.py` owns this selection and its
 verification. The command, package preparation and external image-input
 preparation share its model-bound search behavior.
 
+
+Use the [Danbooru tagging guide](https://safebooru.donmai.us/wiki_pages/howto%3Atag) to research visible distinctions and related concepts. Its image-captioning rules inform wording choices; they do not establish a generation model's behavior. [Character counts and views](https://safebooru.donmai.us/wiki_pages/help%3Atasks) distinguish a single view from repeated views of one character. [Site ratings](https://safebooru.donmai.us/wiki_pages/howto%3Arate) remain separate from the selected model policy. The supplied [Danbooru overview](https://imgtagger.com/guides/danbooru-tags-explained) is a secondary orientation source. Verify a disputed meaning in the actual vocabulary or primary documentation, and keep model-effect claims tied to model evidence.
 ## Search
 
 ```bash

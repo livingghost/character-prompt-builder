@@ -72,6 +72,12 @@ after actual child operations change their records. It does not send requests,
 perform image review or change selection. The same path works for registered
 external executions after their real handoff and captures are recorded.
 
+
+For a newly authored image request with no selected count, the application starts with three candidates. Explicit counts, retained runs and finishing operations keep their chosen quantities. The acquired provider schema retains its own default. `scripts/candidate_quantity.py` resolves the requested total against that selected contract. `scripts/candidate_preparation.py` derives separate requests only when one call cannot produce the total. For example, a limit of twenty partitions twenty-five into twenty and five; a confirmed fixed-one contract partitions three into three calls. No remainder is dropped. Unresolved capability stays unresolved.
+
+The ordinary `prepare --choices` path publishes each child with its own request, run and approval boundary and returns the complete candidate set. The saved production plan carries each child through its own authorization, receipt, review and selection. Shared creative input remains at the original editable owner; the derived count is recorded beside each exact request. An interrupted preparation resumes its reserved children. A changed commission is new work; it cannot revise an already sent child or reuse its approval. Count splitting keeps an explicitly supplied seed unchanged unless the author selects a different input; independent calls do not guarantee unique pictures.
+
+Independent prepared external requests can be handed to their host concurrently within provider limits. Authoring, shared catalog changes and Studio publications retain their own serialization. Report the number of calls and each call's candidate count before sending. Failed acquisition resumes the original response, never an automatic replacement generation.
 ## Authoring the job list
 
 Use this path for externally assembled jobs whose own managed child runs are

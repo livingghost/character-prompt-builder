@@ -106,8 +106,10 @@ python scripts/execution_routes.py read --root STUDIO --choices work/draft/choic
 the reading and editing actions for the selected stage. Run its reading action
 once. It displays all remaining original sections with `--all --view text`.
 When the host has a fixed output allowance, set a page or host byte limit.
-Pass `--reading-context` to the returned `read` or `advance` action. Select
-`--view` on `inspect-inputs` when choosing the report's display detail.
+Pass `--reading-context` to the returned `read` or `advance` action. You may
+also pass it to `inspect-inputs` to carry the same live context into its returned
+actions; inspection itself delivers no source knowledge. Select `--view` on
+`inspect-inputs` when choosing the report's display detail.
 The generated `--bind-choices` action applies the completed reading key to this
 exact unchanged draft. Inspect `choices_binding` if input changed during delivery;
 its named owner and repair action preserve that edit and the completed reading.
@@ -313,6 +315,8 @@ that specific candidate; the output directory names only its new destination.
 Follow [source changes and structured editing](production-authoring.md#acquire-a-production-source)
 for the source descriptor, field edit and complete A-to-B continuation example.
 
+
+When the selected candidate total exceeds a confirmed per-call capacity, preparation returns independently prepared child requests. Follow each child's exact execution decision, then receive and review its candidates. The saved plan preserves those children and their separate answer files. [Managed child runs](batch-generation.md#managed-child-runs) owns quantity partitioning and recovery.
 ## Change direction without losing prior work
 
 Use [Variation](production-variation.md) to branch from saved inputs, including

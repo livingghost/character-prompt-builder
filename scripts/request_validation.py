@@ -325,7 +325,7 @@ def acquire_target_choices(choices:dict,target,reader:InputEvidence):
                             dialect=target.model.get('prompt_dialect'))
     reference=policy.get('reference_instruction_transport')
     registered=offering.get('reference_instruction_transport')
-    if registered is not None and registered!=reference:
+    if registered is not None and reference is not None and registered!=reference:
         from production_diagnostics import ProductionError
         raise ProductionError('VALIDATION_POLICY_REQUIRED',
             'The selected offering requires its registered reference instruction policy.',

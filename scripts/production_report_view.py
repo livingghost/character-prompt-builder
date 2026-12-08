@@ -399,6 +399,8 @@ def _unanswered(choices: dict) -> list[dict]:
         if 'case' in request and request['case'] is None and request.get('principal_approval') is None:
             add(request_pointer, 'Select the applicable delegated scope case or actual principal approval evidence.',
                 alternatives=[request_pointer + '/case', request_pointer + '/principal_approval'])
+        elif 'case' not in request and 'principal_approval' in request and request['principal_approval'] is None:
+            add(request_pointer + '/principal_approval', 'Select the actual user approval of this exact prepared request.')
         for number, assessment in enumerate((request.get('rendition_review') or {}).get('assessments', [])):
             if not assessment.get('conclusion') or not assessment.get('reason'):
                 add(request_pointer + '/rendition_review/assessments/' + str(number),
@@ -649,7 +651,7 @@ def _source_run(root: Path, value: Any) -> Any:
 def _target_knowledge(value: dict) -> dict:
     """Keep the current size and scale decisions without repeating the full model card."""
     result = fields(value, ('model', 'service', 'prompt_dialect', 'requires_vocabulary_search',
-                            'geometry', 'upscale'))
+                            'geometry', 'upscale', 'authoring_policy'))
     if isinstance(value.get('prompt_input'), Mapping):
         result['prompt_input'] = fields(value['prompt_input'], ('mode',))
     return result
@@ -697,7 +699,15 @@ def _draft_inputs(root: Path, report: dict) -> dict:
 def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
               choices: str | None = None, runtime_arguments: dict | None = None) -> dict:
     """Project one acquired command result without reading or writing any input."""
-    if 'runs' in report:
+    if report.get('candidate_set') and report.get('quantity_plan'):
+        result = fields(report, ('ok', 'run', 'candidate_set', 'quantity_plan', 'external_effect'))
+        result['children'] = [{**fields(child, ('child', 'count', 'run', 'output_offset')),
+            'next_action': action(root, 'status', ['--run', child['run']],
+                'Inspect this exact child request and its independent approval and results.')}
+            for child in report['children']]
+        result['next_actions'] = [child['next_action'] for child in result['children']]
+        result['next_action'] = result['next_actions'][0] if result['next_actions'] else None
+    elif 'runs' in report:
         from production_status_view import summary
         result = summary(root, report, run=run)
     elif command in {'inspect-inputs', 'stage-inputs'} and report.get('state') == 'authoring-state':

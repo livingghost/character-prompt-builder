@@ -65,8 +65,8 @@
         },
         {
           "section_id": "read-the-current-stage",
-          "sha256": "f87d4227b9af1456df9453dc389d4a0e8e116a2bb89d654b5bd4e397dd88e7c8",
-          "size": 7122
+          "sha256": "fd53dda369b653b71fe29eced3d242f0860dfcd2babcedafe3d2d0300fb47184",
+          "size": 7269
         },
         {
           "section_id": "read-an-operation-without-editable-choices",
@@ -75,8 +75,8 @@
         },
         {
           "section_id": "edit-and-produce-the-requested-artifact",
-          "sha256": "fe66de082bf8457d21663c9c6b10afb43bbadf9a1e0f559907c45adf0d994065",
-          "size": 3267
+          "sha256": "984223e2b6427d4cd72156dbbc600f9c3ee5c71bce189de797fd0d2284c9b7d6",
+          "size": 3661
         },
         {
           "section_id": "change-direction-without-losing-prior-work",
@@ -130,8 +130,8 @@
         },
         {
           "section_id": "form-a-prompt-from-an-image",
-          "sha256": "b1b24b004fddb6c95edf54c8c24bb18bd92ba239088fe3a714065bf0df3f183a",
-          "size": 9519
+          "sha256": "58b936a12fd59114e8da7919575180a2363a8a08d33eaacb2047b4ca88c23159",
+          "size": 10268
         },
         {
           "section_id": "carry-the-selected-image-contribution-into-the-input",
@@ -140,8 +140,8 @@
         },
         {
           "section_id": "form-a-prompt-from-an-idea",
-          "sha256": "7c2dc440ea017dda1c4740ac687c5317e225c13b5d6e3f22e5cb1ffb561d1265",
-          "size": 12404
+          "sha256": "8b84d423ec073d734cfbfb0c180d2883204db42284341533b754185a4642e9b5",
+          "size": 15092
         },
         {
           "section_id": "worked-depictions",
@@ -865,8 +865,8 @@
         },
         {
           "section_id": "choose-the-visual-treatment",
-          "sha256": "a392f2fa5e3a155cb24337fe095a453dd43a4ba5de69492332e546a20cf65f74",
-          "size": 5536
+          "sha256": "fee45cfdc9f74043b741e82c85c5c08df7b016dc66c8dfe653ad22563ba5ad61",
+          "size": 6434
         },
         {
           "section_id": "represent-the-selected-design",
@@ -885,8 +885,8 @@
         },
         {
           "section_id": "prompt-input",
-          "sha256": "67618a8e827d08923d7e3037f8dd2aff40010451e88efc3e476f27abfbc6a549",
-          "size": 6314
+          "sha256": "540a9e9ff5d5e0b49b3fb3303462c435456a3b9934aa6645910cba00f2ea3313",
+          "size": 6608
         },
         {
           "section_id": "apply-the-authors-model-selection-preferences",
@@ -895,8 +895,8 @@
         },
         {
           "section_id": "declare-controls-by-operation",
-          "sha256": "73a8004c847c8d084b4dcb2ece0b42d2ca1fe988552c42c715320b266d3ce900",
-          "size": 3842
+          "sha256": "b486d051ebbd14a9a42ae5e1930460a459a7ae0e76977dcb65c8848ebe8e49ad",
+          "size": 4781
         },
         {
           "section_id": "resolve-and-inspect-the-exact-input",
@@ -1024,7 +1024,7 @@
     "id": "gpt-image-2.5-flare",
     "record_sha256": "9de6097e64ba8907ef03d61f710694c5d539d1440507e657109be6569a6f6cb7",
     "service": null,
-    "guidance_sha256": "5b2566dccd2b926d85c61b606d97b77d5009d2494d0a80bc9e5e0fe85dd6f51f"
+    "guidance_sha256": "9106c3e6768674908b1968fbea9994e8dd2b2fcdd47fb0268c0ca35c3d02e578"
   },
   "operation": "prepare",
   "resources": {
@@ -1046,5 +1046,5 @@
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "c792397df2a5e05840ce1b82fb443ba6"
+  "reading_key": "7945a76ee72b909204dc35ca1e34f562"
 }

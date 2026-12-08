@@ -119,53 +119,7 @@
               }
             },
             "principal_approval": {
-              "anyOf": [
-                {
-                  "type": "null"
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "request_sha256": {
-                      "type": "string",
-                      "pattern": "^[a-f0-9]{64}$"
-                    },
-                    "principal": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "evidence": {
-                      "type": "object",
-                      "properties": {
-                        "path": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "sha256": {
-                          "type": "string",
-                          "pattern": "^[a-f0-9]{64}$"
-                        },
-                        "locator": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      },
-                      "required": [
-                        "path",
-                        "sha256",
-                        "locator"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "request_sha256",
-                    "principal",
-                    "evidence"
-                  ],
-                  "additionalProperties": false
-                }
-              ]
+              "$ref": "#/$defs/principal-approval-evidence"
             },
             "rendition_review": {
               "$ref": "#/$defs/rendition-review"
@@ -184,6 +138,9 @@
           "properties": {
             "rendition_review": {
               "$ref": "#/$defs/rendition-review"
+            },
+            "principal_approval": {
+              "$ref": "#/$defs/principal-approval-evidence"
             }
           },
           "required": [
@@ -268,6 +225,55 @@
       ],
       "additionalProperties": false,
       "description": "Assesses the entire actual input: every text field, native control and delivered image. input_sha256 is the dispatcher request digest or the external image-input binding digest."
+    },
+    "principal-approval-evidence": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "principal": {
+              "type": "string",
+              "minLength": 1
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "locator": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "path",
+                "sha256",
+                "locator"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "request_sha256",
+            "principal",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

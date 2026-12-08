@@ -139,5 +139,5 @@
   ],
   "additionalProperties": false,
   "title": "Principal instruction and request approval",
-  "description": "Retained literal instruction, exact prepared dispatcher binding and authored approval. A newly drafted document is unapproved."
+  "description": "Retained literal instruction, exact prepared model request binding and authored approval. A newly drafted document is unapproved."
 }

@@ -670,7 +670,8 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
         return checks.check(name,action,**options)
     resolved=GenerationInputs.acquire(values,resolve_target=selected_target,prepare_references=references,
         preflight_references=preflight,evidence=evidence,check=report,validation_factory=validation,
-        render_presets=render_presets)
+        render_presets=render_presets,authoring_task=task,read_authoring=captured.__getitem__,
+        authoring_source=runtime_source)
     if resolved is not None:checks.values['generation-inputs']=resolved
 
 

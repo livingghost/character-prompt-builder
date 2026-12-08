@@ -127,7 +127,7 @@
     },
     {
       "schema": "shared-state/production-spec.schema.json",
-      "sha256": "23f5a3ac2d615b7090525b70dc4ce6700f6ed16161a22865b97fb27523831b7d"
+      "sha256": "983dc817b08f022a6cb83452f6041a1359a2e4f742bbe1cf72de3a24f1c4625b"
     },
     {
       "schema": "shared-state/reference-bundle-plan.schema.json",
@@ -684,5 +684,5 @@
     "path": "scripts/protocol_contract.py",
     "sha256": "71feacab1a31e66e06be645dbd22a6c344178bbddb25df5a536abf9add8f2f02"
   },
-  "contract_set_sha256": "67a55651c052396b411c81a498650329c9adeeec98e44a36bcc47750e55c8264"
+  "contract_set_sha256": "9c480053cb9696f147e770c706a2fb13e3f54311c98cb74eaf0c6cc74e0a14e9"
 }

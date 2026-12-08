@@ -446,6 +446,13 @@
               "$ref": "#/$defs/evidence",
               "description": "A prompt-retrieval-record whose vocabulary member records actual model-bound searches and resolved choices for these exact text channels."
             },
+            "render_intent": {
+              "$ref": "render-intent.schema.json",
+              "description": "Optional grounded rendering and primary geometry choices for this exact request."
+            },
+            "authoring_policy": {
+              "$ref": "model-authoring-policies.schema.json#/$defs/binding"
+            },
             "prompt_syntax": {
               "$ref": "prompt-syntax.schema.json",
               "description": "The acquired interface's fixed grammar or explicit request-control mapping. Tag input must declare it; request values select the actual parser."

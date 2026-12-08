@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import tempfile
@@ -155,7 +156,10 @@ def check_model_wording_command(root: Path, add: Callable) -> None:
         return code, json.loads(output.getvalue())
 
     dictionary = root / 'dictionary.json'
-    dictionary.write_text(json.dumps(fixture()), encoding='utf-8')
+    ambiguous_fixture = fixture()
+    ambiguous_fixture['categories'][1]['entries'].append(
+        {'term': 'low angle', 'description': 'A separate synthetic lighting sense.'})
+    dictionary.write_text(json.dumps(ambiguous_fixture), encoding='utf-8')
     dialects = root / 'dialects.json'
     dialects.write_text(json.dumps({'format': 'character-prompt-builder-prompt-dialects',
         'name': 'Synthetic command family', 'description': 'Local command test evidence.',
@@ -170,7 +174,7 @@ def check_model_wording_command(root: Path, add: Callable) -> None:
         code, report = invoke('--search-vocabulary')
     searched_raw = record.read_bytes()
     searched = json.loads(searched_raw)
-    receipt = report.get('vocabulary') or {}
+    receipt = searched.get('vocabulary') or {}
     add('one model-bound wording command performs the required actual tag search',
         code == 0 and report.get('vocabulary_searched') is True
         and report.get('prompt_authoring', {}).get('vocabulary', {}).get('required') is True
@@ -178,6 +182,82 @@ def check_model_wording_command(root: Path, add: Callable) -> None:
         and receipt.get('entries', [{}])[0].get('choice', {}).get('kind') == 'dictionary'
         and searched['elements'] == original['elements'] and searched.get('vocabulary') == receipt,
         report)
+    add('default search reports exact coverage, saved evidence and ambiguous senses without candidates',
+        report.get('coverage') == {'entries': 1, 'channels': {'positive': 1},
+            'choice_kinds': {'dictionary': 1}, 'unresolved_count': 0}
+        and report.get('saved_result') == {'path': str(record.absolute()),
+            'sha256': hashlib.sha256(searched_raw).hexdigest(), 'bytes': len(searched_raw)}
+        and report['ambiguities'][0]['id'] == receipt['entries'][0]['id']
+        and len(report['ambiguities'][0]['senses']) == 2
+        and 'searches' not in json.dumps(report) and 'vocabulary' not in report, report)
+
+    def read_view(*options):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(record), *options, *runtime])
+        return code, output.getvalue()
+
+    full_code, full_text = read_view('--view', 'full')
+    entry_id = receipt['entries'][0]['id']
+    entry_code, entry_text = read_view('--view', 'full', '--entry-id', entry_id)
+    selected_code, selected_text = read_view('--view', 'selected')
+    full_entry = json.loads(entry_text)['entry']
+    selected = json.loads(selected_text)
+    compact_choice = selected['selected_choices'][0]['choice']
+    expanded = [{**selected['category_definitions'][item['category_index']], **item['definition']}
+                for item in compact_choice['definitions']]
+    bad_view_code, bad_view_text = read_view('--view', 'full', '--entry-id', 'missing')
+    add('saved views restore the exact record, complete entry and reconstructible selected definitions',
+        full_code == entry_code == selected_code == 0 and full_text.encode('utf-8') == searched_raw
+        and full_entry == receipt['entries'][0] and expanded == receipt['entries'][0]['choice']['definitions']
+        and bad_view_code != 0 and 'no vocabulary entry' in bad_view_text and record.read_bytes() == searched_raw,
+        {'full_bytes': len(full_text.encode('utf-8')), 'entry_id': entry_id})
+    prompt.write_text('low angle, a fictional unlisted phrase', encoding='utf-8')
+    with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:
+            acquire(model, dictionary_path=dictionary, dialect_path=dialects)):
+        unresolved_code, unresolved_report = invoke('--search-vocabulary')
+    actual_unresolved = json.loads(record.read_bytes())['vocabulary']['unresolved']
+    add('summary reports every unresolved entry without inventing a selection',
+        unresolved_code == 0 and unresolved_report['coverage']['entries'] == 2
+        and unresolved_report['coverage']['unresolved_count'] == 1
+        and unresolved_report['unresolved'] == actual_unresolved and len(actual_unresolved) == 1,
+        unresolved_report.get('coverage'))
+    prompt.write_text('low angle', encoding='utf-8')
+    record.write_bytes(searched_raw)
+
+    action = report['next_action']
+    argv = action['argv']
+    capture = io.StringIO()
+    with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:
+            acquire(model, dictionary_path=dictionary, dialect_path=dialects)), contextlib.redirect_stdout(capture):
+        settle_code = retrieval_main(argv[2:])
+    settled = json.loads(capture.getvalue())
+    add('wording search returns an executable settlement for its model, text and exact runtime',
+        settle_code == 0 and settled['ok'] and '--model-file' in argv and '--prompt-file' in argv
+        and '--weighting' in argv and '--out' in argv and '--state-file' in argv
+        and json.loads(Path(action['output']).read_text(encoding='utf-8'))['settled'], settled)
+    with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:
+            acquire(model, dictionary_path=dictionary, dialect_path=dialects)):
+        sense_code, sense_report = invoke('--select-sense', 'low angle', 'camera')
+        selected_raw = record.read_bytes()
+        bad_code, bad_report = invoke('--select-sense', 'low angle', 'nonexistent-category')
+    add('the public command selects only a searched definition and refuses an unavailable sense',
+        sense_code == 0 and json.loads(selected_raw)['vocabulary']['entries'][0]['choice']['selected_category'] == 'camera'
+        and bad_code != 0 and record.read_bytes() == selected_raw
+        and any('no searched definition' in error for error in bad_report['errors']), bad_report)
+    negative = root / 'negative.txt'
+    negative.write_text('soft light', encoding='utf-8')
+    record.write_bytes(raw)
+    with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:
+            acquire(model, dictionary_path=dictionary, dialect_path=dialects)):
+        both_code, both = invoke('--search-vocabulary', '--negative-file', str(negative), '--weighting', 'sdEmbeds')
+        follow = both['next_action']['argv']
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            follow_code = retrieval_main(follow[2:])
+    add('settlement continuation retains the negative channel and selected parser',
+        both_code == 0 and follow_code == 0 and follow[follow.index('--negative-file') + 1] == str(negative)
+        and follow[follow.index('--weighting') + 1] == 'sdEmbeds', json.loads(output.getvalue()))
 
     choose('tag-based', forms=('tags', 'natural-language'))
     record.write_bytes(raw)
@@ -185,11 +265,11 @@ def check_model_wording_command(root: Path, add: Callable) -> None:
             acquire(model, dictionary_path=dictionary, dialect_path=dialects)):
         mixed_code, mixed_report = invoke('--search-vocabulary')
     mixed_plan = mixed_report.get('prompt_authoring', {})
-    mixed_receipt = mixed_report.get('vocabulary') or {}
-    add('the same command derives mixed wording availability and required lookup from the model definition',
+    mixed_receipt = json.loads(record.read_bytes()).get('vocabulary') or {}
+    add('the same command retains tag authoring for a model that also accepts natural language',
         mixed_code == 0 and mixed_report.get('vocabulary_searched') is True
         and mixed_plan.get('preferred_wording') == 'tags'
-        and mixed_plan.get('available_wording') == ['tags', 'natural-language', 'mixed']
+        and mixed_plan.get('available_wording') == ['tags']
         and mixed_plan.get('vocabulary', {}).get('required') is True
         and mixed_receipt.get('entries', [{}])[0].get('searches', [{}])[0].get('query') == 'low angle'
         and mixed_receipt.get('entries', [{}])[0].get('choice', {}).get('kind') == 'dictionary'

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import copy
+import argparse
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import execution_contract as c
 import production_authoring
@@ -30,6 +32,42 @@ class InputPreflightTests(unittest.TestCase):
         work = work_ledger.begin(self.root, 'Develop a quiet traveler.', ['Compose the character.'])
         self.task = production_authoring.seed(route='prompt-only', artifact='text', execution='authored',
                                               task_id=work['task_id'])
+
+    def test_draft_publication_compares_sources_but_not_its_generated_projection(self):
+        from input_evidence import InputEvidence
+        source = self.root / 'request.txt'
+        source.write_text('A traveler.', encoding='utf-8')
+        reader = InputEvidence(self.root)
+        reader.select('request.txt')
+        with production_inputs._staged_files(self.root, 'work/new', {'parameters.json': b'{}'}, reader=reader) as staged:
+            staged.select('work/new/parameters.json')
+        # A target projection may refine a generated parameters file before
+        # the complete draft is published.
+        production_inputs._publish(self.root, 'work/new', {'parameters.json': b'{"steps":30}'}, reader=reader)
+        self.assertEqual((self.root / 'work/new/parameters.json').read_bytes(), b'{"steps":30}')
+
+        another = InputEvidence(self.root)
+        another.select('request.txt')
+        source.write_text('A different traveler.', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'input reference bytes differ'):
+            production_inputs._publish(self.root, 'work/other', {'parameters.json': b'{}'}, reader=another)
+        self.assertFalse((self.root / 'work/other').exists())
+
+    def test_inspection_carries_the_supplied_context_only_to_returned_actions(self):
+        from production_cli_arguments import add_input_arguments
+        parser = argparse.ArgumentParser()
+        add_input_arguments(parser.add_subparsers(dest='command', required=True))
+        context = 'a' * 32
+        args = parser.parse_args(['inspect-inputs', '--root', str(self.root), '--reading-context', context])
+        read = ['/python', '/skill/scripts/execution_routes.py', 'read', 'generation']
+        report = {'next_actions': [{'argv': read, 'operation': 'read'}],
+                  'fresh_context_action': {'argv': read, 'operation': 'read'}}
+        with patch.object(production_inputs, 'inspect_inputs', return_value=report):
+            result = production_inputs.command(args, parser)
+        self.assertEqual(result['next_actions'][0]['argv'][-2:], ['--reading-context', context])
+        self.assertIn('--fresh-context', result['fresh_context_action']['argv'])
+        self.assertEqual(result['reading_context']['id'], context)
+        self.assertEqual(report['next_actions'][0]['argv'], read)
 
     def test_missing_fields_name_current_owner_pointer_and_repair_before_writing(self):
         for field, pointer in [('delivery', '/delivery'), ('source_allowances', '/direction/source_allowances')]:

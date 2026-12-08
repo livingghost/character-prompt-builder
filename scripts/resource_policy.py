@@ -151,12 +151,22 @@ def validate_model_selection_preferences(value: Any) -> list[str]:
     return []
 
 
+def validate_model_authoring_policies(value: Any) -> list[str]:
+    from model_authoring_policy import validate
+    try:
+        validate(value)
+    except ValueError as exc:
+        return [str(exc)]
+    return []
+
+
 KNOWN_RESOURCE_VALIDATORS: dict[str, Callable[[Any], list[str]]] = {
     "negative-policy": validate_negative_policy,
     "pack-defaults": validate_pack_defaults,
     "prompt-vocabulary": validate_prompt_vocabulary,
     "prompt-writing-guide": validate_prompt_writing_resource,
     "model-selection-preferences": validate_model_selection_preferences,
+    "model-authoring-policies": validate_model_authoring_policies,
 }
 
 

@@ -703,6 +703,8 @@ def _new_source(root: Path, directory: Path, entry: dict, spec: dict, task_id: s
         import production_operations as operations
         previous = operations.read_run(root, source['from_run']).prepared['task']
     execution = source.get('execution', previous['execution'] if previous else 'authored')
+    from production_input_adapters import runtime_arguments
+    from catalog_retrieval.runtime import selected_pack_settings
     result = production_inputs.draft_inputs(root, None, _relative(root, out),
         from_run=source.get('from_run'), task_id=task_id,
         operation=source.get('operation', 'amend' if source.get('from_run') else 'compose'),
@@ -713,7 +715,8 @@ def _new_source(root: Path, directory: Path, entry: dict, spec: dict, task_id: s
         source_image=Path(source['source_image']) if source.get('source_image') else None,
         source_run=source_run, source_candidate=source_candidate,
         scale=source.get('scale'), purpose=source.get('purpose'), focus=source.get('focus'),
-        change_scope=source.get('change_scope'))
+        change_scope=source.get('change_scope'),
+        runtime_arguments=runtime_arguments(selected_pack_settings()))
     entry['source'] = {'choices': _relative(root, out / 'choices.json')}
 
 
@@ -790,6 +793,39 @@ def record_preparation(root: Path, run: str) -> None:
             _save(file, state)
 
 
+def _bind_candidate_set(entry: dict, result: dict) -> None:
+    entry['candidate_set'] = result['candidate_set']
+    entry['quantity_plan'] = copy.deepcopy(result['quantity_plan'])
+    children = entry.setdefault('quantity_children', {})
+    for item in result['children']:
+        name = str(item['child'])
+        current = children.get(name)
+        if current is not None and current['run'] != item['run']:
+            raise ValueError('candidate-set child identity changed')
+        children.setdefault(name, {'source': {'run': item['run']}, 'run': item['run'],
+            'candidate': None, 'phase': 'source', 'status': 'pending', 'answers': {}, 'evidence': {}})
+    entry['evidence']['prepared'] = {'runs': [item['run'] for item in result['children']],
+        'candidate_set': result['candidate_set']}
+
+
+def record_candidate_set(root: Path, choices: str, result: dict) -> None:
+    """Attach derived children to their exact owning plan, without sharing decisions."""
+    path = _current_path(root)
+    if path is None:
+        return
+    file, _, _ = _load(root, path)
+    with c.file_lock(file):
+        file, state, _ = _load(root, path)
+        changed = False
+        for entry in state['items'].values():
+            if entry['source'].get('choices') != choices or entry.get('reserved_run') != result['run']:
+                continue
+            _bind_candidate_set(entry, result)
+            changed = True
+        if changed:
+            _save(file, state)
+
+
 def _recover_prepared(root: Path, entry: dict, task_id: str) -> None:
     """Continue a reserved or explicitly prepared current input before rereading edits."""
     import production_operations as operations
@@ -815,13 +851,20 @@ def _publish(root: Path, entry: dict) -> None:
             recover_publication(root, run)
             loaded = operations.read_run(root, run)
         entry['run'] = loaded.prepared['run']
+        quantity = (loaded.prepared.get('authoring') or {}).get('quantity')
+        if quantity is not None:
+            from candidate_preparation import recover_partition
+            _bind_candidate_set(entry, recover_partition(root, run))
     else:
         runtime = registered_runtime_arguments(root, entry['source']['choices'])
         with using_runtime(runtime):
-            operations.prepare(root, choices=entry['source']['choices'], identity=run)
+            result = operations.prepare(root, choices=entry['source']['choices'], identity=run)
+            if result.get('children'):
+                _bind_candidate_set(entry, result)
         entry['run'] = run
     entry.pop('publication_ready', None)
-    entry['evidence']['prepared'] = {'run': run}
+    if not entry.get('quantity_children'):
+        entry['evidence']['prepared'] = {'run': run}
 
 
 def _review(root: Path, directory: Path, entry: dict, run: str, candidate: str | None) -> bool:
@@ -950,12 +993,30 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
 
     candidates = [row for row in rows if row['event'] == 'candidate']
     started = bool(events.intersection({'dispatch-claim', 'external-claim'}))
+    external_terminal = (prepared['task']['execution'] == 'external' and started
+                         and not execution.external_settlement_open(loaded))
+    if external_terminal and not candidates:
+        run_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
+        external_record = entry['answers'].get('external-result')
+        entry.update(phase='recovery', status='blocked', current={
+            'reason': 'The provider result is terminal but no output image was acquired. The saved response and receipt '
+                      'keep this outcome; inspect the acquisition failure and prepare a new run if another call is needed.',
+            'run': run, 'status': {'ok': True, 'runs': [run_status]},
+            **({'answer_file': external_record['file'], **copy.deepcopy(external_record['context'])}
+               if external_record else {})})
+        return False
     if not candidates or execution.external_settlement_open(loaded):
         if started:
             if prepared['task']['execution'] == 'external':
-                draft = {'choices': {'response': None, 'artifacts': [], 'reason': '', 'final': True},
+                draft = {'choices': {'response': None, 'artifacts': [], 'image_pointers': [],
+                                     'output_id_pointers': [], 'acquired_output_id_pointers': [],
+                                     'returned_outputs_pointer': None, 'output_seed_pointers': [],
+                                     'reason': '', 'final': True},
                     'instructions': 'Recover the already claimed host call and select its actual saved response and media. '
-                        'The request was handed off once; this form records its result.'}
+                        'The request was handed off once; this form records its result. Select each provider output ID '
+                        'and seed from the saved response. Select the complete returned output array when it includes '
+                        'results whose local file could not be acquired. Acquired ID selectors align with artifacts '
+                        'followed by inline image selectors.'}
                 answers, record = _answer(root, directory, entry, 'external-result', draft)
                 if answers is None:
                     _waiting(entry, 'external-result', record, reason='Receive the result of the existing host call.')
@@ -963,12 +1024,29 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
                         entry['current']['host_request'] = entry['host_request']
                     return False
                 receipt_identity = c.content_id({'answer': answers,
-                    'response': c.sha256_file(c.local(root, answers['response'])),
-                    'artifacts': [c.sha256_file(c.local(root, path)) for path in answers['artifacts']]})
-                if record.get('received_sha256') != receipt_identity:
-                    operations.receive_external(root, run, response_file=answers['response'], artifacts=answers['artifacts'],
-                                                final=answers['final'], reason=answers['reason'])
+                    'response': c.sha256_file(c.local(root, answers['response']))})
+                if (record.get('received_sha256') != receipt_identity or
+                        record.get('settlement', {}).get('final') is not True):
+                    received = operations.receive_external(root, run, response_file=answers['response'],
+                        artifacts=answers.get('artifacts', []), image_pointers=answers.get('image_pointers', []),
+                        output_id_pointers=answers.get('output_id_pointers', []),
+                        acquired_output_id_pointers=answers.get('acquired_output_id_pointers', []),
+                        returned_outputs_pointer=answers.get('returned_outputs_pointer'),
+                        output_seed_pointers=answers.get('output_seed_pointers', []),
+                        final=answers['final'], reason=answers['reason'])
                     record['received_sha256'] = receipt_identity
+                    record['settlement'] = copy.deepcopy(received['output_counts'])
+                    record['context'].update(
+                        output_counts=copy.deepcopy(received['output_counts']),
+                        provider_output_ids=copy.deepcopy(received['provider_output_ids']),
+                        output_seeds=copy.deepcopy(received['output_seeds']),
+                        acquisition_failures=copy.deepcopy(received['acquisition_failures']))
+                    entry['evidence']['external_result'] = {
+                        'run': run, 'receipt_file': received['receipt_file'],
+                        'output_counts': copy.deepcopy(received['output_counts']),
+                        'provider_output_ids': copy.deepcopy(received['provider_output_ids']),
+                        'output_seeds': copy.deepcopy(received['output_seeds']),
+                        'acquisition_failures': copy.deepcopy(received['acquisition_failures'])}
             else:
                 result = execution.resume(root, run)
                 refreshed = operations.read_run(root, run)
@@ -996,6 +1074,17 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
             entry['evidence']['execution'] = {'run': run}
         loaded = operations.read_run(root, run)
         candidates = [row for row in loaded.rows if row['event'] == 'candidate']
+        if (prepared['task']['execution'] == 'external' and not candidates
+                and not execution.external_settlement_open(loaded)):
+            refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
+            external_record = entry['answers'].get('external-result')
+            entry.update(phase='recovery', status='blocked', current={
+                'reason': 'The provider result is terminal but no output image was acquired. The saved response and receipt '
+                          'keep this outcome; inspect the acquisition failure and prepare a new run if another call is needed.',
+                'run': run, 'status': {'ok': True, 'runs': [refreshed_status]},
+                **({'answer_file': external_record['file'], **copy.deepcopy(external_record['context'])}
+                   if external_record else {})})
+            return False
         if not candidates or execution.external_settlement_open(loaded):
             refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
             external_record = entry['answers'].get('external-result')
@@ -1115,6 +1204,41 @@ def _batch(root: Path, directory: Path, entry: dict, spec: dict, *,
     return False
 
 
+def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
+                   plan_answers: tuple[Path, dict] | None = None) -> bool:
+    """Continue each independently prepared child through its own result owners."""
+    import production_operations as operations
+    waiting = []
+    for name, child in entry['quantity_children'].items():
+        if child['status'] == 'complete':
+            continue
+        target = directory / ('candidate-call-' + name)
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            _run(root, target, child, spec, loaded=operations.read_run(root, child['run']),
+                 plan_answers=plan_answers)
+            child.pop('diagnostic', None)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            child['status'] = 'blocked'
+            child['diagnostic'] = from_exception(exc, phase='work-plan-candidate',
+                required_action='Repair this child at its saved answer or exact run; other requests remain independent.')
+            child['current'] = {**(child.get('current') or {}), 'diagnostic': child['diagnostic']}
+        if child['status'] != 'complete':
+            waiting.append((name, child))
+    if not waiting:
+        entry['evidence']['result'] = {'candidate_set': entry['candidate_set'],
+            'children': {name: child['evidence'] for name, child in entry['quantity_children'].items()}}
+        entry.update(phase='complete', status='complete', current=None)
+        return True
+    name, child = waiting[0]
+    entry.update(phase='candidate-set', status=child['status'], current={
+        **(child.get('current') or {}), 'child': name, 'child_run': child['run'],
+        'other_children': [{'child': key, 'run': value['run'], 'phase': value['phase'], 'status': value['status'],
+            **{key: value['current'][key] for key in ('answer_file', 'reason', 'host_request')
+               if key in (value.get('current') or {})}} for key, value in waiting[1:]]})
+    return False
+
+
 def _finish(root: Path, state: dict, definition: dict) -> None:
     import work_ledger
     import validate_studio
@@ -1189,6 +1313,15 @@ def _finish(root: Path, state: dict, definition: dict) -> None:
 
 def _verify_entry(root: Path, entry: dict, spec: dict, task_id: str | None = None) -> None:
     """Check formal result owners before counting a saved plan flag as progress."""
+    if entry.get('quantity_children'):
+        from candidate_preparation import recover_partition
+        report = recover_partition(root, entry['run'], prepare_missing=False)
+        if {str(row['child']): row['run'] for row in report['children']} != {
+                name: child['run'] for name, child in entry['quantity_children'].items()}:
+            raise ValueError('candidate-set plan does not name its exact prepared children')
+        for child in entry['quantity_children'].values():
+            _verify_entry(root, child, spec, task_id)
+        return
     if 'panels' in entry:
         import sheet_batch
         panels = sheet_batch.load(root, entry['source']['batch'])['panels']
@@ -1261,6 +1394,8 @@ def _observe_continuation(root: Path, state: dict) -> None:
         acquire(current.get('answer_file'))
         for name, child in (entry.get('panels') or {}).items():
             observe(child, [*path, 'panels', name])
+        for name, child in (entry.get('quantity_children') or {}).items():
+            observe(child, [*path, 'quantity_children', name])
 
     for name, entry in state['items'].items():
         observe(entry, ['items', name])
@@ -1473,6 +1608,22 @@ def _renew_answer(root: Path, directory: Path, entry: dict, key: str, draft: dic
 def _refresh_entry(root: Path, directory: Path, entry: dict, spec: dict, *, task_id: str, path: str) -> None:
     if entry['status'] == 'complete':
         return
+    if entry.get('quantity_children'):
+        for name, child in entry['quantity_children'].items():
+            _refresh_entry(root, directory / ('candidate-call-' + name), child, spec,
+                           task_id=task_id, path=path)
+        waiting = [(name, child) for name, child in entry['quantity_children'].items()
+                   if child.get('status') != 'complete' and child.get('current')]
+        if waiting:
+            name, child = waiting[0]
+            entry.update(phase='candidate-set', status=child['status'], current={
+                **child['current'], 'child': name, 'child_run': child['run'],
+                'other_children': [{'child': other, 'run': value['run'], 'phase': value['phase'],
+                    'status': value['status'], **{key: value['current'][key]
+                        for key in ('answer_file', 'reason', 'host_request')
+                        if key in (value.get('current') or {})}}
+                    for other, value in waiting[1:]]})
+        return
     if 'panels' in entry:
         for name, child in entry['panels'].items():
             _refresh_entry(root, directory / name, child, spec, task_id=task_id, path=path)
@@ -1613,6 +1764,8 @@ def advance(root: Path, path: str | None = None, *, answer_file: str | None = No
                     pending.add(current['answer_file'])
                 for panel in (item.get('panels') or {}).values():
                     current_answers(panel)
+                for child in (item.get('quantity_children') or {}).values():
+                    current_answers(child)
             for item in state['items'].values():
                 current_answers(item)
             if state.get('status') == 'work-required' and (state.get('work_input') or {}).get('answer_file'):
@@ -1656,8 +1809,11 @@ def advance(root: Path, path: str | None = None, *, answer_file: str | None = No
                             continue
                         _publish(root, entry)
                         _save(file, state)
-                    loaded = _require_run_source(root, entry, state['task_id'])
-                    _run(root, directory, entry, spec, loaded=loaded, plan_answers=(file.parent, state))
+                    if entry.get('quantity_children'):
+                        _candidate_set(root, directory, entry, spec, plan_answers=(file.parent, state))
+                    else:
+                        loaded = _require_run_source(root, entry, state['task_id'])
+                        _run(root, directory, entry, spec, loaded=loaded, plan_answers=(file.parent, state))
                 entry.pop('diagnostic', None)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 from production_diagnostics import CompilationError

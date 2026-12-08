@@ -91,8 +91,6 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
     mode = value["mode"]
     forms = list(value["forms"])
     available = list(forms)
-    if {"tags", "natural-language"}.issubset(forms):
-        available.append("mixed")
     if mode == "none":
         surface, preferred = "absent", None
         composition = ["Use the selected operation's media and controls; it has no text prompt surface."]
@@ -104,11 +102,12 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
         ]
     elif mode == "tag-based":
         surface, preferred = "present", "tags"
+        available = ["tags"]
         composition = [
-            "Build the rendition from searched concepts using the selected family's spelling, controls and ordering.",
+            "Build both prompt channels from searched tag concepts using the selected family's grammar and ordering.",
+            "Express action, relationships, layout and reference use in the tag rendition. Choose a descriptive model when the task needs a natural-language rendition.",
+            "Keep complete model recommendations. Add a style or rendering treatment only when the actual request or an applied adopted source supplies it.",
         ]
-        if "mixed" in available:
-            composition.append("Natural-language wording and mixtures are available when useful for the requested meaning; an explicit tags-only request keeps its form.")
     else:
         surface = "present"
         preferred = "natural-language" if "natural-language" in forms else "structured-caption"
@@ -117,10 +116,11 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
             if preferred == "natural-language" else
             "Write the scene in the documented structured-caption form, following the selected model's prompt style and ordering.",
         ]
+        composition.append("Use this form for first generation when the selected model and the commission support it.")
     if mode != "none":
         composition.extend([
             "Preserve the requested depiction and any explicitly requested form; apply the exact parser and channel constraints separately.",
-            "The available wording is documented guidance, not an exhaustive list of permitted forms or proof that unlisted forms fail.",
+            "The model's input evidence records documented capabilities. Follow the selected authoring mode for this delivery.",
         ])
     required = mode == "tag-based"
     return {

@@ -728,6 +728,13 @@ def _publish(root: Path, out_dir: str, files: dict[str, bytes], *,
         _destination(root, out_dir)
         with c.staged_inputs(root, out_dir, stage):
             for path in sorted(reader.read_paths):
+                # The destination did not exist when drafting began. Files
+                # under it are this operation's own generated inputs, not
+                # previously acquired sources. Projection can refine them
+                # before publication; only real inputs have a prior revision
+                # to compare at this boundary.
+                if path == out_dir or path.startswith(out_dir.rstrip('/') + '/'):
+                    continue
                 ref = {'path': path, 'sha256': reader.snapshots[path]['sha256']}
                 reader.read(ref)
             if before_publish is not None:
@@ -2072,11 +2079,11 @@ def compare_inputs(root: Path, choices_paths: list[str], *, runtime_arguments: d
 
 def _assemble_inputs(root: Path, task_path: str | None, choices_path: str, out_dir: str, *,
                  from_run: str | None = None, runtime_arguments: dict | None = None,
-                 publish: bool = True) -> dict:
+                 publish: bool = True, quantity_child: dict | None = None) -> dict:
     try:
         with ExitStack() as runtime_context:
             return _assemble_current(root, task_path, choices_path, out_dir, from_run=from_run,
-                runtime_arguments=runtime_arguments, publish=publish, runtime_context=runtime_context)
+                runtime_arguments=runtime_arguments, publish=publish, runtime_context=runtime_context, quantity_child=quantity_child)
     except ProductionError as exc:
         diagnostic = from_exception(exc, phase='authoring', file=choices_path)
         return {'state': 'draft', 'ok': False, 'inputs': {}, 'diagnostics': [diagnostic],
@@ -2086,7 +2093,7 @@ def _assemble_inputs(root: Path, task_path: str | None, choices_path: str, out_d
 
 def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_dir: str, *,
                  from_run: str | None = None, runtime_arguments: dict | None = None,
-                 publish: bool = True, runtime_context: ExitStack) -> dict:
+                 publish: bool = True, runtime_context: ExitStack, quantity_child: dict | None = None) -> dict:
     import runtime_evidence
     selection = _editable_choices(root, choices_path)
     # The registered task and editable selection determine execution before
@@ -2165,6 +2172,18 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
                 'derived_from': {'task': task_ref, 'choices': choices_ref},
                 'next_actions': [*actions, {'operation': 'edit-choices', 'args': {'path': choices_path},
                                   'external_effect': False}]}
+    import candidate_preparation
+    quantity_plan = candidate_preparation.projected_plan(projected, reader)
+    quantity_record = None
+    if quantity_plan is not None and len(quantity_plan['children']) > 1:
+        if quantity_child is None:
+            return {'state': 'quantity-partition', 'ok': False, 'inputs': {}, 'unresolved': [],
+                'quantity_plan': quantity_plan, 'derived_from': {'choices': choices_ref},
+                'external_effect': False, 'next_actions': [continuation_action(root, task, choices_path,
+                    runtime_arguments, saved, production_target.projected_identity(projected))]}
+        quantity_record = candidate_preparation.apply_child(projected, quantity_plan, quantity_child)
+    elif quantity_child is not None:
+        raise ValueError('the selected input no longer requires this candidate partition')
     task, material_choices = projected['task'], projected['choices']
     target_files = projected['files']
     reading = _reading(choices['reading'], root=root, task=task, authoring_scope=final_scope)
@@ -2202,6 +2221,8 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
                 authoring._redirect(copied_task, (base_task.get('generation') or {}).get(field), path)
                 copied_task['generation'][field] = path
     encoded = {**target_files, **authored_files}
+    if quantity_record is not None:
+        encoded['candidate-quantity.json'] = c.encoded(quantity_record)
     encoded['work-basis.json'] = reader.read(reader.select(task['work_basis']))
     copied_task['work_basis'] = (Path(out_dir) / 'work-basis.json').as_posix()
     if basis is not None:
@@ -2228,10 +2249,11 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     if choices['external'] is not None:
         if delivery is None:
             delivery = reader.read(reader.select(copied_task['delivery']['path']))
+        external_derived_files = dict(encoded)
         with _staged_files(root, out_dir, target_files):
             external_files, external_context = adapters.build_external(
                 material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                derived_files={**target_files, **authored_files})
+                derived_files=external_derived_files)
         encoded.update(external_files)
         if 'image-input.json' in external_files:
             copied_task['image_input'] = (Path(out_dir) / 'image-input.json').as_posix()
@@ -2259,7 +2281,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
             with _staged_files(root, out_dir, target_files):
                 current_files, current_context = adapters.build_external(
                     material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                    derived_files={**target_files, **authored_files})
+                    derived_files=external_derived_files)
             if current_files != external_files or current_context != external_context:
                 raise ValueError('selected external input changed during construction')
     if identity_gaps or (external_context is not None and external_context.get('unresolved')):
@@ -2290,6 +2312,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     inputs = {Path(name).stem: {'path': (Path(out_dir) / name).as_posix(),
               'sha256': c.digest(raw)} for name, raw in encoded.items()}
     result = {'state': 'built', 'ok': True, 'inputs': inputs, 'unresolved': [],
+              **({'quantity': quantity_record} if quantity_record is not None else {}),
               'target_knowledge': projected['knowledge'],
               'execution_ready': False,
               'request_state': 'materialized' if external_context is not None else 'not-rendered' if validation is not None else None,
@@ -2339,7 +2362,7 @@ def build_inputs(root: Path, task_path: str | None, choices_path: str, out_dir: 
 
 def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
                     identity: str | None = None, draft: bool = False,
-                    runtime_arguments: dict | None = None):
+                    runtime_arguments: dict | None = None, quantity_child: dict | None = None):
     """Compile the editable source with the same validators used by task input."""
     import production_compiler as compiler
     from production_diagnostics import from_exception
@@ -2349,14 +2372,15 @@ def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
         raise ValueError('unfinished revisions use the authored save owner and authoring_view')
     output=compiler.run_inputs(identity)
     try:
-        assembled=_assemble_inputs(root,None,choices_path,output,publish=False,runtime_arguments=runtime_arguments)
+        assembled=_assemble_inputs(root,None,choices_path,output,publish=False,runtime_arguments=runtime_arguments, quantity_child=quantity_child)
         if not assembled.get('ok'):
             # Each unresolved entry already states its choice, its repair and the section that explains it.
             diagnostics = assembled.get('diagnostics') or [
                 from_unresolved(item, file=choices_path) for item in assembled.get('unresolved', [])]
             return compiler.Compilation({'ok':False,'publishable':False,'run':None,'diagnostics':diagnostics,
                 'checks':[], 'authoring':assembled,
-                'external_effect':False,'formal_run_created':False})
+                'external_effect':False,'formal_run_created':False,
+                **({'quantity_plan': assembled['quantity_plan']} if assembled.get('quantity_plan') else {})}, identity=identity)
         path=(Path(output)/'production-task.json').as_posix()
         source = assembled['derived_from'].get('source_run')
         captured = _captured_inputs(root, source)
@@ -2369,7 +2393,8 @@ def compile_choices(root: Path, choices_path: str, *, persist: bool = False,
         compiled.report['authoring']={'choices':choices_path,
             'choices_ref':assembled['derived_from']['choices'],'source_map':assembled['_source_map'],
             'source_run': (assembled['derived_from'].get('source_run') or {}).get('run'),
-            'work_basis': assembled['_task']['work_basis']}
+            'work_basis': assembled['_task']['work_basis'],
+            **({'quantity': assembled['quantity']} if assembled.get('quantity') else {})}
         context_path = (Path(choices_path).parent / 'context.json').as_posix()
         context_raw = assembled['_captured'].get(context_path)
         if context_raw is not None:
@@ -2549,6 +2574,9 @@ def stage_inputs(root: Path, choices_path: str, stage: str, *,
 
 def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
     root = args.root.resolve(strict=True)
+    def inspection(result):
+        context = getattr(args, 'reading_context', None)
+        return route_reading.decorate_context(result, reading_context=context) if context is not None else result
     if args.command == 'explain-inputs':
         import production_input_guide
         return production_input_guide.explain(root, args.choices, field=args.field)
@@ -2564,8 +2592,8 @@ def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
             # supply only drafts that have no recorded runtime selection.
             with using_pack_runtime(selected_pack_settings()):
                 runtime_arguments = adapters.configure_runtime(args, parser)
-                return inspect_inputs(root, choices_path=args.choices, runtime_arguments=runtime_arguments)
-        return inspect_inputs(root, choices_path=args.choices)
+                return inspection(inspect_inputs(root, choices_path=args.choices, runtime_arguments=runtime_arguments))
+        return inspection(inspect_inputs(root, choices_path=args.choices))
     runtime_arguments = adapters.configure_runtime(args, parser)
     if args.command == 'compare-inputs':
         return compare_inputs(root, args.choices, runtime_arguments=runtime_arguments)
@@ -2573,7 +2601,7 @@ def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
         result = inspect_inputs(root, args.task, from_run=args.from_run, choices_path=args.choices)
         for action in result['craft_lookup']['next_actions']:
             action['args'].update(runtime_arguments or {})
-        return result
+        return inspection(result)
     if args.command == 'draft-inputs':
         from production_cli_arguments import change_scope_from_arguments
         return draft_inputs(root, args.task, args.out_dir, from_run=args.from_run,

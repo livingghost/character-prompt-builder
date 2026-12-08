@@ -38,7 +38,9 @@ def _request_choices(request: dict) -> dict:
     decision = request['request_decision']
     result = {'rendition_review': {'assessments': copy.deepcopy(decision['rendition_review']['assessments'])}}
     if 'case' in decision:
-        result.update(case=None, assessments=[], principal_approval=None)
+        result.update(case=None, assessments=[])
+    if 'principal_approval' in decision:
+        result['principal_approval'] = None
     return result
 
 
@@ -78,6 +80,16 @@ def draft(root: Path, run: str, grant: str | None = None) -> dict:
         from image_input import external_delivery
         result['host_request'] = external_delivery(loaded.consumer['image_input'],
             run_directory=loaded.directory, read_object=loaded.evidence.read)
+        if any('principal_approval' in row.get('request_decision', {}) for row in decisions):
+            result['principal_approval_required'] = True
+            result['principal_approval_action'] = (
+                'Use draft-principal-approval with the actual user instruction for this exact request. '
+                'Complete and select its saved approval only when the user authorized these inputs.')
+    elif any(intent['payload'].get('require_principal_approval') for intent in plan['operations']):
+        result['principal_approval_required'] = True
+        result['principal_approval_action'] = (
+            'Use draft-principal-approval with the actual user instruction for this exact request. '
+            'Complete and select its saved approval only when the user authorized these inputs.')
     return result
 
 
@@ -108,7 +120,9 @@ def _request_decision(root: Path, request: dict, choice: dict, authority: dict) 
     """Bind supplied judgments and explicitly selected approval evidence to this exact request."""
     from production_request import assessment_source
     result = request['request_decision']
-    fields = {'rendition_review'} | ({'case', 'assessments', 'principal_approval'} if 'case' in result else set())
+    fields = {'rendition_review'} | ({'case', 'assessments'} if 'case' in result else set())
+    if 'principal_approval' in result:
+        fields.add('principal_approval')
     c.exact(choice, fields, 'execution request choices')
     c.exact(choice['rendition_review'], {'assessments'}, 'rendition choices')
     result['rendition_review']['assessments'] = copy.deepcopy(choice['rendition_review']['assessments'])
@@ -121,6 +135,7 @@ def _request_decision(root: Path, request: dict, choice: dict, authority: dict) 
             c.exact(assessment, {'criterion', 'conclusion', 'reason'}, 'scope assessment choices')
             result['assessments'].append({**copy.deepcopy(assessment),
                                           'request_sha256': request['payload']['request_sha256']})
+    if 'principal_approval' in result:
         approval = choice['principal_approval']
         if approval is not None:
             c.exact(approval, {'path', 'locator'}, 'selected principal approval')

@@ -60,6 +60,10 @@
             "$ref": "#/$defs/entry"
           }
         },
+        "prompt_role": {
+          "enum": ["rendering-treatment", "depiction"],
+          "description": "Default role for the category's definitions, overridden by an entry's role when present."
+        },
         "single_valued": {
           "type": "boolean",
           "description": "Authored guidance that this category usually describes one value for one figure. The author assesses multiple terms in their subject and scope context."
@@ -98,6 +102,10 @@
         "description": {
           "type": "string",
           "minLength": 1
+        },
+        "prompt_role": {
+          "enum": ["rendering-treatment", "depiction"],
+          "description": "The role of this definition independently of other uses of the same word."
         },
         "aliases": {
           "type": "array",

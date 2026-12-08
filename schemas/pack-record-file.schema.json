@@ -1578,6 +1578,11 @@
                 ]
               }
             },
+            "authoring_policy": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "description": "Policy identifier in the selected model pack's model-authoring-policies resource."
+            },
             "recommendation_merge_mode": {
               "enum": [
                 "advisory-only",

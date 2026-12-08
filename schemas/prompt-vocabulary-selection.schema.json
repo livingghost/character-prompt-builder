@@ -170,6 +170,11 @@
                   "kind": {
                     "const": "dictionary"
                   },
+                "selected_category": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The searched dictionary category whose sense the author applies to this tag."
+                },
                   "definitions": {
                     "type": "array",
                     "items": {
@@ -181,6 +186,18 @@
                 "required": [
                   "kind",
                   "definitions"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "model-recommendation"
+                  }
+                },
+                "required": [
+                  "kind"
                 ]
               },
               {

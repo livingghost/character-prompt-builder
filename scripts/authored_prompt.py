@@ -156,6 +156,7 @@ def check(task: dict, read) -> dict | None:
             raise ProductionError('PROMPT_VOCABULARY_REQUIRED', str(exc), phase='authored-prompt',
                 file=path, pointer='$.authored.target.vocabulary_record',
                 required_action='Search this exact prompt and negative for the selected model; settle any authored wording.') from exc
+        _rendering_check(task, model, selection, prompt, negative, syntax, read)
     return {'model': model, 'target': copy.deepcopy(target),
             'prompt_sha256': c.digest(prompt.encode('utf-8')),
             'negative_sha256': c.digest(negative.encode('utf-8')),
@@ -208,7 +209,14 @@ def validate_bound(task: dict, bound: Any, read) -> None:
                 or selection['vocabularies'] != contract['vocabularies'] or selection['unresolved']
                 or any(row['choice'] is None for row in selection['entries'])):
             raise ValueError('saved authored vocabulary differs from its text, model, syntax or settled choices')
+        _rendering_check(task, model, selection, prompt, negative, syntax, read)
     elif selection is not None:
         raise ValueError('this model has no required tag vocabulary binding')
     if recorded != _inspect(prompt, negative, model, syntax, selection):
         raise ValueError('saved authored prompt check differs from inspection of its exact input')
+
+
+def _rendering_check(task, model, selection, prompt, negative, syntax, read):
+    from tag_rendering_policy import acquire_sources, require_style
+    require_style(model, prompt=prompt, negative=negative, vocabulary=selection, syntax=syntax,
+                  sources=acquire_sources(task, read))

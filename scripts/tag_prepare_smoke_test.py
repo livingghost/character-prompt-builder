@@ -21,7 +21,7 @@ class TagPreparationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name)
         self.case = fixture.create(base / 'studio', base / 'runtime', prompt='plain backdrop, collar',
-                                   configure_pack=self.configure_pack)
+                                   configure_pack=self.configure_pack, with_authored_rendering=False)
         self.root, self.pack = self.case['root'], self.case['pack']
         self.bind_prompt_evidence()
 

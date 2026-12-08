@@ -67,6 +67,7 @@ CHILD_OWNERS = {
     'target.model.target': ('Name the exact service, model identifier and wire operation from evidence.', EXTERNAL_DOCUMENT),
     'target.model.evidence': ('Select the saved evidence identifying this external interface.', EXTERNAL_DOCUMENT),
     'target.model.prompt_input': ('Declare only prompt-form knowledge supported by acquired model evidence.', EXTERNAL_DOCUMENT),
+    'target.vocabulary_record': ('Select the settled model-bound vocabulary record once. The external request derives its evidence binding.', EXTERNAL_DOCUMENT),
     'external.image_input': ('Select the image plan and current reference scope; choices.target owns its model.', EXTERNAL_DOCUMENT),
     'external.image_input.external_request': ('Map the actual native prompt, model, count and operation fields.', EXTERNAL_DOCUMENT),
     'external.image_input.external_request.model_identity': ('Identify an endpoint or tool when the native request has no model parameter.', EXTERNAL_DOCUMENT),
@@ -209,7 +210,8 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
     selected_plan = selected.get('image_input') if isinstance(selected, dict) else None
     if name == 'target':
         row['selected_kind'] = kind
-        row['child_contracts'] = {'model': _child(root, choices_path, 'target.model')}
+        row['child_contracts'] = {'model': _child(root, choices_path, 'target.model'),
+                                  'vocabulary_record': _child(root, choices_path, 'target.vocabulary_record')}
         if detailed:
             row['branches'] = [{
                 'kind': variant['properties']['kind']['const'],
@@ -327,7 +329,8 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
             'count. Set model_field to its native parameter path, or null and fill model_identity for an '
             'evidenced endpoint/tool. operation_field and count_field are null when absent from the native '
             'interface. Select the acquired request schema through its child contract. Tag input also '
-            'requires its negative_field, prompt_syntax and acquired vocabulary_record.')
+            'requires its negative_field and prompt_syntax. Select its settled vocabulary record once '
+            'at target.vocabulary_record; the builder derives the external evidence binding.')
         return
     if name in {'external.image_input.external_request.model_identity',
                 'external.image_input.external_request.schema'}:

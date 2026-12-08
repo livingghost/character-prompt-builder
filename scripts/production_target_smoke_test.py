@@ -260,6 +260,22 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(readiness['request_check']['status'], 'not-performed')
         self.assertEqual([row['code'] for row in readiness['unresolved']], ['VALIDATION_EVIDENCE_REQUIRED'])
 
+    def test_target_summary_includes_only_the_selected_models_authoring_policy(self):
+        from production_report_view import _target_knowledge
+        base = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
+        model = copy.deepcopy(base.model)
+        model['authoring_policy'] = 'synthetic-policy'
+        selected = target.AcquiredTarget(base.model_id, model, base.offering, base.service,
+                                         base.transport, base.parameter_schema)
+        evidence = {'policy': {'id': 'synthetic-policy'}, 'source': {'path': 'policy.json'}}
+        with patch('model_authoring_policy.resolve', return_value=evidence) as resolve:
+            card = target._knowledge(selected, {'kind': 'catalog', 'model': fixtures.MODEL_ID,
+                                                 'service': 'synthetic'})
+        resolve.assert_called_once_with(model)
+        self.assertEqual(_target_knowledge(card)['authoring_policy'], evidence)
+        no_policy = self.project({'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'})
+        self.assertNotIn('authoring_policy', no_policy['knowledge'])
+
     def test_selector_only_task_remains_supported(self):
         self.task['generation']['production_spec'] = 'original-spec.json'
         result = self.project({'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'}, authored=False)
@@ -351,6 +367,30 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(report['request']['prompt'], fixtures.PROMPT)
         self.assertEqual(report['request']['negative_prompt'], 'synthetic exclusion')
         self.assertEqual((report['request']['width'], report['request']['height']), (800, 640))
+
+    def test_automatic_host_mapping_uses_the_single_selected_vocabulary_record(self):
+        import transport_runware
+        resolved = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
+        tag_model = copy.deepcopy(resolved.model)
+        tag_model['prompt_input'] = prompt_input('tag-based', vocabularies=('synthetic-vocabulary',))
+        tag_model['prompt_dialect'] = 'synthetic-family'
+        host = target.AcquiredTarget(resolved.model_id, tag_model, resolved.offering, transport=transport_runware)
+        task = {'route': 'generation', 'execution': 'external'}
+        selected = {'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic',
+                    'vocabulary_record': 'settled.json'}
+        choices = {'target': selected, 'external': external_inputs.template()}
+        with patch.object(target, '_resolve', return_value=(host, None)), \
+                patch.object(target, '_knowledge', return_value={}):
+            projected = target.project(choices, task, self.root, self.reader, 'built')
+            self.assertEqual(projected['unresolved'], [])
+            binding = projected['choices']['external']['image_input']['external_request']
+            self.assertEqual(binding['vocabulary_record'], {'path': 'settled.json', 'locator': 'whole'})
+            self.assertIsNone(choices['external']['image_input'])
+            without = copy.deepcopy(choices)
+            del without['target']['vocabulary_record']
+            gaps = target.project(without, task, self.root, self.reader, 'built')['unresolved']
+        self.assertEqual(gaps[0]['field'], 'target.vocabulary_record')
+        self.assertIn('--search-vocabulary', gaps[0]['required_action'])
 
     def test_external_evidence_and_native_binding_survive_extraction_and_projection(self):
         (self.root / 'interface.txt').write_text('Explicit synthetic interface evidence.', encoding='utf-8')

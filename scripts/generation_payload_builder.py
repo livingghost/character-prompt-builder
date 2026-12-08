@@ -704,7 +704,7 @@ def build_payload(
                                             source=runtime_source)
         inputs=GenerationInputs.acquire(values,resolve_target=lambda:resolve_package_target(model,service,source=runtime_source),
             prepare_references=lambda:validate_prepared_reference_set(prepared_reference_set,model=model,package_root=prepared_reference_root),
-            evidence=reader,render_presets=render_presets)
+            evidence=reader,render_presets=render_presets,authoring_source=runtime_source)
         content=acquire_generation(inputs,prepared_reference_root=prepared_reference_root,visual_root=visual_root,
             production_root=production_root,evidence=reader,visual_continuity=visual_continuity)
     from production_binding import create as create_production_binding, bind_consumer
@@ -868,7 +868,7 @@ def acquire_generation(inputs,*,prepared_reference_root:Path|None,visual_root:Pa
     from render_contract_lib import _contract_from_inputs
     render_contract = _contract_from_inputs(model_record,target.offering,render_intent,
         inputs.values['parameters'],inputs.profile,inputs.effective_parameters,inputs.parameter_decisions,
-        reference_count=delivered_reference_count(reference_set))
+        reference_count=delivered_reference_count(reference_set),authoring_policy=inputs.authoring_policy)
     parameters = render_contract["parameters"]
     service_summary: dict[str, Any] | None = None
     offering = None

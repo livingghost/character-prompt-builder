@@ -16,6 +16,7 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 AXES = ('medium', 'dimensionality', 'linework', 'shading', 'surface', 'detail')
 INTENT_FIELDS = {'artifact_type', 'execution_mode'}
+INTENT_OPTIONAL = {'resolution_request'}
 RENDERING_FIELDS = {'preset', 'axes', 'presentation', 'selection', 'prompt_expression', 'regional_overrides'}
 STATUSES = {'required', 'optional', 'not-applicable', 'backend-managed'}
 BINDINGS = {'package', 'dispatch-seed', 'dispatch-count', 'dispatch-generated'}
@@ -98,7 +99,7 @@ def operation_intent(mode: str) -> dict:
 
 def make_intent(preset: str, *, mode: str, chosen_by: str, reason: str,
                 presentation: str, prompt_expression: str,
-                render_presets: RenderPresets | None = None) -> dict:
+                render_presets: RenderPresets | None = None, basis: dict | None = None) -> dict:
     owner = render_presets if render_presets is not None else RenderPresets()
     definitions = owner.read()
     if preset not in definitions:
@@ -107,6 +108,8 @@ def make_intent(preset: str, *, mode: str, chosen_by: str, reason: str,
              'axes': copy.deepcopy(definitions[preset]['axes']),
              'presentation': presentation, 'selection': {'chosen_by': chosen_by, 'reason': reason},
              'execution_mode': mode, 'prompt_expression': prompt_expression, 'regional_overrides': []}
+    if basis is not None:
+        value['selection']['basis'] = copy.deepcopy(basis)
     validate_intent(value, for_generation=False, render_presets=owner)
     return value
 
@@ -114,10 +117,14 @@ def make_intent(preset: str, *, mode: str, chosen_by: str, reason: str,
 def validate_intent(value: Any, *, for_generation: bool = True, prompt: str | None = None,
                     render_presets: RenderPresets | None = None) -> None:
     has_rendering = isinstance(value, dict) and bool(RENDERING_FIELDS & set(value))
-    exact(value, INTENT_FIELDS | (RENDERING_FIELDS if has_rendering else set()), 'render intent')
+    optional = INTENT_OPTIONAL & set(value) if isinstance(value, dict) else set()
+    exact(value, INTENT_FIELDS | optional | (RENDERING_FIELDS if has_rendering else set()), 'render intent')
     if (value['artifact_type'] != 'render-intent' or not isinstance(value['execution_mode'], str)
             or value['execution_mode'] not in MODES):
         raise ValueError('render intent: invalid artifact type or execution mode')
+    if 'resolution_request' in value:
+        from model_authoring_policy import resolution_basis
+        resolution_basis(value['resolution_request'])
     if not has_rendering:
         return
     if value['preset'] is not None:
@@ -131,7 +138,12 @@ def validate_intent(value: Any, *, for_generation: bool = True, prompt: str | No
     for key, item in value['axes'].items():
         text(item, 'render axis ' + key)
     text(value['presentation'], 'presentation')
-    exact(value['selection'], {'chosen_by', 'reason'}, 'render selection')
+    selection = value['selection']
+    exact(selection, {'chosen_by', 'reason'} | ({'basis'} if isinstance(selection, dict) and 'basis' in selection
+                                               else set()), 'render selection')
+    if 'basis' in selection:
+        from tag_rendering_policy import validate_basis
+        validate_basis(selection['basis'])
     if value['selection']['chosen_by'] not in {'user', 'agent'}:
         raise ValueError('render selection must identify user or agent')
     text(value['selection']['reason'], 'render selection reason')
@@ -344,15 +356,19 @@ def _card_from_profile(record: Mapping, offering: Mapping | None, profile: dict 
             'note': 'Preserve complete recommended prompt text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them requires an explicit user instruction. Interface validity and observed image quality are separate evidence.'}
 
 
-def model_card(record: Mapping, offering: Mapping | None = None, *, readiness: dict | None = None) -> dict:
+def model_card(record: Mapping, offering: Mapping | None = None, *, readiness: dict | None = None,
+               authoring_source=None) -> dict:
     """Show prompt input, interface controls, and author preferences together."""
     from model_prompt_input import prompt_input_card
     from model_suitability import guidance_card
+    from model_authoring_policy import resolve as resolve_authoring_policy
     from request_validation import model_readiness
     scale = ({'native_scale_factor': record.get('native_scale_factor'),
               'supported_scale_factors': copy.deepcopy(record.get('supported_scale_factors'))}
              if record.get('operation_kind') == 'upscale' else {})
+    policy = resolve_authoring_policy(record, source=authoring_source)
     return {**_execution_card(record, offering), **prompt_input_card(record), **scale,
+            **({'authoring_policy': policy} if policy is not None else {}),
             'prompt_style': record.get('prompt_style'),
             'ordering': copy.deepcopy(record.get('ordering')),
             'use_case_suitability': guidance_card(record, offering),
@@ -569,7 +585,7 @@ def media_check(profile: dict, mode: str, *, reference_count: int, offering: Map
 
 def compile_contract(record: Mapping, offering: Mapping | None, intent: dict,
                      parameters: dict, *, prompt: str, reference_count: int,
-                     render_presets: RenderPresets | None = None) -> dict:
+                     render_presets: RenderPresets | None = None, authoring_request: dict | None = None) -> dict:
     preserve_without_text = intent.get('execution_mode') == 'upscale' and not prompt
     validate_intent(intent, for_generation=not preserve_without_text, prompt=prompt,
                     render_presets=render_presets)
@@ -577,13 +593,21 @@ def compile_contract(record: Mapping, offering: Mapping | None, intent: dict,
         raise ValueError('an upscaler without a text channel cannot receive a rendering prompt expression')
     profile = selected_profile(record, offering)
     mode = intent['execution_mode']
+    from model_authoring_policy import binding, bound_parameters, resolve
+    selection = resolve(record)
+    policy = None
+    if selection is not None:
+        resolution = intent.get('resolution_request')
+        policy = binding(selection, offering, resolution=resolution, request=authoring_request)
+        parameters = bound_parameters(policy, parameters, resolution=resolution)
     effective, decisions = _parameters_from_profile(record, profile, mode, parameters)
     return _contract_from_inputs(record,offering,intent,parameters,profile,effective,decisions,
-                                 reference_count=reference_count)
+                                 reference_count=reference_count, authoring_policy=policy)
 
 
 def _contract_from_inputs(record: Mapping, offering: Mapping | None, intent: dict, parameters: dict,
-                          profile: dict, effective: dict, decisions: list, *, reference_count: int) -> dict:
+                          profile: dict, effective: dict, decisions: list, *, reference_count: int,
+                          authoring_policy: dict | None = None) -> dict:
     """Project one acquired rendering input into its public contract."""
     mode = intent['execution_mode']
     from prompt_weighting import selected
@@ -593,14 +617,17 @@ def _contract_from_inputs(record: Mapping, offering: Mapping | None, intent: dic
     return {'artifact_type': 'render-contract', 'intent': copy.deepcopy(intent), 'model_card': card,
             'profile_sha256': digest(card), 'authored_parameters': copy.deepcopy(parameters),
             'parameters': effective, 'parameter_decisions': decisions, 'reference_count': reference_count,
-            'prompt_expression': intent.get('prompt_expression', '')}
+            'prompt_expression': intent.get('prompt_expression', ''),
+            **({'authoring_policy': copy.deepcopy(authoring_policy)} if authoring_policy is not None else {})}
 
 
 def verify_contract(value: Any, *, intent: dict, parameters: dict, prompt: str,
                     record: Mapping | None = None, offering: Mapping | None = None,
                     reference_count: int, render_presets: RenderPresets | None = None) -> None:
+    optional = {'authoring_policy'} & set(value) if isinstance(value, dict) else set()
     exact(value, {'artifact_type', 'intent', 'model_card', 'profile_sha256', 'authored_parameters',
-                  'parameters', 'parameter_decisions', 'reference_count', 'prompt_expression'}, 'render contract')
+                  'parameters', 'parameter_decisions', 'reference_count', 'prompt_expression'} | optional,
+          'render contract')
     if value['artifact_type'] != 'render-contract' or encoded(value['intent']) != encoded(intent) or encoded(value['parameters']) != encoded(parameters):
         raise ValueError('render contract differs from the generation specification')
     card = value['model_card']
@@ -619,6 +646,14 @@ def verify_contract(value: Any, *, intent: dict, parameters: dict, prompt: str,
             raise ValueError('render contract has inconsistent ' + key)
     if record is not None and encoded(_execution_card(record, offering)) != encoded(card):
         raise ValueError('active model/interface guidance differs from the selected render contract')
+    policy = value.get('authoring_policy')
+    if record is not None and ((policy or {}).get('policy') or {}).get('id') != record.get('authoring_policy'):
+        raise ValueError('active model authoring policy identity differs from the selected render contract')
+    if policy is not None:
+        from model_authoring_policy import bound_parameters, controls
+        if offering is not None and policy['controls'] != controls(offering):
+            raise ValueError('render contract authoring controls differ from its selected offering')
+        bound_parameters(policy, value['parameters'], resolution=intent.get('resolution_request'), require_present=True)
 
 
 def dispatch_values(contract: dict, *, seed: int | None, count: int) -> tuple[int | None, int]:

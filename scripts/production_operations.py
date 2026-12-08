@@ -769,6 +769,10 @@ def prepare(root: Path, task: str | None = None, *, choices: str | None = None,
     from production_inputs import compile_choices, compilation_parent
     from production_compiler import publish_compilation
     compiled = compile_choices(root, choices, persist=True, identity=identity)
+    if compiled.report.get('quantity_plan'):
+        from candidate_preparation import prepare_partition
+        return prepare_partition(root, choices, compiled.report['quantity_plan'], identity=compiled.identity,
+            source_ref=compiled.report['authoring']['derived_from']['choices'])
     result = publish_compilation(root, compiled, parent=compilation_parent(root, compiled))
     if compiled.prepared['task']['execution'] == 'authored':
         from production_authored import record_save
@@ -1302,7 +1306,11 @@ def _authorize_value_from(root: Path, loaded: RunView, authority: store.CurrentA
             and request['operation'] == 'submit'):
         from production_request import check_external_authorization
         grant = permissions.check(grants, request)
-        check_external_authorization(consumer, request, grant)
+        witnesses = check_external_authorization(consumer, request, grant, root=root, prepared=prepared,
+                                                 authority=authority)
+        for item in witnesses:
+            files.append(store.capture_evidence(root, directory, item['path'], locator=item['locator'],
+                                                purpose=item['purpose'], raw=item['raw'], rows=rows))
     elif request.get('request_decision') is not None:
         raise ValueError('only a model image submission carries a model request decision')
     if request['operation'] == 'select':
@@ -1384,8 +1392,10 @@ def _permission(root: Path, prepared: dict, rows: list[dict], identifier: str,
     elif (operation == 'submit' and prepared['task']['execution'] == 'external'
             and prepared['task']['artifact'] == 'image'):
         from production_request import check_external_authorization
-        consumer = (loaded or read_run(root, prepared['run'])).consumer
-        check_external_authorization(consumer, request, grant)
+        selected = loaded or read_run(root, prepared['run'])
+        recorded = [(item['path'], selected.evidence.read(item['sha256'])) for item in row['data']['files']]
+        check_external_authorization(selected.consumer, request, grant, root=root, prepared=prepared,
+                                     authority=authority, recorded=recorded, authorization=identifier)
     elif operation == 'select' and request['payload']['owner_acceptance'] is not None:
         acceptance = request['payload']['owner_acceptance']
         if acceptance['principal'] != grants['issuer']:
@@ -1541,8 +1551,22 @@ def _claim_external_from(root: Path, loaded: RunView, authority: store.CurrentAu
 
 
 @read_context.operation
-def capture(root: Path, run: str, artifact: str, note: str) -> dict:
+def capture(root: Path, run: str, artifact: str, note: str, *, output_identity: dict | None = None) -> dict:
     c.text(note, 'candidate provenance')
+    if output_identity is not None:
+        c.encoded(output_identity)
+        if not isinstance(output_identity, dict) or set(output_identity) != {'kind', 'value'}:
+            raise ValueError('output identity must contain exactly kind and value')
+        if output_identity['kind'] not in {'artifact-path', 'response-pointer', 'provider-id'}:
+            raise ValueError('output identity kind must name an artifact path, response pointer or provider ID')
+        if output_identity['kind'] == 'provider-id':
+            value = output_identity['value']
+            if not ((isinstance(value, str) and value.strip()) or type(value) is int):
+                raise ValueError('provider output ID must be a nonempty string or integer')
+        elif output_identity['kind'] == 'artifact-path':
+            c.text(output_identity['value'], 'artifact output path')
+        elif not isinstance(output_identity['value'], list):
+            raise ValueError('response-pointer output identity must contain an array')
     loaded = read_run(root, run)
     raw = store.stable_bytes(root, artifact)
     item = {'path': artifact, 'sha256': c.object_store(loaded.directory, raw), 'size': len(raw)}
@@ -1564,18 +1588,21 @@ def capture(root: Path, run: str, artifact: str, note: str) -> dict:
         if execution == 'external':
             claim = find(rows, 'external-claim')
             previous = [row for row in rows if row['event'] == 'candidate']
-            same = [row for row in previous if any(f['sha256'] == item['sha256'] for f in row['data']['files'])]
+            identity = output_identity or {'kind': 'artifact-path', 'value': artifact}
+            same = [row for row in previous if row['data'].get('output_identity') == identity]
             if same:
+                if not any(f['sha256'] == item['sha256'] for f in same[0]['data']['files']):
+                    raise ValueError('the same external output identity was received with different image bytes')
                 return same[0]
             states = lifecycle.derive(rows, prepared, run)
             if any(state['status'] == 'complete' for state in states.values()):
                 raise ProductionError('SETTLEMENT_CONFLICT', 'The external result was finalized; a new output cannot alter that receipt.', phase='capture', run=run,
                     required_action='Inspect the recorded outputs with status --run; the finalized receipt keeps them. '
                                     'Another output belongs to a newly prepared run.')
-            if len(previous) >= claim['data']['count']:
-                raise ValueError('external output count exceeds its authorization')
         return append_record(loaded, 'candidate',
-                             {'handoff': hand['sha256'], 'files': [item], 'media': measured, 'note': note})
+                             {'handoff': hand['sha256'], 'files': [item], 'media': measured, 'note': note,
+                              **({'output_identity': output_identity or {'kind': 'artifact-path', 'value': artifact}}
+                                 if execution == 'external' else {})})
 
 
 @read_context.operation
@@ -1583,12 +1610,24 @@ def receive_external(root: Path, run: str, *, response_file: str, artifacts: lis
                      image_pointers: list[list[str | int]] | None = None, final: bool, reason: str,
                      submission_file: str | None = None, request_pointer: list[str | int] | None = None,
                      model_identity_pointer: list[str | int] | None = None,
-                     cost_pointer: list[str | int] | None = None) -> dict:
+                     cost_pointer: list[str | int] | None = None,
+                     provider_output_ids: list[str | int] | None = None,
+                     returned_provider_output_ids: list[str | int] | None = None,
+                     output_id_pointers: list[list[str | int]] | None = None,
+                     acquired_output_id_pointers: list[list[str | int]] | None = None,
+                     returned_outputs_pointer: list[str | int] | None = None,
+                     output_seed_pointers: list[list[str | int]] | None = None) -> dict:
     """Receive actual host results; derive hashes, counts and the result receipt."""
     from production_external import receive_external as receive
     return receive(root, run, response_file=response_file, artifacts=artifacts, image_pointers=image_pointers,
                    final=final, reason=reason, submission_file=submission_file, request_pointer=request_pointer,
-                   model_identity_pointer=model_identity_pointer, cost_pointer=cost_pointer)
+                   model_identity_pointer=model_identity_pointer, cost_pointer=cost_pointer,
+                   provider_output_ids=provider_output_ids,
+                   returned_provider_output_ids=returned_provider_output_ids,
+                   output_id_pointers=output_id_pointers,
+                   acquired_output_id_pointers=acquired_output_id_pointers,
+                   returned_outputs_pointer=returned_outputs_pointer,
+                   output_seed_pointers=output_seed_pointers)
 
 
 def _review_delivered_reference_evidence(directory: Path, run: str, package: dict | None,

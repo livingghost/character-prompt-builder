@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.09.1
+
+- Develop sparse commissions through a coherent depiction of the requested attraction, including mutually supporting proportions, clothing, posture and framing when build is central. Preserve exact source intent and distinguish observed prompt structure from untested claims about individual tokens.
+- Keep tag rendering unselected until the author has a valid basis, carry definition-owned lexical roles, and validate declared model rating choices, initial resolution and actual principal approval at their request owners.
+- Default new image work to three proposed candidates. Partition totals at declared provider limits into independent prepared runs, with separate exact requests, decisions and recoverable publication; retain explicit counts, repeated requests and finishing quantities.
+- Retain requested, returned and locally acquired output counts separately. Recover results by provider identity, preserve distinct same-pixel outputs and returned seeds, report download failures and terminal short or excess responses, and do not resend a completed request to recover files.
+- Carry an explicit pack runtime from the public plan command into authored inputs and reading actions. Keep summaries and next actions concise, preserve all pending decisions across candidate children, and avoid an unused reference-policy requirement for text-only acquisition.
+
 ## 2026.12.07.6
 
 - Validate historical reading records against their recorded resources and complete delivery witnesses. Keep those records usable when current stage selection changes, while requiring all current originals and the selected prompt family before reuse or execution. Preserve exact issuance when binding a separate-ledger reading into its Studio.

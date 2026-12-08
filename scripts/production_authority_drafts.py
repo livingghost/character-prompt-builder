@@ -80,23 +80,34 @@ def _match(expected: Any, actual: Any, *, pointer: str, file: str | None = None,
                             'again, and carry forward only decisions the actual instruction still supports.')
 
 
-def request_binding(prepared: dict, payload: dict) -> dict:
-    """Project exact dispatcher input and transported reference identities from owned values."""
-    sealed = payload['request_contract']['sealed']
+def request_binding(prepared: dict, payload: dict, *, consumer: dict | None = None) -> dict:
+    """Project exact input and transported reference identities from their owners."""
+    if 'external_request_sha256' in payload:
+        if consumer is None:
+            raise ValueError('external principal approval requires the prepared image input')
+        bind = consumer['image_input']
+        if bind['binding_sha256'] != payload['image_input_sha256']:
+            raise ValueError('external principal approval refers to a different image input')
+        request_sha256 = payload['external_request_sha256']
+        sealed = {'target': bind['model']['target'], 'bindings': bind['references'],
+                  'media': bind['external_request']['reference_fields']}
+    else:
+        request_sha256 = payload['request_sha256']
+        sealed = payload['request_contract']['sealed']
     return {'task_id': prepared['task']['task_id'], 'run': prepared['run'],
-            'input_sha256': prepared['input_sha256'], 'request_sha256': payload['request_sha256'],
+            'input_sha256': prepared['input_sha256'], 'request_sha256': request_sha256,
             'target': copy.deepcopy(sealed['target']),
             'references': {'bindings': copy.deepcopy(sealed['bindings']),
                            'media': copy.deepcopy(sealed['media'])}}
 
 
-def _dispatcher_payload(loaded) -> dict:
-    if loaded.prepared['task']['execution'] != 'dispatcher':
+def _approval_payload(loaded) -> dict:
+    task = loaded.prepared['task']
+    if task['execution'] != 'dispatcher' and (task['execution'] != 'external' or task['artifact'] != 'image'):
         raise ProductionError('EXECUTION_NOT_APPLICABLE',
-            'Principal approval is an exact dispatcher request decision.', phase='authorization',
+            'Principal approval needs an exact prepared model request.', phase='authorization',
             run=loaded.prepared['run'],
-            required_action='For an external request, use its direction and submission decisions from draft-execution. '
-                            'Select a dispatcher run for draft-principal-approval.')
+            required_action='Select a dispatcher or external image run for draft-principal-approval.')
     return next(item['payload'] for item in loaded.artifacts['execution-plan.json']['operations']
                 if item['operation'] == 'submit')
 
@@ -122,7 +133,7 @@ def draft_principal_approval(root: Path, run: str, instruction_file: str, actor:
     import production_store as store
     from production_binding import studio_file
     loaded = production_decisions.context(root, run)
-    payload = _dispatcher_payload(loaded)
+    payload = _approval_payload(loaded)
     held = store.read_authority(root, loaded.prepared['task']['task_id'])
     c.text(actor, 'actual instruction actor')
     _match(held.document['issuer'], actor, pointer='$.actor',
@@ -130,7 +141,8 @@ def draft_principal_approval(root: Path, run: str, instruction_file: str, actor:
     source = studio_file(root, instruction_file, option='--instruction-file')
     raw = store.stable_read(source, instruction_file)
     text = _instruction(raw, instruction_file)
-    choices = {'artifact_type': APPROVAL_TYPE, 'binding': request_binding(loaded.prepared, payload),
+    choices = {'artifact_type': APPROVAL_TYPE,
+               'binding': request_binding(loaded.prepared, payload, consumer=loaded.consumer),
                'actor': actor, 'instruction': {'path': instruction_file, 'sha256': c.digest(raw),
                    'encoding': 'utf-8', 'text': text}, 'approval': {'approved': None, 'scope': ''}}
     _shape(choices, APPROVAL_TYPE)
@@ -153,10 +165,11 @@ def principal_document(raw: bytes) -> dict | None:
 
 
 def validate_principal_approval(document: dict, prepared: dict, payload: dict, issuer: str, *,
-                                file: str | None = None, require_approval: bool = True) -> None:
+                                file: str | None = None, require_approval: bool = True,
+                                consumer: dict | None = None) -> None:
     """Check the draft's literal evidence and binding without judging the words' meaning."""
     _shape(document, APPROVAL_TYPE, file=file)
-    _match(request_binding(prepared, payload), document['binding'], pointer='$.binding', file=file)
+    _match(request_binding(prepared, payload, consumer=consumer), document['binding'], pointer='$.binding', file=file)
     _match(issuer, document['actor'], pointer='$.actor', file=file,
            message='The selected principal instruction names a different authority issuer.')
     instruction = document['instruction']
@@ -183,8 +196,8 @@ def check_approval_evidence(root: Path, raw: bytes, *, task_id: str, issuer: str
         import production_decisions
         loaded = production_decisions.context(root, document['binding']['run'])
     _match(loaded.prepared['task']['task_id'], task_id, pointer='$.binding.task_id', file=file)
-    validate_principal_approval(document, loaded.prepared, _dispatcher_payload(loaded), issuer,
-                                file=file, require_approval=require_approval)
+    validate_principal_approval(document, loaded.prepared, _approval_payload(loaded), issuer,
+                                file=file, require_approval=require_approval, consumer=loaded.consumer)
     return document
 
 
@@ -197,7 +210,7 @@ def _update_binding(loaded, held) -> dict:
 
 def _validation_mode(loaded) -> str:
     if loaded.prepared['task']['execution'] == 'dispatcher':
-        return _dispatcher_payload(loaded)['request_validation']['mode']
+        return _approval_payload(loaded)['request_validation']['mode']
     return loaded.consumer['image_input']['external_request']['schema_validation']['mode']
 
 
@@ -370,8 +383,8 @@ def draft_authority_update(root: Path, run: str, approval_evidence: str | None =
                 required_action='Select the actual nonempty instruction evidence, or leave the draft evidence unanswered.')
         principal = principal_document(raw)
         if principal is not None:
-            validate_principal_approval(principal, loaded.prepared, _dispatcher_payload(loaded),
-                                        held.document['issuer'], file=approval_evidence, require_approval=False)
+            validate_principal_approval(principal, loaded.prepared, _approval_payload(loaded),
+                held.document['issuer'], file=approval_evidence, require_approval=False, consumer=loaded.consumer)
         evidence = {**selected, 'locator': 'whole'}
     identifiers = {item['id'] for item in held.document['grants']}
     grants = []
@@ -453,8 +466,8 @@ def materialize_update(root: Path, choices: dict, current, inputs: EvidenceAcqui
                message='The selected instruction evidence changed after the authority draft acquired it.')
     principal = principal_document(raw)
     if principal is not None:
-        validate_principal_approval(principal, loaded.prepared, _dispatcher_payload(loaded),
-                                   current.document['issuer'], file=evidence['path'])
+        validate_principal_approval(principal, loaded.prepared, _approval_payload(loaded),
+            current.document['issuer'], file=evidence['path'], consumer=loaded.consumer)
     expected_intents = {item['operation']: item['targets'] for item in intents}
     selected_intents = {item['operation']: item['targets'] for item in choices['grants']}
     if len(selected_intents) != len(choices['grants']) or set(selected_intents) - set(expected_intents):

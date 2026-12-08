@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "model-authoring-policies.schema.json",
+  "title": "Model owner authoring policies",
+  "type": "object",
+  "required": ["artifact_type", "policies"],
+  "additionalProperties": false,
+  "properties": {
+    "artifact_type": {"const": "model-authoring-policies"},
+    "policies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/policy"}
+    }
+  },
+  "$defs": {
+    "control-field": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "binding": {
+      "type": "object",
+      "required": ["policy", "source", "controls", "request"],
+      "additionalProperties": false,
+      "properties": {
+        "policy": {"$ref": "#/$defs/policy"},
+        "source": {
+          "type": "object",
+          "required": ["source_pack", "path", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "source_pack": {"type": "string", "minLength": 1},
+            "path": {"type": "string", "minLength": 1},
+            "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        },
+        "controls": {
+          "type": "object",
+          "required": ["guidance", "steps", "width", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "guidance": {"$ref": "#/$defs/control-field"},
+            "steps": {"$ref": "#/$defs/control-field"},
+            "width": {"$ref": "#/$defs/control-field"},
+            "height": {"$ref": "#/$defs/control-field"}
+          }
+        },
+        "request": {
+          "type": ["object", "null"],
+          "required": ["path", "sha256", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "text": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "required": ["default", "recommended_range"],
+      "additionalProperties": false,
+      "properties": {
+        "default": {"type": "number"},
+        "recommended_range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "number"}
+        }
+      }
+    },
+    "resolution-request": {
+      "type": "object",
+      "required": ["quote", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "quote": {"type": "string", "minLength": 1},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": ["id", "content_rating", "parameters", "primary_resolution", "require_principal_approval"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+        "content_rating": {
+          "type": "object",
+          "required": ["values", "default"],
+          "additionalProperties": false,
+          "properties": {
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["general", "sensitive", "nsfw", "explicit"]}
+            },
+            "default": {"enum": ["general", "sensitive", "nsfw", "explicit"]},
+            "recognized_terms": {
+              "description": "Owner-declared rating tokens to recognize as controls, including unsupported alternate forms that must be explicitly corrected to one selected value.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "parameters": {
+          "type": "object",
+          "required": ["guidance", "steps"],
+          "additionalProperties": false,
+          "properties": {
+            "guidance": {"$ref": "#/$defs/recommendation"},
+            "steps": {"$ref": "#/$defs/recommendation"}
+          }
+        },
+        "primary_resolution": {
+          "type": "object",
+          "required": ["width", "height", "change"],
+          "additionalProperties": false,
+          "properties": {
+            "width": {"type": "integer", "minimum": 1},
+            "height": {"type": "integer", "minimum": 1},
+            "change": {"const": "user-request"}
+          }
+        },
+        "require_principal_approval": {"type": "boolean"}
+      }
+    }
+  }
+}

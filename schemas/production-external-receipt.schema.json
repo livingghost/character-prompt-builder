@@ -1,13 +1,23 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Generated external execution result receipt",
-  "description": "Derived from the run's claim, acquired candidates and actual host evidence by receive-external.",
+  "description": "Derived from the run's claim, actual provider returns, acquired candidates and host evidence by receive-external.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "claim",
     "actor",
-    "outputs",
+    "requested_outputs",
+    "returned_outputs",
+    "acquired_outputs",
+    "provider_output_ids",
+    "acquired_provider_output_ids",
+    "output_seeds",
+    "returned_outputs_pointer",
+    "output_id_pointers",
+    "acquired_output_id_pointers",
+    "output_seed_pointers",
+    "acquisition_failures",
     "cost",
     "final",
     "response",
@@ -22,9 +32,90 @@
       "type": "string",
       "minLength": 1
     },
-    "outputs": {
+    "requested_outputs": {
       "type": "integer",
       "minimum": 0
+    },
+    "returned_outputs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of outputs described by the provider response, whether or not each was acquired locally."
+    },
+    "acquired_outputs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of distinct output candidates saved by this run."
+    },
+    "provider_output_ids": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {"type": "integer"}
+        ]
+      },
+      "description": "Actual provider identifiers selected from the saved response, retained verbatim."
+    },
+    "acquired_provider_output_ids": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {"type": "integer"}
+        ]
+      }
+    },
+    "output_seeds": {
+      "type": "array",
+      "items": {},
+      "description": "Exact output seed values selected from the saved response."
+    },
+    "returned_outputs_pointer": {
+      "anyOf": [
+        {"type": "array", "items": {"anyOf": [
+          {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}
+        ]}},
+        {"type": "null"}
+      ]
+    },
+    "output_id_pointers": {
+      "type": "array",
+      "items": {"type": "array", "items": {"anyOf": [
+        {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}
+      ]}},
+      "description": "Response selectors for all returned provider output IDs, in response order."
+    },
+    "acquired_output_id_pointers": {
+      "type": "array",
+      "items": {"type": "array", "items": {"anyOf": [
+        {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}
+      ]}},
+      "description": "Response selectors associating acquired artifacts with provider IDs."
+    },
+    "output_seed_pointers": {
+      "type": "array",
+      "items": {"type": "array", "items": {"anyOf": [
+        {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}
+      ]}}
+    },
+    "acquisition_failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["artifact", "reason"],
+        "properties": {
+          "artifact": {"type": "string", "minLength": 1},
+          "provider_output_id": {
+            "oneOf": [
+              {"type": "string", "minLength": 1},
+              {"type": "integer"},
+              {"type": "null"}
+            ]
+          },
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
     },
     "cost": {
       "oneOf": [
@@ -46,7 +137,7 @@
             "amount": {
               "type": "string",
               "pattern": "^[0-9]+(\\.[0-9]+)?$"
-            }
+  }
           }
         }
       ]

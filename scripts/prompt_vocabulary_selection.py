@@ -90,10 +90,70 @@ def _terms(prompt: str, negative: str, syntax: str) -> list[dict]:
     return rows
 
 
+def _recommended_rows(model_record: dict, prompt: str, negative: str, syntax: str) -> set[str]:
+    """Identify rows whose every occurrence lies in one exact recommendation."""
+    # Local import avoids a cycle: the rendering checker shares word_key above.
+    from tag_rendering_policy import recommendation_spans, contains_span
+    spans = recommendation_spans(model_record, prompt, negative)
+    occurrences = {}
+    for channel, value in [('positive', prompt), ('negative', negative)]:
+        clauses = prompt_weighting.parse(value, syntax)['clauses']
+        tags = [tag for clause in clauses for tag in clause['tags']]
+        # A literal match beginning or ending inside another tag is not a
+        # complete recommendation in this parsed rendition.
+        accepted_spans = []
+        for span in spans[channel]:
+            crossing = False
+            for tag in tags:
+                start, end = tag['range']['start'], tag['range']['end']
+                while start < end and value[start].isspace():
+                    start += 1
+                while end > start and value[end - 1].isspace():
+                    end -= 1
+                if start < span[1] and end > span[0] and not contains_span(value, span, tag['range']):
+                    crossing = True
+                    break
+            if not crossing:
+                accepted_spans.append(span)
+        for clause in clauses:
+            for tag in clause['tags']:
+                term = word_key(tag['text'])
+                if not term:
+                    continue
+                identifier = channel + ':' + str(clause['index']) + ':' + term
+                occurrences.setdefault(identifier, []).append(any(
+                    contains_span(value, span, tag['range']) for span in accepted_spans))
+    return {identifier for identifier, covered in occurrences.items() if all(covered)}
+
+
 def _definitions_for_channel(definitions: list[dict], channel: str) -> list[dict]:
     if channel != 'positive':
         return definitions
     return [row for row in definitions if row.get('category') not in NEGATIVE_PROMPT_CATEGORIES]
+
+
+def _dictionary_choice(definitions: list[dict], previous: dict | None) -> dict:
+    choice = {'kind': 'dictionary', 'definitions': definitions}
+    category = (previous or {}).get('selected_category')
+    if category is not None and any(row['category'] == category for row in definitions):
+        choice['selected_category'] = category
+    return choice
+
+
+def select_definition(selection: dict, term: str, category: str) -> dict:
+    """Select one dictionary sense while preserving the search and other definitions."""
+    result = copy.deepcopy(selection)
+    matched = False
+    for row in result['entries']:
+        choice = row.get('choice') or {}
+        if (row['id'] == term or row['term'] == word_key(term)) and choice.get('kind') == 'dictionary':
+            if not any(item['category'] == category for item in choice['definitions']):
+                raise ValueError(f'{term!r} has no searched definition in {category!r}')
+            choice['selected_category'] = category
+            matched = True
+    if not matched:
+        raise ValueError('no searched dictionary sense matches ' + repr(term))
+    return result
 
 
 def search_selection(*, prompt: str, negative: str, model_record: dict,
@@ -132,6 +192,7 @@ from lexical ranking.
     old = {row['id']: row for row in (previous or {}).get('entries', [])}
     index = VocabularyIndex(vocabularies)
     meanings = _term_index(vocabularies)
+    recommended = _recommended_rows(model_record, prompt, negative, syntax)
     entries = []
     for row in _terms(prompt, negative, syntax):
         prior = old.get(row['id'], {})
@@ -150,7 +211,9 @@ from lexical ranking.
         definitions = copy.deepcopy(_definitions_for_channel(meanings.get(row['term'], []), row['channel']))
         choice = None
         if definitions:
-            choice = {'kind': 'dictionary', 'definitions': definitions}
+            choice = _dictionary_choice(definitions, prior.get('choice'))
+        elif row['id'] in recommended:
+            choice = {'kind': 'model-recommendation'}
         else:
             retained = prior.get('choice')
             if isinstance(retained, dict) and retained.get('kind') == 'authored':

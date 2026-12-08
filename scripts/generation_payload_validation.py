@@ -419,9 +419,14 @@ def _verify(
     if (sources['prompt']['source_text'] != data['composition_prompt']
             or sources['negative_prompt']['source_text'] != data['composition_negative']):
         raise ValueError('reference input sources differ from the authored composition')
+    authoring_policy = data['render_contract'].get('authoring_policy')
     for field, source in (('positive', 'prompt'), ('negative', 'negative_prompt'), ('integrated', 'integrated_prompt')):
         entry = recommendation_audit[field]
-        if entry is not None and entry['source_text'] != sources[source]['text']:
+        text = sources[source]['text']
+        if authoring_policy is not None and field != 'negative' and text:
+            from model_authoring_policy import rating
+            text, _ = rating(text, authoring_policy['policy'], syntax=weighting_syntax, add_default=True)
+        if entry is not None and entry['source_text'] != text:
             raise ValueError('prompt recommendations do not consume the resolved reference input: ' + field)
     if payload['native_negative'] != sources['native_negative']['text']:
         raise ValueError('native negative does not consume its resolved reference input')
@@ -753,6 +758,11 @@ def _verify(
                     parameters=parameters, prompt=sources[reference_text['selected_channel']]['text'],
                     record=model_record, offering=offering,
                     reference_count=delivered_reference_count(reference_set),render_presets=render_presets)
+    if authoring_policy is not None:
+        from model_authoring_policy import rating
+        vocabulary = (data.get('retrieval_record') or {}).get('vocabulary') or {}
+        rating(rendition['text' if mode in {'integrated-critical','retained-only'} else 'prompt'],
+               authoring_policy['policy'], syntax=weighting_syntax, dialect=vocabulary.get('dialect_guidance'))
     generation_input_hash = generation_input_sha256(data)
     require_concrete_sha256(generation_input_hash, "computed generation_input_sha256")
     for location, value in (

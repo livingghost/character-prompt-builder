@@ -692,7 +692,7 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         run, _, _ = self.external_case()
         self.write('external.png', png()); w.capture(self.root, run, 'external.png', 'First actual result.')
         self.write('external.png', png(128))
-        with self.assertRaisesRegex(ValueError, 'output count'):
+        with self.assertRaisesRegex(ValueError, 'same external output identity was received with different image bytes'):
             w.capture(self.root, run, 'external.png', 'Different bytes at the same path.')
 
     def test_external_settlement_is_evidenced_idempotent_and_releases_diagnostic_protection(self):
@@ -732,8 +732,9 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         self.external_response(inline=True)
         result = self.receive(run, image_pointers=[['result', 'image']])
         receipt = c.load(self.root / result['receipt_file'])
-        self.assertEqual((receipt['claim'], receipt['actor'], receipt['outputs']),
-                         (claim['sha256'], fixture.ACTOR, 1))
+        self.assertEqual((receipt['claim'], receipt['actor'], receipt['requested_outputs'],
+                          receipt['returned_outputs'], receipt['acquired_outputs'], receipt['final']),
+                         (claim['sha256'], fixture.ACTOR, 1, 1, 1, True))
         self.assertEqual(receipt['response']['sha256'], c.sha256_file(self.root / 'host-response.json'))
         candidate = w.find(w.load_run(self.root, run)[3], 'candidate', result['candidates'][0])
         self.assertEqual(candidate['data']['files'][0]['sha256'], c.digest(png()))
@@ -878,7 +879,7 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
             self.receive(run, image_pointers=[['result', 'image']])
         self.assertFalse(any(row['event'] == 'candidate' for row in w.load_run(self.root, run)[3]))
 
-    def test_external_outputs_are_capped(self):
+    def test_external_overreturn_is_recorded_without_increasing_authorized_request(self):
         self.task['execution']='external'
         fixture.external_image_input(self.root,self.task)
         self.write('task.json',self.task)
@@ -886,8 +887,12 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         intent=w.external_intent(self.root,run,1);authorization=fixture.grant(self.root,run,intent)
         w.claim_external(self.root,run,1,authorization)
         self.write('first.png',png());w.capture(self.root,run,'first.png','Synthetic first result')
-        self.write('second.png',png(128))
-        with self.assertRaises(ValueError):w.capture(self.root,run,'second.png','Unapproved extra result')
+        self.write('second.png',png(128));w.capture(self.root,run,'second.png','Synthetic excess result returned by the host')
+        rows = w.load_run(self.root, run)[3]
+        candidates = [row for row in rows if row['event'] == 'candidate']
+        [claim] = [row for row in rows if row['event'] == 'external-claim']
+        self.assertEqual(claim['data']['count'], 1)
+        self.assertEqual(len(candidates), 2)
     def test_external_capture_requires_prior_claim(self):
         self.task['execution']='external'
         fixture.external_image_input(self.root,self.task)

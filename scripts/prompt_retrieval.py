@@ -350,6 +350,107 @@ def resolve_selected_model(model: str | None, model_file: Path | None) -> dict |
     return record
 
 
+def settlement_action(args, runtime) -> dict:
+    """Offer a complete continuation for the exact wording just searched."""
+    from cli_invocation import python_argv, shown
+    from pack_runtime_cli import has_pack_runtime_arguments
+    from uuid import uuid4
+
+    draft = (args.out or args.record).absolute()
+    output = draft.with_name(draft.stem + '.settled-' + uuid4().hex + '.json')
+    argv = python_argv(__file__, str(draft), '--settle', '--prompt-file', str(args.prompt_file.absolute()),
+                       '--weighting', args.weighting, '--out', str(output))
+    if args.model:
+        argv.extend(('--model', args.model))
+    elif args.model_file:
+        argv.extend(('--model-file', str(args.model_file.absolute())))
+    if args.negative_file:
+        argv.extend(('--negative-file', str(args.negative_file.absolute())))
+    if has_pack_runtime_arguments(args):
+        argv.extend(runtime.command_arguments())
+    return {'operation': 'settle', 'argv': argv, 'shown': shown(argv), 'output': str(output),
+            'reason': 'Review and resolve any open wording choices first. Add --plot-file if this work selects a plot. '
+                      'Use the settled output as the selected vocabulary record.'}
+
+
+def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None = None) -> dict:
+    """Show selections without repeating candidate inventories or losing their owner."""
+    from cli_invocation import python_argv, shown
+
+    raw = path.read_bytes()
+    saved = {'path': str(path.absolute()), 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
+    selection = value.get('vocabulary')
+    if not isinstance(selection, dict):
+        raise ValueError('the saved record has no vocabulary selection to inspect')
+    entries = selection.get('entries', [])
+    if entry_id is not None:
+        matches = [row for row in entries if row.get('id') == entry_id]
+        if not matches:
+            raise ValueError(f'no vocabulary entry has id {entry_id!r}; inspect the summary for exact IDs')
+        entries = matches
+    counts: dict[str, int] = {}
+    channels: dict[str, int] = {}
+    rows = []
+    ambiguities = []
+    for row in entries:
+        choice = row.get('choice') or {}
+        kind = choice.get('kind', 'unresolved')
+        counts[kind] = counts.get(kind, 0) + 1
+        channel = row.get('channel')
+        channels[channel] = channels.get(channel, 0) + 1
+        definitions = choice.get('definitions', [])
+        categories = list(dict.fromkeys(d.get('category') for d in definitions))
+        selected = choice.get('selected_category')
+        item = {'id': row['id'], 'channel': channel, 'clause': row['clause'], 'term': row['term'],
+                'choice_kind': kind, 'categories': categories, 'selected_category': selected}
+        rows.append(item)
+        if len(definitions) > 1:
+            ambiguities.append({'id': row['id'], 'term': row['term'], 'channel': channel,
+                                'senses': [{'vocabulary': d.get('vocabulary'), 'category': d.get('category')}
+                                           for d in definitions], 'selected_category': selected})
+
+    def action(*options: str) -> dict:
+        argv = python_argv(__file__, saved['path'], *options)
+        return {'argv': argv, 'shown': shown(argv)}
+
+    result = {'ok': True, 'vocabulary_searched': True, 'saved_result': saved,
+              'context': selection.get('context'), 'vocabularies': selection.get('vocabularies'),
+              'coverage': {'entries': len(entries), 'channels': channels, 'choice_kinds': counts,
+                           'unresolved_count': sum(row.get('choice') is None for row in entries)},
+              'unresolved': [row['id'] for row in entries if row.get('choice') is None],
+              'ambiguities': ambiguities,
+              'scope': {'entry_id': entry_id} if entry_id is not None else 'all entries',
+              'ambiguity_note': 'Multiple definitions need author review; this does not assert that their meanings conflict.',
+              'entries': rows,
+              'actions': {'selected': action('--view', 'selected'), 'full_record': action('--view', 'full'),
+                          'entry': {'argv': [*python_argv(__file__, saved['path'], '--view', 'full', '--entry-id'), 'ENTRY_ID'],
+                                    'reason': 'Replace ENTRY_ID with an exact id above to read that entry and all its candidates.'}}}
+    if view == 'selected':
+        # Keep complete selected definitions and category metadata once per category.
+        category_rows: list[dict] = []
+        selected_rows = []
+        for row in entries:
+            choice = row.get('choice')
+            if not isinstance(choice, dict) or choice.get('kind') != 'dictionary':
+                selected_rows.append({'id': row['id'], 'choice': choice})
+                continue
+            compact = {key: val for key, val in choice.items() if key != 'definitions'}
+            compact['definitions'] = []
+            for definition in choice.get('definitions', []):
+                category = {key: definition[key] for key in ('vocabulary', 'category', 'category_definition')}
+                if category not in category_rows:
+                    category_rows.append(category)
+                compact['definitions'].append({'category_index': category_rows.index(category),
+                    'definition': {key: val for key, val in definition.items()
+                                   if key not in ('vocabulary', 'category', 'category_definition')}})
+            selected_rows.append({'id': row['id'], 'choice': compact})
+        result['category_definitions'] = category_rows
+        result['selected_choices'] = selected_rows
+    elif view == 'full' and entry_id is not None:
+        result['entry'] = entries[0]
+    return result
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _operation_context.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
@@ -362,10 +463,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--negative-file", type=Path)
     parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'], default='literal')
     parser.add_argument("--retain-wording", action='append', default=[], help="A searched phrase or entry id to retain after comparison; repeat when the same reason applies")
+    parser.add_argument("--select-sense", nargs=2, action='append', default=[], metavar=('TERM', 'CATEGORY'),
+                        help="Select one searched dictionary category for a term or entry id; repeat for different senses")
     parser.add_argument("--query", action='append', default=[], help="Additional conceptual or synonym query for --retain-wording")
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--plot-file", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument('--view', choices=['summary', 'selected', 'full'], default='summary',
+                        help='Search output defaults to summary. Inspect saved selected definitions or the complete record with selected or full.')
+    parser.add_argument('--entry-id', help='With --view selected or full, inspect one exact vocabulary entry ID; full includes its candidate searches.')
     parser.add_argument("--element", help="Mark this investigated question's outcome in the record, in place")
     parser.add_argument("--adopted", metavar="ID", action="append", default=[],
                         help="An inspected record whose knowledge or wording the prompt uses; repeat for each selected record")
@@ -383,21 +489,38 @@ def main(argv: Sequence[str] | None = None) -> int:
             if (args.settle or args.element is not None or args.adopted
                     or any(item is not None for item in
                            (args.prompt_file, args.plot_file, args.out, args.composed, args.reason, args.unused,
-                            args.model, args.model_file, args.negative_file)) or args.search_vocabulary or args.query or args.retain_wording):
+                            args.model, args.model_file, args.negative_file)) or args.search_vocabulary or args.query or args.retain_wording or args.select_sense):
                 raise ValueError("--init creates an empty record; mark and settle in separate commands")
+            if args.view != 'summary' or args.entry_id:
+                raise ValueError('--init creates a record; inspect it in a separate command')
             value = initialize_record(args.record)
             report = {**validate_prompt_retrieval_record(value), "created": str(args.record)}
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
         source_raw = args.record.read_bytes()
         value = json.loads(source_raw.decode("utf-8"))
-        if args.search_vocabulary or args.retain_wording:
+        if not (args.search_vocabulary or args.retain_wording or args.select_sense or args.settle or args.element is not None) and (args.view != 'summary' or args.entry_id):
+            if any((args.model, args.model_file, args.prompt_file, args.negative_file, args.plot_file,
+                    args.out, args.adopted, args.composed, args.reason, args.unused, args.query)):
+                raise ValueError('a saved-record view is read-only; use a separate command for search or edits')
+            if args.entry_id and args.view == 'summary':
+                raise ValueError('--entry-id requires --view selected or --view full')
+            if args.view == 'full' and args.entry_id is None:
+                print(source_raw.decode('utf-8'), end='')
+            else:
+                print(json.dumps(vocabulary_view(value, args.record, view=args.view, entry_id=args.entry_id), ensure_ascii=False, indent=2))
+            return 0
+        if args.entry_id:
+            raise ValueError('--entry-id inspects a saved record; do not combine it with a search or edit')
+        if args.view != 'summary' and not (args.search_vocabulary or args.retain_wording or args.select_sense):
+            raise ValueError('a saved-record view is read-only; use a separate command for edits')
+        if args.search_vocabulary or args.retain_wording or args.select_sense:
             if (not (args.model or args.model_file) or not args.prompt_file or args.settle
                     or args.element or args.adopted or args.composed or args.unused or args.plot_file):
                 raise ValueError('vocabulary search requires a selected model and --prompt-file, separately from construction marking or settlement')
             if value.get('settled'):
                 raise ValueError('search vocabulary on a draft record; settled inputs are immutable')
-            from prompt_vocabulary_selection import search_selection, resolve_authored
+            from prompt_vocabulary_selection import search_selection, resolve_authored, select_definition
             from model_prompt_input import prompt_input_card
             model = resolve_selected_model(args.model, args.model_file)
             card = prompt_input_card(model)
@@ -406,6 +529,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             prompt = args.prompt_file.read_text(encoding='utf-8')
             negative = args.negative_file.read_text(encoding='utf-8') if args.negative_file else ''
             previous = value.get('vocabulary')
+            if args.select_sense and not isinstance(previous, dict):
+                raise ValueError('run --search-vocabulary before --select-sense')
+            if args.select_sense and not card['requires_vocabulary_search']:
+                raise ValueError('the selected model does not require vocabulary selection')
             if args.retain_wording:
                 if not isinstance(previous, dict):
                     raise ValueError('run --search-vocabulary before --retain-wording')
@@ -420,7 +547,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     from execution_contract import atomic
                     atomic(args.out, source_raw, replace=True)
                 report = {'ok': True, 'vocabulary': None, 'vocabulary_searched': False,
-                          'prompt_authoring': card['prompt_authoring']}
+                          'prompt_authoring': card['prompt_authoring'],
+                          'next_action': settlement_action(args, runtime)}
                 if previous is not None:
                     report['retained_vocabulary'] = {'used_for_selected_model': False,
                         'model': previous.get('context', {}).get('model') if isinstance(previous, dict) else None}
@@ -428,10 +556,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
             value['vocabulary'] = search_selection(prompt=prompt, negative=negative,
                 model_record=model, syntax=args.weighting, previous=previous)
+            for term, category in args.select_sense:
+                value['vocabulary'] = select_definition(value['vocabulary'], term, category)
             from pack_manager import atomic_write_json
             atomic_write_json(args.out or args.record, value)
-            print(json.dumps({'ok': True, 'vocabulary': value['vocabulary'], 'vocabulary_searched': True,
-                              'prompt_authoring': card['prompt_authoring']}, ensure_ascii=False, indent=2))
+            report = vocabulary_view(value, args.out or args.record, view=args.view)
+            if args.view == 'full':
+                report['vocabulary'] = value['vocabulary']
+            report['prompt_authoring'] = card['prompt_authoring']
+            report['next_action'] = settlement_action(args, runtime)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
         if args.query:
             raise ValueError('--query requires --retain-wording')

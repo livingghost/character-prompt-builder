@@ -650,8 +650,14 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
                                  ledger=self.ledger, execution='external', dialect='anima')
         choices['reading'] = {'reading_key': record['reading_key']}
         (self.root / draft['choices_file']).write_bytes(c.encoded(choices))
-        with self.assertRaisesRegex(ValueError, 'vocabulary_record'):
-            tool.build_inputs(self.root, None, draft['choices_file'], 'external-built', from_run=run)
+        built = tool.build_inputs(self.root, None, draft['choices_file'], 'external-built', from_run=run)
+        self.assertFalse(built['ok'])
+        self.assertEqual(built['state'], 'draft')
+        self.assertEqual(built['inputs'], {})
+        [missing] = built['unresolved']
+        self.assertEqual((missing['code'], missing['field'], missing['reason']),
+                         ('AUTHORED_CHOICE_REQUIRED', 'target.vocabulary_record', 'selection-required'))
+        self.assertIn('prompt_retrieval.py --search-vocabulary', missing['required_action'])
         self.assertFalse((self.root / 'external-built').exists())
 
     def test_cli_help_documents_no_side_effect_build(self):

@@ -22,7 +22,7 @@ MODEL_RECORD_KEYS = frozenset(
     {
         "curation_status", "description", "domains", "id", "label", "search_profile",
         "search_terms", "tags",
-        "aliases", "avoid_uses", "default_aspect_ratio_behavior", "execution_profile",
+        "aliases", "authoring_policy", "avoid_uses", "default_aspect_ratio_behavior", "execution_profile",
         "input_image_count", "max_negative_prompt_chars", "max_outputs",
         "max_positive_prompt_chars", "max_reference_images", "native_scale_factor", "negative_transport_mode",
         "negative_transport_notes", "offerings", "operation_kind", "ordering", "output_limits",
@@ -231,9 +231,16 @@ def validate_model_record(record: Mapping[str, Any]) -> list[str]:
         errors.append(f"unknown keys {unknown}")
     from model_prompt_input import resolve_prompt_input
     try:
-        resolve_prompt_input(record)
+        prompt_input = resolve_prompt_input(record)
     except ValueError as exc:
         errors.append(str(exc))
+    else:
+        if 'authoring_policy' in record:
+            policy = record['authoring_policy']
+            if not isinstance(policy, str) or re.fullmatch(r'[a-z0-9][a-z0-9-]*', policy) is None:
+                errors.append('authoring_policy must name one model owner authoring policy')
+            if prompt_input['mode'] != 'tag-based':
+                errors.append('authoring_policy requires a tag-based prompt input')
     if "offerings" not in record:
         errors.append(
             "offerings is required: one entry per service that exposes the model here, "

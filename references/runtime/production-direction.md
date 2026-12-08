@@ -545,6 +545,17 @@ material concept can carry ordinary reflection behavior in a new arrangement.
 Describe uncertain material or hidden construction through what is supported
 instead of inventing manufacturing details, anatomy or an artist attribution.
 
+When source images arrive with generation text, keep the original text and
+reported controls intact beside any proposed revision. Repeated quality terms,
+parser problems or competing directions are findings about the input, not
+proof that a successful source image has low quality. A cleanup is a hypothesis
+to compare under the same known model and controls, not an automatic upgrade.
+Do not infer the checkpoint, conditioning graph, enlargement method or original
+render size from the displayed image alone. Compare candidate images against
+the source's whole effect and the user's accepted variation, then inspect
+consequential local differences. A small hue or ornamental difference alone
+does not establish a loss of the requested atmosphere.
+
 When an actual prompt or reusable template is available, read it completely
 after the image reading. Distinguish its target construction, input-dependent
 choices, defaults and proposed production sequence. A template with unfilled
@@ -633,6 +644,44 @@ emotional premise or a graphic metaphor is one possible means, not a required
 starting point. The proposed result needs a particular visual construction;
 it need not make a separate thematic statement. The assistant's courteous
 interaction with its user supplies no emotional or moral register for the work.
+
+For a short brief, deliver a complete first candidate at the requested depth.
+Identify the commission's main visual attraction and express it through
+mutually supporting concrete visible properties. If a character's build is
+central, develop its relative volumes and proportions, overall silhouette, and
+how clothing, posture and framing make that build legible. An adjective beside
+a disconnected inventory of clothes can leave the intended physique unclear.
+Choose enough mutually consistent information to make the commissioned
+character recognizable: who and how many appear, their distinctive form and
+proportions, an intelligible expression or activity, clothing or equipment
+that belongs to that activity, and framing, setting and light that support
+the encounter. The crop determines which selected details can be seen; head
+orientation, gaze and any occlusion also need to serve the chosen expression
+together. These are possibilities for completing the picture, not required
+fields or a fixed amount of detail. Preserve the user's selected coverage,
+physique, expression and view, including an explicitly lean build or a
+full-figure composition. Neither bulk nor a close-up is a default.
+
+Select the model's declared input mode before writing the final rendition.
+For a tag target, group the selected subject, physique, performance, clothing,
+framing and setting into coherent conditioning terms, retaining its complete
+applicable recommended text. Use the vocabulary procedure to inspect meanings
+and retain necessary authored distinctions. Quality labels can accompany a
+depiction but do not supply its missing relationships or prove image quality.
+Different finish terms can describe an intended blend; decide their combined
+treatment rather than assuming either conflict or an improvement.
+Read positive and negative channels together for unintended tensions at their
+actual scopes; repetition alone does not establish a defect. Choose weights
+only under supported parser guidance and for an intended purpose. Keep a
+meaningful authored phrase when dictionary terms would lose its distinction;
+dictionary absence does not prove it ineffective. Use the
+[writing guide](prompt-writing-guide.md#interface-rendition) for the target's
+form, channel and weighting evidence. For a descriptive target, write
+connected sentences with clear subjects, actions and modifier scope; describe
+who acts on whom when several characters share a frame. A descriptive model
+can be selected for the first image. Multiple candidates can explore seeds
+under one coherent prompt; they need not invent three incompatible designs.
+Changing the brief or a prompt starts its own attributable request.
 
 Determine which choices the prompt needs to settle and which can remain with
 the image model. A complete prompt can specify the requested content without

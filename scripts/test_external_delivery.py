@@ -251,6 +251,148 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         # Absolute native image arguments belong to this test's source copy.
         self.local_plan()
 
+    def _claimed_run(self, count):
+        import production_operations as workflow
+        self.plan['external_request']['count'] = count
+        request = c.load(self.root / 'request.json')
+        request['count'] = count
+        write(self.root, 'request.json', request)
+        write(self.root, 'image-input.json', self.plan)
+        run = workflow.prepare(self.root, 'task.json')['run']
+        fixtures.handoff(self.root, run, 'synthetic-host', 'manual')
+        token = fixtures.grant(self.root, run, workflow.external_intent(self.root, run, count))
+        workflow.claim_external(self.root, run, count, token)
+        return run
+
+    def test_same_pixels_with_distinct_provider_ids_remain_distinct_and_partial_retry_recovers(self):
+        import base64
+        import execution_lifecycle as lifecycle
+        import production_operations as workflow
+
+        # The host contract authorizes two results for this synthetic run.
+        self.plan['external_request']['count'] = 2
+        request = c.load(self.root / 'request.json')
+        request['count'] = 2
+        write(self.root, 'request.json', request)
+        write(self.root, 'image-input.json', self.plan)
+        run = workflow.prepare(self.root, 'task.json')['run']
+        fixtures.handoff(self.root, run, 'synthetic-host', 'manual')
+        token = fixtures.grant(self.root, run, workflow.external_intent(self.root, run, 2))
+        workflow.claim_external(self.root, run, 2, token)
+
+        pixels = png((25, 50, 75))
+        encoded = base64.b64encode(pixels).decode('ascii')
+        write(self.root, 'host-response.json', {'images': [
+            {'id': 'provider-result-a', 'seed': 12, 'data': encoded},
+            {'id': 'provider-result-b', 'seed': 13, 'data': encoded}], 'status': 'complete'})
+        first = workflow.receive_external(self.root, run, response_file='host-response.json',
+            image_pointers=[['images', 0, 'data']],
+            output_id_pointers=[['images', 0, 'id'], ['images', 1, 'id']],
+            acquired_output_id_pointers=[['images', 0, 'id']],
+            returned_outputs_pointer=['images'],
+            output_seed_pointers=[['images', 0, 'seed'], ['images', 1, 'seed']],
+            final=False, reason='Synthetic first output arrived; the host call remains in progress.')
+        self.assertEqual(len(first['candidates']), 1)
+
+        completed = workflow.receive_external(self.root, run, response_file='host-response.json',
+            image_pointers=[['images', 1, 'data'], ['images', 0, 'data']],
+            output_id_pointers=[['images', 0, 'id'], ['images', 1, 'id']],
+            acquired_output_id_pointers=[['images', 1, 'id'], ['images', 0, 'id']],
+            returned_outputs_pointer=['images'],
+            output_seed_pointers=[['images', 0, 'seed'], ['images', 1, 'seed']],
+            final=True, reason='Synthetic host response reports both output IDs as complete.')
+        rows = workflow.read_run(self.root, run).rows
+        candidates = [row for row in rows if row['event'] == 'candidate']
+        self.assertTrue(completed['execution_completed'])
+        self.assertEqual(len(candidates), 2)
+        self.assertEqual([row['data']['output_identity']['value'] for row in candidates],
+                         ['provider-result-a', 'provider-result-b'])
+        self.assertNotEqual(candidates[0]['sha256'], candidates[1]['sha256'])
+        self.assertEqual([row['data']['files'][0]['sha256'] for row in candidates], [c.digest(pixels)] * 2)
+        self.assertEqual(completed['provider_output_ids'], ['provider-result-a', 'provider-result-b'])
+        self.assertEqual(completed['output_seeds'], [12, 13])
+        self.assertEqual(len(completed['received']), 2)
+        state = lifecycle.summary(self.root, run=run)
+        self.assertEqual((state['submissions'], state['captured_outputs']), (1, 2))
+
+        retried = workflow.receive_external(self.root, run, response_file='host-response.json',
+            image_pointers=[['images', 1, 'data'], ['images', 0, 'data']],
+            output_id_pointers=[['images', 0, 'id'], ['images', 1, 'id']],
+            acquired_output_id_pointers=[['images', 1, 'id'], ['images', 0, 'id']],
+            returned_outputs_pointer=['images'],
+            output_seed_pointers=[['images', 0, 'seed'], ['images', 1, 'seed']],
+            final=True, reason='Synthetic host response reports both output IDs as complete.')
+        self.assertEqual(retried['candidates'], completed['candidates'])
+        self.assertEqual(len([row for row in workflow.read_run(self.root, run).rows
+                              if row['event'] == 'candidate']), 2)
+        self.assertEqual(lifecycle.summary(self.root, run=run)['submissions'], 1)
+
+    def test_terminal_short_response_keeps_requested_returned_acquired_and_final_separate(self):
+        import execution_lifecycle as lifecycle
+        import production_operations as workflow
+
+        run = self._claimed_run(2)
+        pixels = png((15, 35, 55))
+        write(self.root, 'host-output.png', pixels)
+        write(self.root, 'host-response.json', {'outputs': [{'id': 'short-provider-id', 'seed': 77}]})
+        kwargs = dict(response_file='host-response.json', artifacts=['host-output.png'],
+            output_id_pointers=[['outputs', 0, 'id']],
+            acquired_output_id_pointers=[['outputs', 0, 'id']],
+            returned_outputs_pointer=['outputs'],
+            output_seed_pointers=[['outputs', 0, 'seed']], final=True,
+            reason='The synthetic provider reports a terminal short result.')
+        result = workflow.receive_external(self.root, run, **kwargs)
+        self.assertEqual(result['output_counts'], {'requested_outputs': 2, 'returned_outputs': 1,
+                                                  'acquired_outputs': 1, 'final': True})
+        self.assertFalse(result['execution_completed'])
+        self.assertEqual(result['provider_output_ids'], ['short-provider-id'])
+        self.assertEqual(result['output_seeds'], [77])
+        before = workflow.read_run(self.root, run).rows
+        replay = workflow.receive_external(self.root, run, **kwargs)
+        self.assertEqual(replay['candidates'], result['candidates'])
+        self.assertEqual(workflow.read_run(self.root, run).rows, before)
+        self.assertEqual(lifecycle.summary(self.root, run=run)['submissions'], 1)
+
+    def test_excess_returns_and_missing_local_file_are_retained_in_receipt(self):
+        import execution_lifecycle as lifecycle
+        import production_operations as workflow
+
+        run = self._claimed_run(1)
+        pixels = png((25, 50, 75))
+        write(self.root, 'returned-b.png', pixels)
+        write(self.root, 'returned-c.png', pixels)
+        write(self.root, 'host-response.json', {'outputs': [
+            {'id': 'returned-a', 'seed': 10}, {'id': 'returned-b', 'seed': 20},
+            {'id': 'returned-c', 'seed': 30}]})
+        result = workflow.receive_external(self.root, run, response_file='host-response.json',
+            artifacts=['missing-returned-a.png', 'returned-b.png', 'returned-c.png'],
+            output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id'], ['outputs', 2, 'id']],
+            acquired_output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id'], ['outputs', 2, 'id']],
+            returned_outputs_pointer=['outputs'],
+            output_seed_pointers=[['outputs', 0, 'seed'], ['outputs', 1, 'seed'], ['outputs', 2, 'seed']],
+            final=True, reason='The provider returned three outputs; the first local file was unavailable.')
+        self.assertEqual(result['output_counts'], {'requested_outputs': 1, 'returned_outputs': 3,
+                                                   'acquired_outputs': 2, 'final': True})
+        self.assertFalse(result['execution_completed'])
+        self.assertEqual(result['provider_output_ids'], ['returned-a', 'returned-b', 'returned-c'])
+        self.assertEqual(result['output_seeds'], [10, 20, 30])
+        self.assertEqual(result['acquisition_failures'], [{'artifact': 'missing-returned-a.png',
+            'provider_output_id': 'returned-a', 'reason': 'returned file is not present in the Studio'}])
+        rows = workflow.read_run(self.root, run).rows
+        candidates = [row for row in rows if row['event'] == 'candidate']
+        self.assertEqual([row['data']['output_identity']['value'] for row in candidates],
+                         ['returned-b', 'returned-c'])
+        self.assertEqual([row['data']['files'][0]['sha256'] for row in candidates], [c.digest(pixels)] * 2)
+        self.assertEqual(lifecycle.summary(self.root, run=run)['captured_outputs'], 2)
+
+    def test_receive_external_cli_help_exposes_exact_provider_selectors(self):
+        parser = production_workflow_cli.build_parser()
+        command = next(action for action in parser._actions if action.dest == 'command').choices['receive-external']
+        help_text = ' '.join(command.format_help().split())
+        for option in ('--output-id-pointer', '--acquired-output-id-pointer',
+                       '--returned-outputs-pointer', '--output-seed-pointer'):
+            self.assertIn(option, help_text)
+
     def test_from_run_draft_and_preparation_keep_saved_external_inputs_without_originals(self):
         import production_inputs
         import production_operations as workflow
@@ -448,7 +590,8 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         self.assertEqual(request, expected['request'])
         self.assertTrue(all(Path(path).is_file() for path in request['images']))
         write(self.root, 'host-call.json', {'synthetic': True, 'arguments': request, 'call_id': 'fixture-call'})
-        write(self.root, 'host-response.json', {'synthetic': True, 'status': 'complete'})
+        write(self.root, 'host-response.json', {'synthetic': True, 'status': 'complete',
+            'outputs': [{'id': 'cli-provider-result', 'seed': 51}]})
         write(self.root, 'output.png', png((25, 50, 75)))
         received = workflow.receive_external(self.root, run, response_file='host-response.json',
             artifacts=['output.png'], submission_file='host-call.json', request_pointer=['arguments'],
@@ -468,7 +611,8 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         run = workflow.prepare(self.root, 'task.json')['run']
         decisions = cases.fill_decisions(self.root, run, 'decisions.json')
         execution.execute(self.root, run, decisions_file=decisions)
-        write(self.root, 'host-response.json', {'synthetic': True, 'status': 'complete'})
+        write(self.root, 'host-response.json', {'synthetic': True, 'status': 'complete',
+            'outputs': [{'id': 'cli-provider-result', 'seed': 51}]})
         pixels = png((25, 50, 75))
         outside = self.base / 'host-output.png'
         outside.write_bytes(pixels)
@@ -476,7 +620,11 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         before = copy.deepcopy(workflow.read_run(self.root, run).rows)
         cli = [sys.executable, str(Path(__file__).with_name('production_workflow.py'))]
         receive = cli + ['receive-external', '--root', str(self.root), '--run', run,
-            '--response', 'host-response.json', '--reason', 'Synthetic returned image; no provider call.']
+            '--response', 'host-response.json', '--reason', 'Synthetic returned image; no provider call.',
+            '--output-id-pointer', '["outputs",0,"id"]',
+            '--acquired-output-id-pointer', '["outputs",0,"id"]',
+            '--returned-outputs-pointer', '["outputs"]',
+            '--output-seed-pointer', '["outputs",0,"seed"]']
         failed = subprocess.run(receive + ['--artifact', 'already-local.png', '--artifact', str(outside)],
             cwd=self.base, capture_output=True, text=True, encoding='utf-8', timeout=45)
         self.assertEqual(failed.returncode, 2, failed.stdout + failed.stderr)
@@ -502,10 +650,16 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         received = subprocess.run(receive + ['--artifact', 'evidence/host-output.png'],
             cwd=self.base, capture_output=True, text=True, encoding='utf-8', timeout=45)
         self.assertEqual(received.returncode, 0, received.stdout + received.stderr)
-        self.assertTrue(json.loads(received.stdout)['execution_completed'])
+        receipt = json.loads(received.stdout)
+        self.assertTrue(receipt['execution_completed'])
+        self.assertEqual(receipt['output_counts'], {'requested_outputs': 1, 'returned_outputs': 1,
+                                                   'acquired_outputs': 1, 'final': True})
+        self.assertEqual(receipt['provider_output_ids'], ['cli-provider-result'])
+        self.assertEqual(receipt['output_seeds'], [51])
         rows = workflow.read_run(self.root, run).rows
         self.assertEqual(len([row for row in rows if row['event'] == 'external-claim']), 1)
         [candidate] = [row for row in rows if row['event'] == 'candidate']
+        self.assertEqual(candidate['data']['output_identity']['value'], 'cli-provider-result')
         self.assertEqual(candidate['data']['files'][0]['sha256'], c.digest(pixels))
         state = lifecycle.summary(self.root, run=run)
         self.assertEqual((state['submissions'], state['captured_outputs']), (1, 1))

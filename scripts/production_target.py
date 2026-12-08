@@ -28,7 +28,7 @@ OFFERINGS = ("the service of one of the model's offerings, which scripts/catalog
 COMMON_FIELDS = frozenset({'assessment'})
 CATALOG_FIELDS = frozenset({'kind', 'model', 'service', 'operation'}) | AUTHORED_FIELDS | COMMON_FIELDS
 ACQUIRED_FIELDS = frozenset({'kind', 'model_file', 'service'}) | AUTHORED_FIELDS | COMMON_FIELDS
-EXTERNAL_FIELDS = frozenset({'kind', 'model', 'reference_model'}) | COMMON_FIELDS
+EXTERNAL_FIELDS = frozenset({'kind', 'model', 'reference_model', 'vocabulary_record'}) | COMMON_FIELDS
 
 
 @dataclass(frozen=True)
@@ -136,6 +136,11 @@ def extract(task: dict, authored: dict, external: dict | None) -> dict | None:
             else:
                 selected = {'kind': 'external', 'model': {key: copy.deepcopy(value)
                     for key, value in model.items() if key not in {'catalog_status', 'catalog_model'}}}
+            binding = plan.get('external_request') or {}
+            vocabulary = binding.get('vocabulary_record')
+            if isinstance(vocabulary, dict) and vocabulary.get('locator') == 'whole':
+                binding.pop('vocabulary_record')
+                selected['vocabulary_record'] = vocabulary['path']
         reference = (external or {}).get('reference_delivery')
         if isinstance(reference, dict):
             preparation = reference.pop('target_model', None)
@@ -347,6 +352,9 @@ def _knowledge(resolved, selection: dict, *, validation_choices=None, choices=No
                  'readiness': target_readiness(resolved, choices=validation_choices),
                  'prompt_input': prompt_input, 'prompt_dialect': record.get('prompt_dialect'),
                  'requires_vocabulary_search': prompt_input['mode'] == 'tag-based', 'assessment': None}
+    if record.get('authoring_policy'):
+        from model_authoring_policy import resolve
+        knowledge['authoring_policy'] = resolve(record)
     if choices is not None:
         import production_target_geometry
         if record.get('operation_kind') == 'upscale':
@@ -516,6 +524,29 @@ def project(choices: dict, task: dict, root: Path, reader, out_dir: str, source=
             plan = (external or {}).get('image_input')
             if isinstance(plan, dict):
                 plan['model'] = model
+                binding = plan.get('external_request')
+                vocabulary = selected.get('vocabulary_record')
+                from model_prompt_input import resolve_prompt_input
+                tagged = resolve_prompt_input(model)['mode'] == 'tag-based'
+                if tagged and isinstance(binding, dict):
+                    current = binding.get('vocabulary_record')
+                    if vocabulary is None and current is None:
+                        result['unresolved'].append(choice_required(
+                            'target.vocabulary_record', 'selection-required',
+                            'The selected tag input has no settled vocabulary record.',
+                            'Search the exact prompt and negative with prompt_retrieval.py --search-vocabulary, '
+                            'resolve any open choices, then follow its settle action and set '
+                            'target.vocabulary_record to the output path in this Studio.', REFERENCE_GUIDE))
+                    elif vocabulary is not None and current is not None and (
+                            not isinstance(current, dict) or current.get('path') != vocabulary):
+                        result['unresolved'].append(choice_required(
+                            'target.vocabulary_record', 'current-judgment-required',
+                            'The target and external request select different vocabulary records.',
+                            'Select the intended record once at target.vocabulary_record and remove '
+                            'the conflicting external_request.vocabulary_record.', REFERENCE_GUIDE,
+                            cause='conflicting-vocabulary-selection'))
+                    elif vocabulary is not None and current is None:
+                        binding['vocabulary_record'] = {'path': vocabulary, 'locator': 'whole'}
             else:
                 from production_external_inputs import plan_required
                 result['unresolved'].append(plan_required())

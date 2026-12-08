@@ -522,6 +522,9 @@
     },
     "prompt_expression": {
       "type": "string"
+    },
+    "authoring_policy": {
+      "$ref": "model-authoring-policies.schema.json#/$defs/binding"
     }
   },
   "required": [

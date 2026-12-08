@@ -918,6 +918,40 @@ class ExternalPromptInputTests(unittest.TestCase):
         with patch('catalog_retrieval.runtime.load_pack_catalog', side_effect=AssertionError('mutable source')):
             inputs.validate_binding(bound)
 
+    def test_selected_vocabulary_is_projected_once_and_still_checks_exact_text(self):
+        import production_external_inputs as external_inputs
+        import production_target
+        from input_evidence import InputEvidence
+
+        self.tag_plan()
+        self.plan['external_request']['vocabulary_record']['locator'] = 'whole'
+        task = {'execution': 'external', 'route': 'generation'}
+        external = external_inputs.draft(self.plan, c.load(self.root / 'request.json'), root=self.root)
+        selected = production_target.extract(task, {'task': copy.deepcopy(task)}, external)
+        self.assertEqual(selected['vocabulary_record'], 'retrieval.json')
+        self.assertNotIn('vocabulary_record', external['image_input']['external_request'])
+        choices = {'target': selected, 'external': external}
+        reader = InputEvidence(self.root)
+        projected = production_target.project(choices, task, self.root, reader, 'built')
+        self.assertEqual(projected['unresolved'], [])
+        mapped = projected['choices']['external']
+        self.assertEqual(mapped['image_input']['external_request']['vocabulary_record'],
+                         {'path': 'retrieval.json', 'locator': 'whole'})
+        _, report = external_inputs.build(mapped, task, reader, self.root, 'built',
+                                          b'ribbed glass, striped fabric', derived_files=projected['files'])
+        self.assertEqual(report['prompt_check']['state'], 'vocabulary-checked')
+        changed = copy.deepcopy(mapped)
+        changed['request']['negative_text'] = 'watermark'
+        with self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
+            external_inputs.build(changed, task, InputEvidence(self.root), self.root, 'built',
+                                  b'ribbed glass, striped fabric', derived_files=projected['files'])
+
+        conflict = copy.deepcopy(choices)
+        conflict['external']['image_input']['external_request']['vocabulary_record'] = {
+            'path': 'another.json', 'locator': 'whole'}
+        refused = production_target.project(conflict, task, self.root, InputEvidence(self.root), 'built')
+        self.assertEqual(refused['unresolved'][0]['cause'], 'conflicting-vocabulary-selection')
+
     def test_reference_scope_expands_before_tag_grammar_vocabulary_and_immutable_replay(self):
         from prompt_vocabulary_selection import search_selection, resolve_authored
         from reference_contract import authority_for

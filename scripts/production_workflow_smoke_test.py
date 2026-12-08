@@ -354,15 +354,17 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual((loaded.directory / 'objects' / item['sha256']).read_bytes(),
                              (self.root / item['path']).read_bytes())
 
-    def test_concurrent_distinct_capture_keeps_the_authorized_output_limit(self):
+    def test_concurrent_distinct_capture_records_overreturn_without_changing_claim_limit(self):
         self.write('first.txt', 'One brass lamp.')
         self.write('second.txt', 'One glass lamp.')
         run, pending = self.concurrent_captures(('first.txt', 'second.txt'), authorized=1)
-        first = pending[0].result()
-        with self.assertRaisesRegex(ValueError, 'external output count exceeds its authorization'):
-            pending[1].result()
-        candidates = [row for row in w.read_run(self.root, run).rows if row['event'] == 'candidate']
-        self.assertEqual([row['sha256'] for row in candidates], [first['sha256']])
+        received = [item.result() for item in pending]
+        loaded = w.read_run(self.root, run)
+        candidates = [row for row in loaded.rows if row['event'] == 'candidate']
+        [claim] = [row for row in loaded.rows if row['event'] == 'external-claim']
+        self.assertEqual([row['sha256'] for row in candidates], [row['sha256'] for row in received])
+        self.assertEqual(claim['data']['count'], 1)
+        self.assertEqual(len(candidates), 2)
     def test_idempotent_completion(self):
         run,done=self.finish(); self.assertEqual(done,w.complete(self.root,run))
     def test_no_new_artifact_after_completion(self):

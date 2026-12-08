@@ -80,7 +80,7 @@ class PromptInputTests(unittest.TestCase):
                 self.assertEqual(card["prompt_input"]["mode"], mode)
                 self.assertEqual(card["requires_vocabulary_search"], mode == "tag-based")
 
-    def test_tag_workflow_retains_supported_prose_and_every_vocabulary(self):
+    def test_tag_workflow_retains_capability_evidence_but_authors_tags(self):
         target = record("tag-based")
         target["prompt_input"]["forms"].append("natural-language")
         target["prompt_input"]["vocabularies"].append("another-vocabulary")
@@ -89,7 +89,7 @@ class PromptInputTests(unittest.TestCase):
         self.assertEqual(card["prompt_input"], target["prompt_input"])
         plan = card["prompt_authoring"]
         self.assertEqual(plan["preferred_wording"], "tags")
-        self.assertEqual(plan["available_wording"], ["tags", "natural-language", "mixed"])
+        self.assertEqual(plan["available_wording"], ["tags"])
         self.assertEqual(plan["vocabulary"], {
             "required": True, "action": "search-vocabulary",
             "vocabularies": ["fixture-vocabulary", "another-vocabulary"], "dialect": "fixture-family"})

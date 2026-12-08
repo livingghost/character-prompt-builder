@@ -96,8 +96,9 @@ def create(root: Path, runtime_root: Path, *, prompt: str = PROMPT, negative: st
            syntax: str | None = 'compel', supported: tuple[str, ...] = ('compel', 'sdEmbeds'),
            family: bool = True, recommended_negative: str | None = None,
            default: str | None = None) -> dict:
-    case = base.create(root, runtime_root, prompt=prompt, configure_pack=partial(configure_pack,
-        supported=supported, family=family, recommended_negative=recommended_negative, default=default))
+    case = base.create(root, runtime_root, prompt=prompt, with_authored_rendering=False,
+        configure_pack=partial(configure_pack, supported=supported, family=family,
+            recommended_negative=recommended_negative, default=default))
     task = c.load(root / 'task.json')
     if negative:
         base.write(root / 'negative.txt', negative)

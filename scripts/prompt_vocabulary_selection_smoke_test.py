@@ -175,6 +175,39 @@ class VocabularySelectionTests(unittest.TestCase):
         self.assertIsNone(choices['grade beta'])
         self.assertEqual(len(receipt['unresolved']), 1)
 
+    def test_unknown_recommendation_terms_are_derived_only_at_exact_occurrences(self):
+        model = copy.deepcopy(self.model)
+        model['recommended_positive_prompt'] = 'novel quality, grade_alpha'
+        model['recommended_negative_prompt'] = 'novel defect'
+        prompt = 'novel quality, grade_alpha, fluted glass'
+        negative = 'text, novel defect'
+        receipt = self.search(prompt=prompt, negative=negative, model_record=model, syntax='sdEmbeds')
+        rows = {row['id']: row for row in receipt['entries']}
+        self.assertEqual(rows['positive:0:novel quality']['choice'], {'kind': 'model-recommendation'})
+        self.assertEqual(rows['negative:0:novel defect']['choice'], {'kind': 'model-recommendation'})
+        self.assertEqual(receipt['unresolved'], [])
+        self.assertEqual(self.require(receipt, prompt=prompt, negative=negative,
+                                      model_record=model, syntax='sdEmbeds'), receipt)
+
+        # An extra occurrence is a new authored use, even in the same clause.
+        duplicate = self.search(prompt=prompt + ', novel quality', negative=negative,
+                                model_record=model, syntax='sdEmbeds', previous=receipt)
+        self.assertIn('positive:0:novel quality', duplicate['unresolved'])
+        partial = self.search(prompt='novel quality, fluted glass', negative=negative,
+                              model_record=model, syntax='sdEmbeds', previous=receipt)
+        self.assertIn('positive:0:novel quality', partial['unresolved'])
+        embedded = self.search(prompt='prenovel quality, grade_alpha, fluted glass', negative=negative,
+                               model_record=model, syntax='sdEmbeds')
+        self.assertIn('positive:0:prenovel quality', embedded['unresolved'])
+        moved = self.search(prompt=prompt, negative='novel quality, ' + negative,
+                            model_record=model, syntax='sdEmbeds', previous=receipt)
+        self.assertIn('negative:0:novel quality', moved['unresolved'])
+        different = copy.deepcopy(model)
+        different['recommended_positive_prompt'] = 'different quality, grade_alpha'
+        changed = self.search(prompt=prompt, negative=negative, model_record=different,
+                              syntax='sdEmbeds', previous=receipt)
+        self.assertIn('positive:0:novel quality', changed['unresolved'])
+
     def test_final_wire_search_accepts_known_recommendation_terms(self):
         receipt = self.search()
         final_text = 'grade_alpha, fluted glass'

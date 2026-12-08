@@ -70,6 +70,8 @@ def add_input_arguments(subparsers) -> None:
         if name == 'inspect-inputs':
             parser.add_argument('--choices', help='Inspect only this registered editable draft, including a retained '
                 'draft from an earlier work revision; leave the current work and plan selection unchanged.')
+            parser.add_argument('--reading-context', metavar='ID', help='Carry this uninterrupted reading context '
+                'into returned read and plan actions; inspection itself delivers no knowledge.')
             parser.epilog = ('Without a source selector, inspect every unfinished input of the current plan, or '
                 'every input registered since the current work revision was reopened. Earlier inputs remain '
                 'available through comparison actions. A later creation time does not choose one current branch. '

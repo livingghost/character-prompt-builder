@@ -20,13 +20,15 @@ class GenerationInputs:
     references: dict
     validation: Any
     policy: dict|None
+    authoring_policy: dict|None
 
     def __init__(self):
         raise TypeError('acquire generation inputs through their domain checks')
 
     @classmethod
     def acquire(cls,values:dict,*,resolve_target,prepare_references,preflight_references=None,
-                evidence,check=None,validation_factory=None,render_presets=None):
+                evidence,check=None,validation_factory=None,render_presets=None,
+                authoring_task=None,read_authoring=None,authoring_source=None):
         """Run the same checks under an aggregate reporter or a standalone call.
 
         The reporter invokes each action and records its diagnostics. Only
@@ -40,6 +42,8 @@ class GenerationInputs:
         from prompt_weighting import selected as selected_weighting
         from prompt_retrieval import require_generation_retrieval
         from model_prompt_input import resolve_prompt_input
+        import model_authoring_policy as owner_policy
+        import tag_rendering_policy
 
         render_presets = render_presets if render_presets is not None else render.RenderPresets()
         values=dict(values)
@@ -132,8 +136,19 @@ class GenerationInputs:
 
         def controls():
             target=facts['target-contract'];profile=facts['execution-profile']
+            intent=authored['render_intent']
+            selection=owner_policy.resolve(target.model,source=authoring_source)
+            parameters=authored['parameters']
+            binding=None
+            if selection is not None:
+                resolution=intent.get('resolution_request')
+                requested=owner_policy.request_source(authoring_task,read_authoring) if resolution and authoring_task else None
+                binding=owner_policy.binding(selection,target.offering,resolution=resolution,request=requested)
+                parameters=owner_policy.bound_parameters(binding,parameters,resolution=resolution)
+            facts['authoring-policy']=binding
+            facts['resolved-authored-parameters']=freeze(parameters)
             return freeze(render._parameters_from_profile(target.model,profile,
-                authored['render_intent']['execution_mode'],authored['parameters']))
+                intent['execution_mode'],parameters))
         perform('execution-controls',controls)
         if 'count' in authored:
             def quantity():
@@ -155,13 +170,21 @@ class GenerationInputs:
             target=facts['target-contract'];profile=facts['execution-profile']
             mode=facts['render-intent']['execution_mode']
             sources = facts['reference-input']['channels']
+            syntax=selected_weighting(facts['execution-controls'][0],profile['modes'][mode]['prompt_syntax'])
+            prompt=sources['prompt']['text']
+            integrated=sources['integrated_prompt']['text']
+            if facts['authoring-policy'] is not None:
+                policy=facts['authoring-policy']['policy']
+                prompt,_=owner_policy.rating(prompt,policy,syntax=syntax,add_default=True)
+                if integrated:
+                    integrated,_=owner_policy.rating(integrated,policy,syntax=syntax,add_default=True)
             result = builder.prepare_text_transports(model_id=target.model_id,model_record=target.model,
-                prompt=sources['prompt']['text'],negative_prompt=sources['negative_prompt']['text'],
-                integrated_prompt=sources['integrated_prompt']['text'],native_negative=sources['native_negative']['text'],
+                prompt=prompt,negative_prompt=sources['negative_prompt']['text'],
+                integrated_prompt=integrated,native_negative=sources['native_negative']['text'],
                 negative_transport=authored['negative_transport'],
                 critical_avoidance_integrated=authored['critical_avoidance_integrated'],
                 recommendation_exclusions=facts['negative-provenance']['recommended_prompt_exclusions'],
-                weighting_syntax=selected_weighting(facts['execution-controls'][0],profile['modes'][mode]['prompt_syntax']))
+                weighting_syntax=syntax)
             result['reference_text'] = facts['reference-input']
             return freeze(result)
         perform('negative-transport',channels)
@@ -172,9 +195,25 @@ class GenerationInputs:
             syntax=selected_weighting(facts['execution-controls'][0],
                 facts['execution-profile']['modes'][facts['render-intent']['execution_mode']]['prompt_syntax']) if tag_input else 'literal'
             texts = facts['reference-input']
-            return require_generation_retrieval(authored.get('retrieval_record'),
+            report=require_generation_retrieval(authored.get('retrieval_record'),
                 prompt=texts['channels'][texts['selected_channel']]['text'],plot=authored.get('plot'),
                 model_record=target.model,negative=facts['negative-transport']['selected_negative'] if tag_input else '',syntax=syntax)
+            if tag_input:
+                from prompt_vocabulary_selection import require_final_selection
+                final=facts['negative-transport']
+                selection=require_final_selection(authored['retrieval_record']['vocabulary'],
+                    prompt=final['selected_prompt'],negative=final['selected_negative'],model_record=target.model,syntax=syntax)
+                intent=facts['render-intent']
+                rating=None
+                if facts['authoring-policy'] is not None:
+                    _,rating=owner_policy.rating(final['selected_prompt'],facts['authoring-policy']['policy'],
+                        syntax=syntax,dialect=selection['dialect_guidance'])
+                sources=(tag_rendering_policy.acquire_sources(authoring_task,read_authoring,intent=intent)
+                         if authoring_task is not None else None)
+                tag_rendering_policy.require_style(target.model,prompt=final['selected_prompt'],
+                    negative=final['selected_negative'],vocabulary=selection,syntax=syntax,intent=intent,sources=sources,
+                    exclusions=facts['negative-provenance']['recommended_prompt_exclusions'],rating=rating)
+            return report
         perform('retrieval',retrieval)
         required={'specification','plot','creative-intent','target-contract','reference-preparation','render-intent',
                   'execution-profile','execution-controls','negative-provenance','negative-transport','retrieval','reference-input'}
@@ -184,13 +223,15 @@ class GenerationInputs:
         if 'count' in authored:required.add('execution-quantity')
         if not required<=facts.keys():return None
         result=object.__new__(cls)
-        actual={**authored,'negative_provenance':facts['negative-provenance']}
+        actual={**authored,'negative_provenance':facts['negative-provenance'],
+                'parameters':facts['resolved-authored-parameters']}
         if 'request-validation-evidence' in facts:
             actual['request_validation']=facts['request-validation-evidence'][0].record
         fields={'values':freeze(actual),'target':facts['target-contract'],'profile':facts['execution-profile'],
                 'effective_parameters':facts['execution-controls'][0],'parameter_decisions':facts['execution-controls'][1],
                 'text':facts['negative-transport'],'references':freeze(facts['reference-preparation']),
                 'validation':facts.get('request-validation-evidence',(None,None))[0],
-                'policy':facts.get('request-validation-evidence',(None,None))[1]}
+                'policy':facts.get('request-validation-evidence',(None,None))[1],
+                'authoring_policy':facts['authoring-policy']}
         for name,value in fields.items():object.__setattr__(result,name,value)
         return result

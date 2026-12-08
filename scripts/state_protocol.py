@@ -46,6 +46,7 @@ ARTIFACT_SCHEMA_FILES = {
     "render-intent": "render-intent.schema.json",
     "render-contract": "render-contract.schema.json",
     "model-selection-preferences": "model-selection-preferences.schema.json",
+    "model-authoring-policies": "model-authoring-policies.schema.json",
     "audit-extraction-set": "audit-extraction-set.schema.json",
     "observed-parameter-schema": "parameter-schema.schema.json",
     "supported-parameter-schema": "parameter-schema.schema.json",

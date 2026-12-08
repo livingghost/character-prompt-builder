@@ -59,6 +59,9 @@ def intent(package: dict, rendered: dict, *, seed: int | None, count: int,
         'validation_inputs': input_hashes(package['input_snapshots']),
         'external_effects': external_effects(rendered, count, transport_contract.load(service['transport'])),
     }
+    authoring = package.get('render_contract', {}).get('authoring_policy')
+    if authoring is not None and authoring['policy']['require_principal_approval']:
+        payload['require_principal_approval'] = True
     validate_payload(payload, snapshots=package['input_snapshots'])
     return {'operation': 'submit', 'targets': ['delivery'], 'payload': payload}
 
@@ -70,7 +73,10 @@ def validate_payload(payload: Any, *, snapshots: dict | None = None) -> None:
     the bytes in the package, so it verifies them when it writes the intent and
     again when it claims the authorization, before any upload or send.
     """
-    c.exact(payload, PAYLOAD_FIELDS, 'model submission payload')
+    extra = {'require_principal_approval'} if isinstance(payload, dict) and 'require_principal_approval' in payload else set()
+    c.exact(payload, PAYLOAD_FIELDS | extra, 'model submission payload')
+    if extra and payload['require_principal_approval'] is not True:
+        raise ValueError('a selected model principal approval requirement must be true')
     for field in ('package_sha256', 'offering_sha256', 'service_sha256', 'request_sha256'):
         c.sha(payload[field])
     if type(payload['count']) is not int or payload['count'] < 1:
@@ -174,7 +180,15 @@ def draft_external_decision(binding: dict, *, actor: str | None) -> dict:
         raise ValueError('external image review requires the exact request binding')
     review = model_rendition.draft_review(binding['binding_sha256'], actor=actor,
         binding_ids=['reference:' + str(index) for index in range(1, len(binding['references']) + 1)])
-    return {'rendition_review': review}
+    decision = {'rendition_review': review}
+    if _external_principal_required(binding):
+        decision['principal_approval'] = None
+    return decision
+
+
+def _external_principal_required(binding: dict) -> bool:
+    return (binding['external_request'].get('authoring_policy') or {}).get('policy', {}).get(
+        'require_principal_approval', False)
 
 
 def external_intent(consumer: dict, recipient: str) -> dict:
@@ -192,7 +206,10 @@ def external_intent(consumer: dict, recipient: str) -> dict:
         'external_request_sha256': external['request_sha256'], 'target': binding['model']['target']}}
 
 
-def check_external_authorization(consumer: dict, request: dict, grant: dict) -> None:
+def check_external_authorization(consumer: dict, request: dict, grant: dict, *, root: Path | None = None,
+                                 prepared: dict | None = None, authority: CurrentAuthority | None = None,
+                                 recorded: list[tuple[str, bytes]] | None = None,
+                                 authorization: str | None = None) -> list[dict]:
     """Check the actor's whole-input review under the existing exact-operation authority."""
     import image_input
     binding = consumer['image_input']
@@ -208,9 +225,21 @@ def check_external_authorization(consumer: dict, request: dict, grant: dict) -> 
         raise ValueError('external image authorization differs from the prepared complete model input')
     c.text(payload['recipient'], 'external recipient')
     decision = request.get('request_decision')
-    c.exact(decision, {'rendition_review'}, 'external image request decision')
+    required = _external_principal_required(binding)
+    c.exact(decision, {'rendition_review'} | ({'principal_approval'} if required else set()),
+            'external image request decision')
     model_rendition.validate_review(decision['rendition_review'], input_sha256=binding['binding_sha256'],
         actor=request['actor'], binding_ids=['reference:' + str(index) for index in range(1, len(binding['references']) + 1)])
+    if not required:
+        return []
+    if root is None or prepared is None or authority is None:
+        raise ValueError('selected model requires a prepared request and its actual principal approval')
+    principal = decision['principal_approval']
+    reader = EvidenceWitnesses(root, list(recorded or []), live=recorded is None, run=prepared['run'],
+                               authorization=authorization)
+    source = _require_principal(principal, prepared, payload, authority.document['issuer'], reader,
+                                required=True, consumer=consumer)
+    return [source]
 
 
 # The repair when a recorded authorization cites a reading that no saved bytes hold.
@@ -267,6 +296,31 @@ class EvidenceWitnesses:
         return self.items[key]
 
 
+def _require_principal(principal, prepared, payload, issuer, reader, *, required: bool, consumer=None):
+    from production_authority_drafts import principal_document, validate_principal_approval
+    from production_diagnostics import ProductionError
+    if principal is None and not required:
+        return None
+    problem = ('Select a completed draft-principal-approval containing the actual user instruction '
+               'for this exact model request.')
+    if principal is None:
+        raise ProductionError('AUTHORIZATION_REQUIRED', 'The selected model requires exact principal approval.',
+                              phase='authorization', required_action=problem)
+    c.exact(principal, {'request_sha256', 'principal', 'evidence'}, 'exact request approval')
+    expected_hash = payload.get('external_request_sha256', payload.get('request_sha256'))
+    if principal['principal'] != issuer or principal['request_sha256'] != expected_hash:
+        raise ValueError('exact-request approval differs from the current authority issuer or request')
+    evidence = principal['evidence']
+    raw = reader.basis(evidence)
+    document = principal_document(raw)
+    if document is None and required:
+        raise ProductionError('AUTHORIZATION_REQUIRED', 'The selected model requires structured exact principal approval.',
+                              phase='authorization', file=evidence['path'], required_action=problem)
+    if document is not None:
+        validate_principal_approval(document, prepared, payload, issuer, file=evidence['path'], consumer=consumer)
+    return {**evidence, 'purpose': 'principal-approval', 'raw': raw}
+
+
 def check_authorization(root: Path, prepared: dict, request: dict, grant: dict, *,
                         authority: CurrentAuthority,
                         recorded: list[tuple[str, bytes]] | None = None,
@@ -289,22 +343,13 @@ def check_authorization(root: Path, prepared: dict, request: dict, grant: dict, 
     model_rendition.validate_review(decision['rendition_review'], input_sha256=rendered['request_sha256'],
                                    actor=request['actor'], binding_ids=_binding_ids(rendered))
     principal = decision['principal_approval']
-    if principal is not None:
-        if not isinstance(principal, dict) or principal.get('principal') != authority.document['issuer']:
-            raise ValueError('exact-request approval does not name the authority issuer')
-        c.exact(principal, {'request_sha256', 'principal', 'evidence'}, 'exact request approval')
     import production_store
     items = [(item['path'], item['raw']) for item in production_store.captured_authority_inputs(authority)]
     reader = EvidenceWitnesses(root, items + list(recorded or []), live=recorded is None, run=prepared.get('run'),
                                authorization=authorization)
-    request_scope.verify_sources(grant['request_scope'], principal, reader)
-    if principal is not None:
-        from production_authority_drafts import principal_document, validate_principal_approval
-        evidence = principal['evidence']
-        document = principal_document(reader.items[(evidence['path'], evidence['sha256'])])
-        if document is not None:
-            validate_principal_approval(document, prepared, payload, authority.document['issuer'],
-                                        file=evidence['path'])
+    request_scope.verify_sources(grant['request_scope'], None, reader)
+    _require_principal(principal, prepared, payload, authority.document['issuer'], reader,
+                       required=payload.get('require_principal_approval', False))
     scoped = request_scope.assess(
         grant['request_scope'],
         case_id=decision['case'],
@@ -328,8 +373,12 @@ def check_authorization(root: Path, prepared: dict, request: dict, grant: dict, 
 
 def assessment_source(root: Path, payload: dict, *, principal: str, path: str, locator: str) -> dict:
     """Resolve an explicitly selected approval source without writing an authorization."""
-    validate_payload(payload)
+    if 'external_request_sha256' in payload:
+        request_sha256 = c.sha(payload['external_request_sha256'])
+    else:
+        validate_payload(payload)
+        request_sha256 = payload['request_sha256']
     c.text(principal, 'principal')
     reader = InputEvidence(root)
     evidence = {**reader.select(path), 'locator': c.text(locator, 'approval locator')}
-    return {'request_sha256': payload['request_sha256'], 'principal': principal, 'evidence': evidence}
+    return {'request_sha256': request_sha256, 'principal': principal, 'evidence': evidence}

@@ -532,6 +532,9 @@ class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
         import production_execution
         run, _, _ = self.external_case(count=2)
         self.external_response(amount=None)
+        self.write('host-response.json', {'outputs': [
+            {'id': 'work-plan-provider-a', 'seed': 41},
+            {'id': 'work-plan-provider-b', 'seed': 42}]})
         self.write('first.png', external.png())
         request = {'source': {'run': run}, 'result': {'scope': 'delivery-only'}}
         self.write('work-request.json', request)
@@ -539,13 +542,22 @@ class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
         first = plans.advance(self.root, plan)
         answer_file = first['items'][0]['current']['answer_file']
         answer = c.load(self.root / answer_file)
-        answer.update(response='host-response.json', artifacts=['first.png'], final=False,
+        answer.update(response='host-response.json', artifacts=['first.png'],
+                      returned_outputs_pointer=['outputs'],
+                      output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id']],
+                      acquired_output_id_pointers=[['outputs', 0, 'id']],
+                      output_seed_pointers=[['outputs', 0, 'seed'], ['outputs', 1, 'seed']], final=False,
                       reason='Actual partial synthetic response; the second result is still pending.')
         self.write(answer_file, answer)
         with patch.object(production_execution, 'status', wraps=production_execution.status) as shown:
             report = plans.advance(self.root, plan)
         self.assertEqual(shown.call_count, 1)
         self.assertEqual(report['items'][0]['phase'], 'recovery', report)
+        self.assertEqual(report['items'][0]['current']['output_counts'],
+                         {'requested_outputs': 2, 'returned_outputs': 2, 'acquired_outputs': 1, 'final': False})
+        self.assertEqual(report['items'][0]['current']['provider_output_ids'],
+                         ['work-plan-provider-a', 'work-plan-provider-b'])
+        self.assertEqual(report['items'][0]['current']['output_seeds'], [41, 42])
         self.assertTrue(report['items'][0]['current']['status']['runs'][0]['settlement_open'])
         self.assertEqual(report['items'][0]['current']['answer_file'], answer_file)
         resumed = plans.inspect(self.root, plan)
@@ -558,16 +570,23 @@ class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
         self.assertTrue(production_execution.external_settlement_open(partial))
 
         self.write('second.png', external.png(128))
-        answer.update(artifacts=['first.png', 'second.png'], final=True,
+        answer.update(artifacts=['first.png', 'second.png'],
+                      acquired_output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id']], final=True,
                       reason='Both actual synthetic results have now returned.')
         self.write(answer_file, answer)
         with patch.object(production_execution, 'status', wraps=production_execution.status) as shown:
             received = plans.advance(self.root, plan)
         self.assertEqual(shown.call_count, 0)
         self.assertEqual(received['items'][0]['phase'], 'observe', received)
+        retained = c.load(self.root / plan)
+        item = next(iter(retained['items'].values()))
+        self.assertEqual(item['evidence']['external_result']['output_counts'],
+                         {'requested_outputs': 2, 'returned_outputs': 2, 'acquired_outputs': 2, 'final': True})
         rows = store.event_rows(self.root, run)
         self.assertEqual(sum(row['event'] == 'external-claim' for row in rows), 1)
         self.assertEqual(sum(row['event'] == 'candidate' for row in rows), 2)
+        candidate_ids = [row['data']['output_identity']['value'] for row in rows if row['event'] == 'candidate']
+        self.assertEqual(candidate_ids, ['work-plan-provider-a', 'work-plan-provider-b'])
         self.assertEqual(sum(row['event'] == 'execution-result' and row['data']['final'] for row in rows), 1)
         self.assertTrue(production_execution.external_settlement_open(partial))
         self.assertFalse(production_execution.external_settlement_open(operations.read_run(self.root, run)))
@@ -576,6 +595,36 @@ class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
         again = plans.advance(self.root, plan)
         self.assertEqual(again['items'][0]['phase'], 'observe')
         self.assertEqual(store.event_rows(self.root, run), rows)
+
+    def test_terminal_missing_external_output_is_reported_without_reopening_or_resending(self):
+        run, _, _ = self.external_case(count=1)
+        self.write('host-response.json', {'outputs': [{'id': 'missing-provider-output', 'seed': 19}]})
+        request = {'source': {'run': run}, 'result': {'scope': 'delivery-only'}}
+        self.write('work-request.json', request)
+        plan = plans.create(self.root, 'work-request.json')['plan']
+        first = plans.advance(self.root, plan)
+        answer_file = first['items'][0]['current']['answer_file']
+        answer = c.load(self.root / answer_file)
+        answer.update(response='host-response.json', artifacts=['not-downloaded.png'],
+            returned_outputs_pointer=['outputs'], output_id_pointers=[['outputs', 0, 'id']],
+            acquired_output_id_pointers=[['outputs', 0, 'id']],
+            output_seed_pointers=[['outputs', 0, 'seed']], final=True,
+            reason='The provider finished, but its returned file was not downloaded locally.')
+        self.write(answer_file, answer)
+        report = plans.advance(self.root, plan)
+        self.assertEqual(report['items'][0]['state'], 'blocked', report)
+        self.assertIn('terminal', report['items'][0]['current']['reason'])
+        retained = c.load(self.root / plan)
+        item = next(iter(retained['items'].values()))
+        self.assertEqual(item['evidence']['external_result']['output_counts'],
+            {'requested_outputs': 1, 'returned_outputs': 1, 'acquired_outputs': 0, 'final': True})
+        self.assertEqual(item['evidence']['external_result']['provider_output_ids'], ['missing-provider-output'])
+        before = store.event_rows(self.root, run)
+        repeated = plans.advance(self.root, plan)
+        self.assertEqual(repeated['items'][0]['state'], 'blocked')
+        self.assertEqual(store.event_rows(self.root, run), before)
+        self.assertEqual(sum(row['event'] == 'external-claim' for row in before), 1)
+        self.assertFalse(any(row['event'] == 'candidate' for row in before))
 
     def test_one_missing_submit_grant_keeps_the_already_selected_direction_grant(self):
         authority = c.load(self.root / 'fixture-authority.json')

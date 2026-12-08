@@ -177,7 +177,8 @@ def _build_studio(function):
 
 @_build_studio
 def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate:bool=False,with_upscale:bool=False,with_alternate_upscale:bool=False,
-           prompt:str=PROMPT,configure_pack:Callable[[Path],None]|None=None)->dict:
+           prompt:str=PROMPT,configure_pack:Callable[[Path],None]|None=None,
+           with_authored_rendering: bool = True)->dict:
     import studio_workspace as studio
     import work_ledger
     import production_spec
@@ -191,15 +192,22 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
     pack, settings, catalog = synthetic_catalog(runtime_root, with_alternate=with_alternate,
         with_upscale=with_upscale, with_alternate_upscale=with_alternate_upscale, configure_pack=configure_pack)
     begun=work_ledger.begin(root,'Synthetic no-network generation',['prepare','execute','inspect'])
+    rendering = intent(prompt) if with_authored_rendering else {
+        'artifact_type': 'render-intent', 'execution_mode': 'text-to-image',
+    }
     specification=production_spec.draft(model=MODEL_ID,brief='A synthetic robot demonstrates the input and execution contracts.',
-                                       subject='robot',kind='robot',render_intent=intent(prompt))
+                                       subject='robot',kind='robot',render_intent=rendering)
     specification['subjects'][0]['identity']=['A deliberately unspecified synthetic test robot, not a real recurring character.']
+    plot_statements = [
+        {'kind':'shows','statement':'one synthetic robot','from':['s1']},
+        {'kind':'placement','statement':'standing centred against a plain ground','from':['s1']},
+        {'kind':'composition','statement':'a centred full-body view at eye level','from':['s1']},
+        {'kind':'free','statement':'the precise plain background tone is not constrained'},
+    ]
+    if with_authored_rendering:
+        plot_statements.insert(2, {'kind':'must_preserve','statement':'the authored flat graphic presentation','from':['s1']})
     plot={'artifact_type':'prompt-plot','story':[{'id':'s1','beat':'The synthetic robot stands for a protocol demonstration.','visibility':'visible'}],
-          'derived':[{'kind':'shows','statement':'one synthetic robot','from':['s1']},
-                     {'kind':'placement','statement':'standing centred against a plain ground','from':['s1']},
-                     {'kind':'must_preserve','statement':'the authored flat graphic presentation','from':['s1']},
-                     {'kind':'composition','statement':'a centred full-body view at eye level','from':['s1']},
-                     {'kind':'free','statement':'the precise plain background tone is not constrained'}]}
+          'derived':plot_statements}
     plot['approved']={'by':'SYNTHETIC FIXTURE AUTHOR - NOT USER CONSENT','at':'2000-01-01T00:00:00Z','content_sha256':prompt_plot.content_sha256(plot)}
     # Actually execute the lookup; the fixture author elects composed wording.
     from catalog_retrieval.retrieval import search_entries
@@ -224,7 +232,8 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
           'criteria':[{'id':'output','strength':'hard','text':'The received fixture is an identifiable PNG with the declared dimensions.'}], 'world_views':[]}
     production_fixtures.task_definition(root,task,artifact='image',execution='dispatcher')
     task['direction']['decisions']=[{'id':'expression','basis':['brief'],
-        'expression':'flat graphic portrait','realization':{'method':'authored prompt','instructions':prompt,
+        'expression':'flat graphic portrait' if with_authored_rendering else 'selected depiction',
+        'realization':{'method':'authored prompt','instructions':prompt,
             'capability_source':None,'limitations':['No artistic result is inferred from the mock response.']},
         'note':'Explicit example-author choice for a legible small fixture.',
         'criteria':['output'],'depends_on':[],'deviations':[]}]
