@@ -242,13 +242,10 @@ def offering_parameter_schema(record:dict,snapshot:Any,expected:dict)->dict:
 def from_offering(model_id:str,model:dict,offering:dict,service:dict,transport,reader:InputEvidence)->dict:
     """Build a target-schema record from an active pack's attributed offering schema.
 
-    The record names that pack file and its hash as contract and evidence. It
-    carries no execution policy; reference delivery requires an explicitly
-    authored policy from the operator.
+    With no selected reference delivery, the schema supplies the contract and
+    evidence. The offering's reference transport remains available to inputs
+    with actual reference bindings and an authored policy.
     """
-    for key in ('reference_instruction_transport',):
-        if key in offering:
-            raise ValueError(f"the offering on {offering['service']!r} registers {key}; supply a request validation record with its execution policy")
     relative=offering.get('schema_snapshot')
     if not relative:raise ValueError(f"the offering on {offering['service']!r} names no parameter schema; supply a request validation record")
     import runtime_evidence
@@ -320,17 +317,10 @@ def acquire_target_choices(choices:dict,target,reader:InputEvidence):
                 phase='request-validation-evidence',file=policy_ref['path'],pointer='$.validation.execution_policy',
                 expected=expected,actual=policy_source.get('target'),
                 required_action='Read the current model and reference guidance, then select an authored execution policy for this target. Retain the earlier policy at its original source.')
-    from execution_policy import load_policy
+    from execution_policy import load_policy, reference_transport
     policy,local=load_policy({'execution_policy':policy_ref},reader,expected,
                             dialect=target.model.get('prompt_dialect'))
-    reference=policy.get('reference_instruction_transport')
-    registered=offering.get('reference_instruction_transport')
-    if registered is not None and reference is not None and registered!=reference:
-        from production_diagnostics import ProductionError
-        raise ProductionError('VALIDATION_POLICY_REQUIRED',
-            'The selected offering requires its registered reference instruction policy.',
-            phase='request-validation-evidence',pointer='$.validation.execution_policy',
-            required_action='Select an authored execution policy that implements the selected offering reference contract.')
+    reference=reference_transport(policy,offering)
     if reference is not None:
         reference_contract=local.json(reference['contract'])
         local.at(reference['contract']).basis(reference_contract['basis'])

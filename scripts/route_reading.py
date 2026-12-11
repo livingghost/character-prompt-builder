@@ -36,6 +36,11 @@ INDEX_SOURCE_STATES = {
 _NO_MODEL = object()
 # An authoring reading made without a model holds every family's guide sections.
 SAVED_INPUT_OPERATIONS = {'execute', 'review'}
+PRODUCTION_CONTEXT_COMMANDS = frozenset({
+    'plan', 'advance', 'draft-inputs', 'inspect-inputs', 'stage-inputs', 'edit-choices',
+    'acquire-source', 'build-inputs', 'check', 'save', 'prepare', 'retarget', 'status',
+    'workspace', 'draft-acceptance', 'draft-adoption', 'draft-initial-authority', 'authority-import',
+})
 
 
 def page_budget(value: int | str | None = None, host_page_bytes: int | None = None) -> tuple[int, dict]:
@@ -62,11 +67,11 @@ def page_budget(value: int | str | None = None, host_page_bytes: int | None = No
 
 
 def add_context_arguments(parser: argparse.ArgumentParser, *, pages: bool = True) -> None:
-    """Share an explicit current-context contract with plan navigation."""
+    """Share the explicit reading context across production and delivery."""
     context = parser.add_mutually_exclusive_group()
     context.add_argument('--reading-context', metavar='ID',
-        help='The returned ID for this uninterrupted model context; automatically reuse only its complete readings. '
-             'Never carry this ID across compaction or a new context.')
+        help='Carry the returned ID for this uninterrupted model context into continuation actions. '
+             'Reading reuses its complete deliveries. Use --fresh-context after compaction or a handoff.')
     context.add_argument('--fresh-context', action='store_true',
         help='Start a new reading context; read current required bodies again while preserving authored work.')
     if pages:
@@ -132,7 +137,7 @@ def _remember_context(ledger: Path, identifier: str, root: Path, keys: list[str]
 def decorate_context(report: dict, *, reading_context: str | None = None,
                      fresh_context: bool = False, page_bytes: int | str | None = None,
                      host_page_bytes: int | None = None) -> dict:
-    """Carry invocation knowledge through returned actions, never into plan state.
+    """Carry invocation knowledge through returned actions.
 
     A different context restarts a saved page selection. No previously delivered
     page or complete receipt silently supplies its body to the new context.
@@ -151,11 +156,13 @@ def decorate_context(report: dict, *, reading_context: str | None = None,
             return
         argv = value.get('argv')
         if isinstance(argv, list) and len(argv) >= 3:
-            read_action = Path(argv[1]).name == 'execution_routes.py' and argv[2] == 'read'
-            plan_action = Path(argv[1]).name == 'production_workflow.py' and argv[2] in {'plan', 'advance'}
-            if read_action or plan_action:
+            script, command = Path(argv[1]).name, argv[2]
+            read_action = script == 'execution_routes.py' and command == 'read'
+            production_action = script == 'production_workflow.py' and command in PRODUCTION_CONTEXT_COMMANDS
+            if read_action or production_action:
                 selected = list(argv)
-                explicit_fresh = owner in {'fresh_context_action', 'restart'} and not fresh_context
+                explicit_fresh = not fresh_context and (
+                    owner in {'fresh_context_action', 'restart'} or '--fresh-context' in selected)
                 def remove(name, argument=True):
                     while name in selected:
                         index = selected.index(name)
@@ -163,25 +170,18 @@ def decorate_context(report: dict, *, reading_context: str | None = None,
                 def option(name):
                     return selected[selected.index(name) + 1] if name in selected else None
                 if read_action:
-                    cursor = option('--continue') or option('--replay') or option('--restart')
-                    sid = option('--snapshot') or (cursor.split(':')[0] if cursor else None)
-                    ledger_value, studio_value = option('--reading-ledger'), option('--root')
-                    ledger = ledger_candidates(studio=Path(studio_value) if studio_value else None,
-                                               ledger=Path(ledger_value) if ledger_value else None)[0]
-                    if sid is not None:
-                        folder = _snapshot_dir(ledger, sid)
-                        snapshot = c.load(folder / 'snapshot.json')
-                        if (reading_context is None or snapshot.get('reading_context') != reading_context
-                                or fresh_context or explicit_fresh):
-                            if cursor is None:
-                                continuation = c.load(folder / 'continuation.json')
-                                cursor = sid + ':' + continuation['page']
-                            delivery = any(flag in selected for flag in ('--continue', '--replay', '--section', '--all'))
-                            for name in ('--continue', '--replay', '--restart', '--snapshot', '--section', '--index-source'):
-                                remove(name)
-                            selected.extend(('--restart', cursor))
-                            if delivery and '--all' not in selected:
-                                selected.append('--all')
+                    saved = option('--continue') or option('--replay') or option('--snapshot')
+                    if saved is not None and (reading_context is None or option('--reading-context') != reading_context
+                                              or fresh_context or explicit_fresh):
+                        delivery = any(flag in selected for flag in ('--continue', '--replay', '--section', '--all'))
+                        for name in ('--continue', '--replay', '--snapshot', '--section', '--index-source'):
+                            remove(name)
+                        selected.extend(('--restart', saved))
+                        if delivery and '--all' not in selected:
+                            selected.append('--all')
+                        explicit_fresh = explicit_fresh or reading_context is None
+                        value['reason'] = ('Read the current required bodies for this selection from the beginning.'
+                                           if delivery else 'Inspect the current source scope and selection reasons.')
                     remove('--known-reading')
                 remove('--reading-context')
                 remove('--fresh-context', False)
@@ -196,16 +196,31 @@ def decorate_context(report: dict, *, reading_context: str | None = None,
                     remove('--host-page-bytes')
                     selected.extend(('--host-page-bytes', str(host_page_bytes)))
                 value['argv'] = selected
+                args = value.get('args')
+                if isinstance(args, dict):
+                    flags = ('fresh-context', 'all')
+                    options = ['reading-context', 'page-bytes', 'host-page-bytes']
+                    if read_action:
+                        options.extend(('continue', 'replay', 'restart', 'snapshot', 'section', 'index-source', 'known-reading'))
+                    for name in flags:
+                        args.pop(name, None)
+                        if '--' + name in selected:
+                            args[name] = True
+                    for name in options:
+                        previous = args.pop(name, None)
+                        current = option('--' + name)
+                        if current is not None:
+                            args[name] = previous if str(previous) == current else current
                 if 'shown' in value:
                     value['shown'] = shown(selected)
-                if value.get('command') not in {'read', 'plan', 'advance'} and 'command' in value:
+                if 'command' in value and value['command'] != command:
                     value['command'] = shown(selected)
         for key, child in value.items():
             if key != 'argv':
                 visit(child, key)
 
     visit(result)
-    if reading_context is not None:
+    if reading_context is not None and 'argv' not in result:
         result['reading_context'] = {'id': reading_context, 'fresh': fresh_context,
             'meaning': 'Only complete material actually delivered in this uninterrupted context is reused automatically.',
             'new_context': 'Use --fresh-context after compaction or in a new context; saved work remains intact.'}
@@ -234,6 +249,27 @@ def same_manifest(left: dict, right: dict) -> bool:
                for field in MANIFEST_FIELDS | OPTIONAL_MANIFEST_FIELDS)
 
 
+def reading_action(route: str, arguments: dict, *, reason: str | None = None) -> dict:
+    """Build ordinary source delivery without selecting the caller's knowledge context.
+
+    Task and phase owners supply the actual source selectors. The display owner
+    uses bounded plain text for each of them; invocation context is carried by
+    decorate_context rather than inferred from persisted work or workspace use.
+    """
+    args = {'all': True, 'view': 'text', 'page-bytes': 'auto', **arguments}
+    argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', route)
+    for name, value in args.items():
+        if isinstance(value, bool):
+            if value:
+                argv.append('--' + name)
+            continue
+        for item in value if isinstance(value, list) else [value]:
+            argv.extend(('--' + name, str(item)))
+    return {'operation': 'read', 'command': 'read', 'script': 'scripts/execution_routes.py',
+            'args': args, 'positional': [route], 'argv': argv, 'shown': shown(argv),
+            'external_effect': False, **({'reason': reason} if reason is not None else {})}
+
+
 def curation_action(studio: Path, *, execution: str, scope: str,
                     source_kind: str = 'production-candidate', operation: str = 'adopt') -> dict:
     """Display the complete contract for the selected retained result.
@@ -243,12 +279,10 @@ def curation_action(studio: Path, *, execution: str, scope: str,
     every required section before a delivery record is issued.
     """
     execution_routes.require_scope(operation, execution, scope, source_kind)
-    argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', 'adoption',
-                       '--root', str(studio.absolute()), '--operation', operation,
-                       '--execution', execution, '--scope', scope, '--source-kind', source_kind, '--all', '--view', 'text')
-    return {'argv': argv, 'command': 'read',
-            'reason': 'Read the complete ' + scope + ' ' + operation + ' contract for the '
-                      + source_kind + ', including its authority and recovery conditions.'}
+    return reading_action('adoption', {'root': str(studio.absolute()), 'operation': operation,
+        'execution': execution, 'scope': scope, 'source-kind': source_kind},
+        reason='Read the complete ' + scope + ' ' + operation + ' contract for the '
+               + source_kind + ', including its authority and recovery conditions.')
 
 
 def operation_reading_action(studio: Path, run: str, *, operation: str, loaded=None) -> dict:
@@ -266,15 +300,10 @@ def operation_reading_action(studio: Path, run: str, *, operation: str, loaded=N
     if loaded.prepared['run'] != run:
         raise ValueError('The retained reading source belongs to another run.')
     task = loaded.prepared['task']
-    argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', task['route'],
-                       '--root', str(studio.absolute()), '--operation', operation,
-                       '--execution', task['execution'])
-    for feature in task.get('features', []):
-        argv.extend(('--feature', feature))
-    argv.append('--all')
-    return {'argv': argv, 'command': 'read',
-            'reason': 'Read the current ' + operation + ' contract for this saved request. '
-                      'Use workspace.saved_knowledge for its prepared target and offering.'}
+    return reading_action(task['route'], {'root': str(studio.absolute()), 'operation': operation,
+        'execution': task['execution'], 'feature': task.get('features', [])},
+        reason='Read the current ' + operation + ' contract for this saved request. '
+               'Use workspace.saved_knowledge for its prepared target and offering.')
 
 
 class ReadingSourcesChanged(ValueError):
@@ -523,7 +552,7 @@ def _knowledge_requirements(manifest: dict) -> dict[str, bool]:
                 'model': True}
     if not profiles:
         return {'writing': True, 'model': True}
-    limited = profiles.issubset({'amend-controls', 'amend-recording'}) and 'target-change' not in conditions
+    limited = profiles.issubset({'amend-controls', 'amend-recording', 'amend-execution'}) and 'target-change' not in conditions
     return {'writing': not limited and scope.get('stage') in {'rendition', 'prepare'},
             'model': 'target-change' in conditions or scope.get('stage') == 'prepare'
                      or profiles != {'amend-recording'}}
@@ -694,10 +723,18 @@ def _add_runtime_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _configure_runtime(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict | None:
-    from pack_runtime_cli import resolve_pack_runtime
+    from pack_runtime_cli import has_pack_runtime_arguments, resolve_pack_runtime
     runtime = resolve_pack_runtime(parser, args)
-    return {'state_file': str(runtime.settings.state_file), 'cache_dir': str(runtime.settings.cache_dir),
-            'managed_root': str(runtime.settings.managed_root), 'extra_roots': [str(p) for p in runtime.pack_roots]}
+    settings = runtime.settings
+    if args.choices is not None and not has_pack_runtime_arguments(args):
+        from production_authoring_state import registered_runtime_arguments
+        from production_input_adapters import runtime_settings
+        owned = registered_runtime_arguments(args.root, args.choices, required=False)
+        if owned is not None:
+            settings = runtime_settings(owned)
+    return {'state_file': str(settings.state_file), 'cache_dir': str(settings.cache_dir),
+            'managed_root': str(settings.managed_root),
+            'discovery_roots': [str(path) for path in settings.roots]}
 
 
 def _runtime_context(runtime: dict | None):
@@ -706,10 +743,17 @@ def _runtime_context(runtime: dict | None):
         return None
     from pack_manager import default_settings
     from pack_runtime_cli import PackRuntimeContext
-    roots = tuple(Path(p) for p in runtime['extra_roots'])
-    settings = default_settings(state_file=Path(runtime['state_file']), cache_dir=Path(runtime['cache_dir']),
-                                managed_root=Path(runtime['managed_root']), extra_roots=roots)
-    return PackRuntimeContext(settings, roots)
+    c.exact(runtime, {'state_file', 'cache_dir', 'managed_root', 'discovery_roots'}, 'reading runtime')
+    paths = {name: Path(c.text(runtime[name], 'reading runtime ' + name))
+             for name in ('state_file', 'cache_dir', 'managed_root')}
+    roots = runtime['discovery_roots']
+    if not isinstance(roots, list):
+        raise ValueError('reading runtime discovery_roots must be the complete root list')
+    roots = [Path(c.text(path, 'reading runtime discovery root')) for path in roots]
+    if any(not path.is_absolute() for path in [*paths.values(), *roots]):
+        raise ValueError('reading runtime paths must be absolute')
+    settings = default_settings(**paths, discovery_roots=roots)
+    return PackRuntimeContext(settings, ())
 
 
 def _restore_runtime(runtime: dict | None) -> None:
@@ -2058,7 +2102,8 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
                 _restore_runtime(snapshot['runtime'])
                 result['choices_binding'] = production_inputs.bind_reading(
                     authoring_studio, snapshot['choices'], issued,
-                    expected_choices_sha256=snapshot['choices_sha256'], ledger=ledger, source_root=root)
+                    expected_choices_sha256=snapshot['choices_sha256'], ledger=ledger, source_root=root,
+                    reading_context=reading_context)
     except (ValueError, OSError) as exc:
         _failed_output(stream, exc)
         _record_delivery(result, snapshot, body,
@@ -2123,7 +2168,8 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('route', nargs='?', help='Route to index; omit for a saved snapshot or page action')
     parser.add_argument('--feature', action='append', default=[], help='Feature to include when beginning a route')
     parser.add_argument('--root', type=Path, help='Studio root for the reading ledger')
-    parser.add_argument('--choices', help='Studio-relative input choices; derive the current stage, route, execution, features and target')
+    parser.add_argument('--choices', help='Studio-relative input choices; derive the current stage, route, execution, features and target. '
+                        'Use explicit pack-runtime selectors when supplied, otherwise inherit the registered draft runtime.')
     parser.add_argument('--bind-choices', action='store_true',
         help='With --choices, bind the issued key to that exact unchanged draft after complete delivery; '
              'generated authoring actions select this automatically. Changed authored content is never overwritten.')
@@ -2154,7 +2200,8 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
     group.add_argument('--replay', dest='replay', metavar='CURSOR',
                        help='Read the selected snapshot page again using the emitted action')
     group.add_argument('--restart', metavar='CURSOR_OR_SNAPSHOT',
-                       help='Start from the current originals with the saved selection, including after interrupted output')
+                       help='Start from the current originals with the saved selection and pack runtime; '
+                            'explicit pack-runtime selectors choose another runtime')
     group.add_argument('--snapshot', dest='snapshot_id', metavar='ID',
                        help='Open the saved source index, or deliver its selected --section or --all scope')
     delivery = parser.add_mutually_exclusive_group()
@@ -2248,9 +2295,8 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
         base.extend(('--dialect', bound_dialect(manifest)))
     if manifest['model'] is not None and manifest['model']['service'] is not None:
         base.extend(('--service', manifest['model']['service']))
-    runtime = snapshot['runtime']
-    runtime_args = (runtime_paths.selection_arguments(runtime['state_file'], runtime['cache_dir'],
-                    runtime['managed_root'], runtime['extra_roots']) if runtime is not None else [])
+    runtime = _runtime_context(snapshot['runtime'])
+    runtime_args = runtime.command_arguments() if runtime is not None else []
     base.extend(runtime_args)
     operations, curations = {}, []
     curation = manifest['operation'] in {'adopt', 'withdraw'}
@@ -2297,8 +2343,9 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
     return {'same_context_required': True, 'known_reading_keys': keys,
             'arguments': arguments, 'operations': operations, 'curation_scopes': curations,
             **({'authoring_stage': authoring_scope['stage'],
-                'authoring_guidance': 'Select the next stage with stage-inputs, follow its reading action and append '
-                    'these reuse arguments only while the earlier complete material remains in this context.'}
+                'authoring_guidance': 'Select the next stage with stage-inputs and the current --reading-context ID, '
+                    'then follow its reading action. For an independently assembled low-level read, use these reuse '
+                    'arguments while the earlier complete material remains in this context.'}
                if authoring_scope is not None else {}),
             'curation_guidance': "Use the actual next draft's reading_action and append these reuse arguments; "
                 'its operation, destination and source kind determine the required sections.',
@@ -2367,13 +2414,15 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
         raise ValueError('a cursor fixes its delivery selection; use --snapshot ID --all to select all remaining bytes')
     if args.bind_choices and args.choices is None:
         raise ValueError('--bind-choices requires --choices FILE; follow the current draft reading action.')
-    authoring_scope, choices_path = _choice_selection(args) if not continuation else (None, None)
-    if not continuation and args.execution is None:
-        raise ValueError('a new reading requires --execution authored, external or dispatcher from the task')
     # A cursor or snapshot is a complete retained selection, including the
     # pack runtime. Avoid consulting a different cwd's defaults before that
     # selection is restored. A new read still resolves its actual selectors.
     runtime = None if continuation else _configure_runtime(args, parser)
+    if not continuation:
+        _restore_runtime(runtime)
+    authoring_scope, choices_path = _choice_selection(args) if not continuation else (None, None)
+    if not continuation and args.execution is None:
+        raise ValueError('a new reading requires --execution authored, external or dispatcher from the task')
     ledger = ledger_candidates(studio=args.root, ledger=args.reading_ledger)[0]
     studio = args.root.absolute() if args.root is not None else (_studio(Path.cwd()) or _studio(ledger.parent))
     dialect = args.dialect
@@ -2389,35 +2438,42 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
             _, snapshot, _ = _cursor(ledger, args.restart)
         else:
             _, snapshot = _load_snapshot(ledger, args.restart)
-        if snapshot['root'] != str(ROOT.absolute()):
-            raise ValueError('reading cursor belongs to a different skill root')
         manifest = snapshot['manifest']
-        if snapshot.get('bind_choices'):
-            _restore_runtime(snapshot['runtime'])
-            args.root, args.choices, args.bind_choices = studio, snapshot['choices'], True
+        from pack_runtime_cli import has_pack_runtime_arguments
+        runtime = (_configure_runtime(args, parser) if has_pack_runtime_arguments(args)
+                   else snapshot['runtime'])
+        # Restart captures current sources under the saved runtime unless the
+        # caller explicitly selects another. Editable choices do not override
+        # the snapshot's runtime with their original registration.
+        _restore_runtime(runtime)
+        if snapshot.get('choices') is not None:
+            args.root, args.choices = studio, snapshot['choices']
+            args.bind_choices = snapshot.get('bind_choices', False)
             authoring_scope, choices_path = _choice_selection(args)
             model_file = args.model_file
             if model_file is not None and not model_file.is_absolute():
                 model_file = studio / model_file
-            return read_page(route=args.route, features=args.feature, root=ROOT,
+            result = read_page(route=args.route, features=args.feature, root=ROOT,
                 stream=stream,
                 operation=args.operation, execution=args.execution, authoring_scope=authoring_scope,
-                choices_path=choices_path, bind_choices=True, choices_sha256=args.choices_sha256,
+                choices_path=choices_path, bind_choices=args.bind_choices,
+                choices_sha256=getattr(args, 'choices_sha256', None),
                 dialect=args.dialect, model_file=model_file, model=args.model, service=args.service,
                 page_bytes=page_bytes, reading_context=options['reading_context'],
                 host_page_bytes=options['host_page_bytes'], ledger=ledger, studio=studio,
-                runtime=snapshot['runtime'], publish_record=True, navigation=not args.all)
-        result = read_page(route=manifest['route'], features=manifest['features'], root=ROOT,
-            stream=stream,
-            operation=manifest['operation'], execution=manifest['execution'],
-            scope=manifest['scope'], source_kind=manifest['source_kind'],
-            authoring_scope=manifest.get('authoring_scope'), choices_path=snapshot.get('choices'),
-            dialect=bound_dialect(manifest), model_file=Path(snapshot['model_file']) if snapshot['model_file'] else None,
-            model=(manifest['model'] or {}).get('id') if snapshot['model_file'] is None else None,
-            service=(manifest['model'] or {}).get('service'), page_bytes=page_bytes,
-            reading_context=options['reading_context'], host_page_bytes=options['host_page_bytes'],
-            ledger=ledger, studio=studio, runtime=snapshot['runtime'], publish_record=True,
-            navigation=not args.all)
+                runtime=runtime, publish_record=True, navigation=not args.all)
+        else:
+            result = read_page(route=manifest['route'], features=manifest['features'], root=ROOT,
+                stream=stream,
+                operation=manifest['operation'], execution=manifest['execution'],
+                scope=manifest['scope'], source_kind=manifest['source_kind'],
+                authoring_scope=manifest.get('authoring_scope'),
+                dialect=bound_dialect(manifest), model_file=Path(snapshot['model_file']) if snapshot['model_file'] else None,
+                model=(manifest['model'] or {}).get('id') if snapshot['model_file'] is None else None,
+                service=(manifest['model'] or {}).get('service'), page_bytes=page_bytes,
+                reading_context=options['reading_context'], host_page_bytes=options['host_page_bytes'],
+                ledger=ledger, studio=studio, runtime=runtime, publish_record=True,
+                navigation=not args.all)
     else:
         result = read_page(route=args.route, features=args.feature, cursor=cursor, root=ROOT,
                            stream=stream,

@@ -76,6 +76,47 @@ class ProductionTests(unittest.TestCase):
                          [('scene-material/material.json',[{'run':run,'selection_recorded':True}])])
     def test_routes_all_owners_and_dependencies(self): self.assertTrue(routes.validate()['ok'])
     def test_uuid_identity(self): self.assertEqual(uuid.UUID(self.prepare()).version,7)
+    def test_dispatcher_without_references_uses_the_offering_parameter_schema(self):
+        from catalog_api import configure_pack_runtime
+        self.enterContext(fixture.scratch_home(self.scratch / 'pack-home'))
+        self.addCleanup(configure_pack_runtime, None)
+
+        def declares_reference_delivery(pack):
+            models = c.load(pack / 'records/models.json')
+            model = models['records'][0]
+            offering = model['offerings'][0]
+            offering['schema_snapshot'] = 'resources/schema.json'
+            case_fixtures.write(pack / offering['schema_snapshot'], {
+                'artifact_type': 'observed-parameter-schema', 'model_id': model['id'],
+                'service': 'synthetic', 'model_identifier': offering['model_identifier'],
+                'observed_at': offering['observed_at'], 'source': 'Synthetic interface fixture.',
+                'schema': {'type': 'object'}})
+            basis = 'Synthetic attached-reference delivery evidence.'
+            case_fixtures.write(pack / 'resources/reference-basis.txt', basis)
+            prefix = '@pack/' + case_fixtures.PACK_ID + '/resources/'
+            contract = {'artifact_type': 'reference-render-contract', 'mode': 'authored-rendition', 'fields': [],
+                'dialects': ['synthetic-prose'], 'target': {'service': 'synthetic',
+                    'model_identifier': offering['model_identifier'], 'operation': 'generate'},
+                'basis': {'path': prefix + 'reference-basis.txt', 'locator': 'whole',
+                          'sha256': c.digest(c.read(pack / 'resources/reference-basis.txt'))}}
+            case_fixtures.write(pack / 'resources/reference-contract.json', contract)
+            offering['reference_instruction_transport'] = {'mode': contract['mode'],
+                'contract': {'path': prefix + 'reference-contract.json', 'sha256': c.content_id(contract)}}
+            case_fixtures.write(pack / 'records/models.json', models)
+
+        selected = case_fixtures.create(self.scratch / 'image-studio', self.scratch / 'runtime',
+                                       configure_pack=declares_reference_delivery)
+        root, task = selected['root'], selected['task']
+        task['generation'].pop('request_validation')
+        case_fixtures.write(root / 'task.json', task)
+        run = w.prepare(root, 'task.json')['run']
+        loaded = w.read_run(root, run)
+        package = loaded.artifacts['package.json']
+        self.assertIsNone(package['request_validation']['execution_policy'])
+        self.assertEqual(package['generation_payload']['reference_text']['mode'], 'none')
+        request = c.load(loaded.directory / 'request-preview.json')
+        self.assertEqual(request['count'], task['generation']['count'])
+
     def test_task_template_validates_with_the_printed_series_id(self):
         import subprocess,sys
         task=c.load(ROOT/'templates/realization/production-task.json')

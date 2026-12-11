@@ -107,6 +107,7 @@
           "reason": {"type": "string", "minLength": 1},
           "draft": {"type": "string", "minLength": 1},
           "requires_author_input": {"type": "boolean"},
+          "host_lookup": {"$ref": "authoring/production-status.schema.json#/$defs/host_lookup"},
           "input": {"$ref": "authoring/production-status.schema.json#/$defs/authentication_input"},
           "read_context": {"type": "array", "items": {"$ref": "#/$defs/next_action"}},
           "alternatives": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/next_action"}},

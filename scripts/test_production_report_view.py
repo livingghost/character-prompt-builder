@@ -926,6 +926,165 @@ class ReportViewTests(unittest.TestCase):
                 self.assertNotIn('basis', shown)
 
 
+class RetainedPromptCheckTests(unittest.TestCase):
+    """Exercise public report actions against exact retained decision evidence."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        definition = {'vocabulary': 'Synthetic vocabulary', 'category': 'surface',
+            'category_definition': {'id': 'surface', 'description': 'Material and reflected light, with their limits.'},
+            'entry': {'term': 'selected surface', 'description': 'Complete material distinction. ' * 350,
+                      'aliases': ['selected finish'], 'usage_notes': ['Scope this choice to the named material.']}}
+        entries = [{'id': 'positive:0:selected surface', 'term': 'selected surface', 'channel': 'positive',
+            'clause': 0, 'additional_queries': ['material finish'],
+            'choice': {'kind': 'dictionary', 'selected_category': 'surface', 'author_reason': 'Retain the chosen material.',
+                       'definitions': [definition, {**copy.deepcopy(definition), 'category': 'lighting'}]},
+            'searches': [{'query': 'selected surface', 'candidates': [
+                {'term': 'unselected candidate', 'description': 'Complete search evidence. ' * 220} for _ in range(3)]}]},
+            {'id': 'negative:0:scoped wording', 'term': 'scoped wording', 'channel': 'negative', 'clause': 0,
+             'additional_queries': [], 'choice': {'kind': 'authored', 'reason': 'Keep the exact exclusion and its scope.'},
+             'searches': [{'query': 'scoped wording', 'candidates': [{'term': 'nearby alternative'}]}]},
+            {'id': 'positive:1:open word', 'term': 'open word', 'channel': 'positive', 'clause': 1,
+             'choice': None, 'additional_queries': [],
+             'searches': [{'query': 'open word', 'candidates': [{'term': 'first sense'}, {'term': 'second sense'}]}]}]
+        self.check = {'state': 'needs-author-review', 'model': 'synthetic-model', 'syntax': 'sdEmbeds',
+            'channels': {'positive': {'text': '(selected surface:1.2), open word', 'weights': [1.2, 1.0]},
+                         'negative': {'text': 'scoped wording', 'weights': [0.8]}},
+            'dialect_guidance': {'notes': ['Interpret each term in its exact model and channel.']},
+            'findings': [{'message': 'This remains an authored judgment.', 'severity': 'warning'}],
+            'meanings': [{'complete_meaning': 'Keep other dictionary readback evidence.'}],
+            'unmatched_terms': ['open word'], 'rendering_sources': {'request': None, 'source': 'selected'},
+            'model_constraints': {'recommended_positive_prompt': 'Exact positive recommendation',
+                                  'recommended_negative_prompt': 'Exact negative recommendation'},
+            'additional_evidence': {'scope': 'Preserve fields not named by a summary whitelist.'},
+            'vocabulary': {'artifact_type': 'prompt-vocabulary-selection', 'entries': entries,
+                'unresolved': ['positive:1:open word'], 'context': {'dictionary_sha256': 'b' * 64},
+                'vocabularies': ['Synthetic vocabulary'], 'dialect_guidance': {'notes': ['Retained selection guidance.']}}}
+        self.report = {'phase': 'decision', 'run': 'synthetic-run', 'basis': {'criteria': [], 'evidence': []},
+                       'sources': [], 'prompt_check': self.check}
+        self.shown = views.present(self.root, self.report, command='workspace')
+        self.path = self.root / self.shown['full_report']
+        self.original = self.path.read_bytes()
+
+    def invoke(self, action, *, success=True):
+        completed = subprocess.run(action['argv'], capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertEqual(completed.returncode == 0, success, completed.stdout + completed.stderr)
+        return json.loads(completed.stdout), len(completed.stdout.encode('utf-8'))
+
+    def read_all(self, action):
+        buffers, metadata, pages = {}, {}, []
+        while action is not None:
+            value, size = self.invoke(action)
+            self.assertLessEqual(size, int(action['argv'][action['argv'].index('--page-bytes') + 1]))
+            pages.append(value)
+            self.assertLess(len(pages), 100)
+            for part in value['body']:
+                pointer = part['pointer']; raw = part['text'].encode('utf-8')
+                target = buffers.setdefault(pointer, bytearray())
+                self.assertEqual(part['start'], len(target))
+                self.assertEqual(part['end'] - part['start'], len(raw))
+                target.extend(raw); metadata[pointer] = part
+            action = value['next_action']
+        self.assertTrue(pages[-1]['progress']['complete'])
+        for pointer, raw in buffers.items():
+            self.assertEqual(len(raw), metadata[pointer]['size'])
+            self.assertEqual(c.digest(raw), metadata[pointer]['sha256'])
+        return {pointer: json.loads(raw) for pointer, raw in buffers.items()}, pages
+
+    def test_workspace_action_preserves_every_selected_field_and_opens_original_search_evidence(self):
+        action = self.shown['prompt_check']['read_action']
+        values, pages = self.read_all(action)
+        self.assertGreater(len(pages), 1)
+        for key, value in self.check.items():
+            if key != 'vocabulary':
+                self.assertEqual(values['/' + key], value)
+        selection = self.check['vocabulary']
+        for key, value in selection.items():
+            if key != 'entries':
+                self.assertEqual(values['/vocabulary/' + key], value)
+        categories = values['/vocabulary/category_definitions']
+        for index, original in enumerate(selection['entries']):
+            delivered = copy.deepcopy(values['/vocabulary/entries/' + str(index)])
+            if isinstance(delivered.get('choice'), dict) and delivered['choice']['kind'] == 'dictionary':
+                delivered['choice']['definitions'] = [{**categories[row['category_index']], **row['definition']}
+                                                      for row in delivered['choice']['definitions']]
+            expected = {key: value for key, value in original.items()
+                        if key != 'searches' or original['choice'] is None}
+            self.assertEqual(delivered, expected)
+            self.assertEqual(c.content_id(delivered), c.content_id(expected))
+        evidence = next(part['search_evidence'] for page in pages for part in page['body']
+                        if part.get('search_evidence', {}).get('entry') == 0)
+        original_searches, _ = self.read_all(evidence['read_action'])
+        self.assertEqual(original_searches[''], selection['entries'][0]['searches'])
+        self.assertEqual(c.content_id(original_searches['']), evidence['sha256'])
+        self.assertEqual(self.path.read_bytes(), self.original)
+        self.assertEqual(json.loads(self.original), self.report)
+
+    def test_replay_keeps_utf8_ranges_and_does_not_count_as_a_review(self):
+        self.report['prompt_check']['additional_evidence']['scope'] = 'Original multilingual meaning: 素材。' * 450
+        shown = views.present(self.root, self.report, command='workspace')
+        first, _ = self.invoke(shown['prompt_check']['read_action'])
+        replayed, _ = self.invoke(first['replay_action'])
+        self.assertEqual(replayed, first)
+        values, _ = self.read_all(shown['prompt_check']['read_action'])
+        self.assertEqual(values['/additional_evidence'], self.report['prompt_check']['additional_evidence'])
+        self.assertFalse((self.root / 'production').exists())
+        self.assertFalse((self.root / 'work/reads.jsonl').exists())
+
+    def test_missing_changed_and_invalid_position_keep_runnable_source_recovery(self):
+        action = self.shown['prompt_check']['read_action']
+        for condition in ('missing', 'changed', 'directory'):
+            with self.subTest(condition=condition):
+                self.path.unlink()
+                if condition == 'changed':
+                    self.path.write_bytes(self.original + b' ')
+                elif condition == 'directory':
+                    self.path.mkdir()
+                failed, _ = self.invoke(action, success=False)
+                problem = failed['diagnostics'][0]
+                self.assertEqual(problem['file'], self.shown['full_report'])
+                self.assertEqual(problem['pointer'], '/prompt_check')
+                self.assertEqual(problem['phase'], 'report-read')
+                self.assertIn('required_action', problem)
+                if condition == 'directory':
+                    original_capture = problem['capture_diagnostic']
+                    self.assertEqual(original_capture['code'], 'EVIDENCE_CAPTURE_FAILED')
+                    self.assertEqual(original_capture['phase'], 'input-capture')
+                    self.assertEqual(original_capture['file'], self.shown['full_report'])
+                    self.assertTrue(original_capture['required_action'])
+                self.assertEqual(problem['next_action']['command'], 'status')
+                self.assertNotIn('--run', problem['next_action']['argv'])
+                located, _ = self.invoke(problem['next_action'])
+                self.assertEqual(located['runs'], [])
+                self.assertEqual(problem['retry_action']['command'], 'read-report')
+                if condition == 'directory':
+                    self.path.rmdir()
+                self.path.write_bytes(self.original)
+                recovered, _ = self.invoke(problem['retry_action'])
+                self.assertEqual(recovered['report']['sha256'], c.digest(self.original))
+                self.assertEqual(recovered['selection']['projection'], 'prompt-check')
+        for flag, value in (('--unit', '999999'), ('--page-bytes', '1'), ('--page-bytes', '1024')):
+            invalid = copy.deepcopy(action)
+            invalid['argv'][invalid['argv'].index(flag) + 1] = value
+            failed, _ = self.invoke(invalid, success=False)
+            recovered, _ = self.invoke(failed['diagnostics'][0]['next_action'])
+            self.assertEqual(recovered['selection']['projection'], 'prompt-check')
+            self.assertEqual(recovered['report']['sha256'], c.digest(self.original))
+
+    def test_report_publication_failure_retains_original_and_workspace_read_recovery(self):
+        with patch.object(c, 'atomic', side_effect=OSError('synthetic report storage failure')):
+            shown = views.present(self.root, self.report, command='workspace')
+        self.assertEqual(shown['complete_report'], self.report)
+        self.assertIsNone(shown['full_report'])
+        action = shown['prompt_check']['read_action']
+        self.assertEqual(action['command'], 'workspace')
+        self.assertEqual(action['argv'][action['argv'].index('--phase') + 1], 'decision')
+        self.assertEqual(action['argv'][action['argv'].index('--run') + 1], 'synthetic-run')
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+
 if __name__ == '__main__':
     import stdio_utf8
     stdio_utf8.configure()

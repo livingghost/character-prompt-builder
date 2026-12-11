@@ -650,7 +650,10 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
                 'The projected source differs from its acquired bytes: ' + source['path'] + '.',
                 required_action='Select the actual source through scripts/authoring_work.py context --basis-only '
                     'and rebuild this draft from its current applications.', guidance=IDENTITY_GUIDE)
-    generation = result.setdefault('generation', {}) if execution_dispatcher(task) and task['route'] != 'upscale' else result.get('generation', {})
+    retain_generation = 'generation' in result or (execution_dispatcher(task) and task['route'] != 'upscale')
+    generation = result.setdefault('generation', {})
+    if not isinstance(generation, dict):
+        raise ValueError('task.generation must be an object')
     old_generation = copy.deepcopy(generation)
     for key in list(generation):
         if key not in DOCUMENTS and key != 'references':
@@ -721,11 +724,14 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
             carriers.add(prepared['single_board']['sha256'])
         elif prepared['transport_mode'] == 'multi-image':
             carriers.update(row['transport']['sha256'] for row in prepared['selected_references'])
-    elif execution_dispatcher(task) and task['route'] != 'upscale':
+    else:
+        # The prepared reference set belongs to the current reference choices
+        # for every executor. A retained task cannot supply an unselected set.
         generation.pop('references', None)
-        # Image-input is the compiled projection of the selected references,
-        # not a second editable selection that can survive their removal.
-        result.pop('image_input', None)
+        if execution_dispatcher(task) and task['route'] != 'upscale':
+            # Dispatcher image input is derived from these references.
+            # External and upscale inputs have independent authoring owners.
+            result.pop('image_input', None)
     if documents.get('retrieval_record') is not None:
         from prompt_retrieval import settle_retrieval_record
         if delivery is not None:
@@ -793,4 +799,6 @@ def materialize(root: Path, task: dict, authored: dict | None, reader, out_dir: 
     if delivery is not None:
         name = 'delivery.json' if upscale is not None and task.get('execution') == 'dispatcher' else 'delivery.txt'
         materialize_file(result, files, out_dir, field='delivery', filename=name, raw=delivery)
+    if not generation and not retain_generation:
+        result.pop('generation')
     return result, files, delivery

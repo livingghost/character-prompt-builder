@@ -17,6 +17,9 @@ A task entry carries its charge in `cost`, in US dollars, when the request
 selected `includeCost`; without it the charge stays unknown. A lost answer is
 asked for again with a `getResponse` task naming the same `taskUUID`, and only
 returned images for that task count as its answer.
+
+External host lookups use get_task_details and its taskUUID argument, as
+documented at https://runware.ai/docs/models-api/task-details.
 """
 from __future__ import annotations
 
@@ -45,7 +48,7 @@ def external_host_fields(model: dict, offering: dict, schema: dict | None) -> di
 
     The host tool takes the model and model parameters directly. Its explicit
     imageInference task type also identifies community models that are absent
-    from the host registry. The host owns the generated task UUID.
+    from the host registry. The prepared request owns the task UUID.
     Return no template for incomplete offerings, so their acquired interface
     remains an explicit authoring choice.
     """
@@ -67,17 +70,20 @@ def external_host_fields(model: dict, offering: dict, schema: dict | None) -> di
     parameters = (schema or {}).get('schema', {}).get('properties', {})
     operation_field = None
     if operation != 'upscale':
-        # The model-parameter schema is sometimes a closed object which omits
-        # this host envelope field. Include the task type when no schema was
-        # acquired, or when its structural constraints admit the exact value;
-        # never add it to an acquired contract that rejects it.
+        # Locate the field from its object declaration. Model schemas can omit
+        # this host field from a closed object, or constrain its exact value.
+        # Cross-field conditions belong to validation of the complete request;
+        # their presence does not erase a declared operation field.
         if schema is None:
             operation_field = ['taskType']
         else:
             contract = schema.get('schema')
-            complex_constraints = {'$ref', '$dynamicRef', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then',
-                                   'else', 'dependentSchemas', 'dependentRequired', 'unevaluatedProperties'}
-            if isinstance(contract, dict) and not (set(contract) & complex_constraints):
+            contextual = {'$ref', '$dynamicRef', 'allOf', 'anyOf', 'oneOf', 'not', 'if', 'then',
+                          'else', 'dependentSchemas', 'dependentRequired', 'unevaluatedProperties'}
+            # An explicit property supplies its field contract. Otherwise an
+            # open object can admit the host field only when no unresolved
+            # reference or conditional could close that object elsewhere.
+            if isinstance(contract, dict) and ('taskType' in parameters or not (set(contract) & contextual)):
                 from state_protocol import validate_against_schema
                 schema_keys = ('type', 'properties', 'patternProperties', 'additionalProperties', 'propertyNames')
                 structural = {key: contract[key] for key in schema_keys if key in contract}
@@ -99,6 +105,133 @@ def external_host_fields(model: dict, offering: dict, schema: dict | None) -> di
     if syntax is not None and prompt is not None:
         result['prompt_syntax'] = syntax
     return result
+
+
+def prepare_external_task(request: dict) -> dict:
+    """Allocate the UUID that Runware uses to recover this exact host call."""
+    if not isinstance(request, dict):
+        raise ValueError('a Runware host request needs one native argument object')
+    return {**request, 'taskUUID': str(uuid.uuid4())}
+
+
+def editable_external_request(request: dict) -> dict:
+    """A reopened request has editable controls and acquires a new task identity when prepared."""
+    return {key: value for key, value in request.items() if key != 'taskUUID'}
+
+
+def external_schema_parameters(request: dict, schema: dict) -> dict:
+    """Use the model schema for controls it declares, separately from the task envelope."""
+    if 'taskUUID' in schema.get('properties', {}):
+        return request
+    return editable_external_request(request)
+
+
+def _external_task_uuid(request: Any) -> str:
+    value = request.get('taskUUID') if isinstance(request, dict) else None
+    try:
+        parsed = uuid.UUID(value) if isinstance(value, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.version != 4 or value != str(parsed):
+        raise ValueError('Runware taskUUID must be a canonical UUID v4')
+    return value
+
+
+def external_recovery(request: dict) -> dict:
+    """Return the read-only MCP request for the prepared provider identity."""
+    return {'tool': 'get_task_details', 'arguments': {'taskUUID': _external_task_uuid(request)}}
+
+
+def _external_json_object(text: str, label: str) -> dict:
+    from execution_contract import decode
+
+    try:
+        value = decode(text.encode('utf-8'))
+    except ValueError as exc:
+        raise ValueError(f'Runware {label} must contain a JSON object. {exc}') from exc
+    if not isinstance(value, dict):
+        raise ValueError(f'Runware {label} must contain a JSON object')
+    return value
+
+
+def _external_mcp_payload(content: Any) -> dict:
+    if not isinstance(content, list) or any(
+            not isinstance(block, dict) or block.get('type') != 'text' or not isinstance(block.get('text'), str)
+            for block in content):
+        raise ValueError('Runware host response must contain text result blocks')
+    parts = [block['text'].strip() for block in content]
+    details_prefix = 'Task details:\n\n'
+    if len(parts) == 1 and parts[0].startswith(details_prefix):
+        payload = _external_json_object(parts[0].removeprefix(details_prefix), 'task details')
+        if payload.get('taskType') != 'getTaskDetails':
+            raise ValueError('Runware task details must identify the lookup operation')
+        return payload
+
+    # A run prints a URL and its JSON result. Each later pair starts after its numbered separator.
+    if len(parts) % 3 != 2:
+        raise ValueError('Runware host response must contain complete image result blocks')
+    rows = []
+    for index, offset in enumerate(range(0, len(parts), 3), 1):
+        if index > 1 and parts[offset - 1] != f'--- Result {index} ---':
+            raise ValueError(f'Runware image result {index} is missing its numbered separator')
+        heading, raw = parts[offset:offset + 2]
+        url = heading.removeprefix('Image URL: ')
+        if url == heading or not url:
+            raise ValueError(f'Runware image result {index} is missing its image URL block')
+        row = _external_json_object(raw, f'image result {index}')
+        image_id = row.get('imageUUID')
+        if row.get('imageURL') != url or not isinstance(image_id, str) or not image_id.strip():
+            raise ValueError(f'Runware image result {index} must contain its imageUUID and matching imageURL')
+        rows.append(row)
+    return {'data': rows}
+
+
+def _external_task_records(document: dict, field: str) -> list[dict]:
+    rows = document.get(field, [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f'Runware response {field} must be an array of task records')
+    return rows
+
+
+def external_response(document: Any, *, request: dict) -> dict:
+    """Verify the saved task identity and expose its returned provider fields to selectors."""
+    expected = _external_task_uuid(request)
+    if not isinstance(document, dict):
+        raise ValueError('Runware host response must be an object')
+    if document.get('isError') is True:
+        raise ValueError('The Runware host reported an error. Use the saved lookup to recover the same taskUUID before settling')
+    structured = document.get('structuredContent')
+    if structured is not None:
+        if not isinstance(structured, dict):
+            raise ValueError('Runware host structured content must be an object')
+        payload = structured
+    elif 'content' in document:
+        payload = _external_mcp_payload(document['content'])
+    else:
+        payload = document
+
+    envelopes = [payload]
+    records = []
+    response = payload
+    if payload.get('taskType') == 'getTaskDetails':
+        if payload.get('taskUUID') != expected:
+            raise ValueError('Runware task details name another prepared request')
+        records.extend(_external_task_records(payload, 'request'))
+        response = payload.get('response')
+        if not isinstance(response, dict) or not response:
+            raise ValueError('Runware task details contain no recorded provider response')
+        envelopes.append(response)
+    if not any(key in response for key in ('data', 'errors')):
+        raise ValueError('Runware response must contain provider data or errors')
+    for key in ('data', 'errors'):
+        records.extend(_external_task_records(response, key))
+    identities = [row.get('taskUUID') for row in records]
+    identities.extend(envelope['taskUUID'] for envelope in envelopes if 'taskUUID' in envelope)
+    if not identities or None in identities:
+        raise ValueError('Runware response is missing a taskUUID for the prepared request')
+    if any(identifier != expected for identifier in identities):
+        raise ValueError('Runware response belongs to another prepared taskUUID')
+    return payload
 
 
 def endpoint(service: dict[str, Any]) -> str:

@@ -17,6 +17,9 @@ DOCUMENT = 'references/runtime/production-authoring.md#discover-input-structures
 EXAMPLE = 'examples/input-authoring/README.md'
 EXTERNAL_DOCUMENT = 'references/runtime/production-external-inputs.md'
 IMAGE_SCHEMA = 'schemas/authoring/image-input-plan.schema.json'
+HOST_MAPPING_GUIDES = frozenset({'external', 'external.request', 'external.image_input',
+    'external.image_input.external_request', 'external.image_input.external_request.model_identity',
+    'external.image_input.external_request.schema'})
 
 # These describe responsibilities. Allowed keys and required fields come from
 # the schemas or the document's logical owner, never this navigation map.
@@ -57,8 +60,12 @@ CHILD_OWNERS = {
                                    'references/runtime/production-authoring.md#start-an-existing-image-edit'),
     'authoring.task.direction': ('Own the task direction at this existing choices field; its production contract keeps its contextual checks.',
                                  'references/runtime/production-direction.md#record-the-production-direction'),
-    'authoring.task.criteria': ('Own independent review criteria, subject comparisons and their declared identity bindings.',
-                               'references/character-identity-contract.md#source-to-input-and-review-coverage'),
+    'authoring.task.criteria': ('Write independent review criteria, including subject comparisons and identity bindings. '
+                               'Ground hard criteria in the request or an applicable adopted source. Use origin for '
+                               'that authority and observation for the evidence scope. Keep proposed means advisory.',
+                               'references/runtime/production-direction.md#record-the-production-direction'),
+    'authoring.task.authored': ('Select the exact prompt surfaces and any commissioned rendering or recommendation exclusion.',
+                               'references/runtime/production-authored-storage.md#finished-prompt-targets'),
     'authoring.task.generation_model_requirements': ('Keep explicit commissioned image generation model categories across revisions and enlargement.',
                                'references/runtime/production-authoring.md'),
     'authoring.task.recording': ('Own explicit subject IDs and their Studio character assignments for recording.',
@@ -69,7 +76,7 @@ CHILD_OWNERS = {
     'target.model.prompt_input': ('Declare only prompt-form knowledge supported by acquired model evidence.', EXTERNAL_DOCUMENT),
     'target.vocabulary_record': ('Select the settled model-bound vocabulary record once. The external request derives its evidence binding.', EXTERNAL_DOCUMENT),
     'external.image_input': ('Select the image plan and current reference scope; choices.target owns its model.', EXTERNAL_DOCUMENT),
-    'external.image_input.external_request': ('Map the actual native prompt, model, count and operation fields.', EXTERNAL_DOCUMENT),
+    'external.image_input.external_request': ('Inspect the native request mapping and its editable or derived owner.', EXTERNAL_DOCUMENT),
     'external.image_input.external_request.model_identity': ('Identify an endpoint or tool when the native request has no model parameter.', EXTERNAL_DOCUMENT),
     'external.image_input.external_request.schema': ('Select the exact acquired native request schema.', EXTERNAL_DOCUMENT),
     'external.image_input.references': ('Choose actual image sources, their intended uses and delivery transports.', EXTERNAL_DOCUMENT),
@@ -126,6 +133,8 @@ def summary(root: Path, choices_path: str, choices: dict) -> dict:
     task = (choices.get('authoring') or {}).get('task') or {}
     input_contracts = {'target': _child(root, choices_path, 'target'),
                       'authoring_stage': _child(root, choices_path, 'authoring_stage')}
+    if task.get('execution') == 'dispatcher' and task.get('route') != 'upscale':
+        input_contracts['generation'] = _child(root, choices_path, 'authoring.generation')
     if task.get('execution') == 'external' or choices.get('external') is not None:
         input_contracts['external'] = _child(root, choices_path, 'external', contract='external_choices')
     return {'document_path': DOCUMENT, 'schema': SCHEMA, 'example': EXAMPLE,
@@ -200,6 +209,82 @@ def _fragment(row: dict, pointer: str) -> dict:
     return fragment
 
 
+def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: dict) -> None:
+    """Explain the current automatic mapping using the draft's own catalog runtime."""
+    target = choices.get('target') or {}
+    task = ((choices.get('authoring') or {}).get('task') or {})
+    selection = choices.get('external') or {}
+    if not isinstance(target, dict) or not isinstance(selection, dict):
+        return
+    plan = selection.get('image_input')
+    if (task.get('execution') != 'external' or target.get('kind') != 'catalog'
+            or isinstance(plan, str) or (isinstance(plan, dict) and plan.get('external_request') is not None)):
+        return
+    import production_external_inputs as external
+    from production_authoring_state import registered_runtime_arguments
+    from production_choice_edits import _pointer
+    from production_input_adapters import using_runtime
+    from production_target import _external_model, _resolve, unresolved
+    from pack_manager import PackError
+
+    try:
+        gaps = unresolved(target, task)
+        if gaps:
+            raise ValueError(gaps[0]['message'])
+        runtime = registered_runtime_arguments(root, choices_path, required=False)
+        with using_runtime(runtime):
+            resolved, _ = _resolve(target, task, root, None, None)
+        fields = external.registered_host_fields(resolved)
+        if fields is None:
+            return
+        operation = _external_model(target, resolved, '', {})['target']['operation']
+    except (ValueError, OSError, TypeError, KeyError, ImportError, PackError) as exc:
+        inspect = python_argv(ROOT / 'scripts/production_workflow.py', 'inspect-inputs',
+                              '--root', str(root), '--choices', choices_path)
+        row.pop('template', None)
+        row['registered_host'] = {'state': 'target-unresolved', 'reason': str(exc),
+                                  'inspect_action': {'argv': inspect, 'shown': shown(inspect)}}
+        row['required_action'] = ('Inspect the selected offering to see whether it supplies the native request mapping. '
+                                  'Follow the target diagnostic before filling interface fields.')
+        return
+    count_field = fields['count_field']
+    count_pointer = _pointer(('external', 'request', *count_field)) if count_field is not None else None
+    quantity = {'native_count_pointer': count_pointer}
+    try:
+        count, source = external.host_output_count(resolved, fields, selection.get('request'))
+        quantity.update(requested_outputs=count, source=source)
+    except ValueError as exc:
+        quantity['diagnostic'] = str(exc)
+
+    schema = resolved.parameter_schema
+    row['registered_host'] = {'state': 'derived', 'model': resolved.model_id, 'service': resolved.offering['service'],
+        'operation': operation, 'request_fields': {key: value for key, value in fields.items() if key != 'count'},
+        'quantity': quantity, 'schema_snapshot': resolved.offering.get('schema_snapshot')}
+    field = row['field']
+    row.pop('template', None)
+    if field == 'external':
+        row['template'] = {**external.template(), 'request': {}}
+    elif field == 'external.image_input':
+        row['template_scope'] = 'Leave this null for a request without references. For references, select their actual sources and transports here.'
+    elif field in {'external.request', 'external.image_input.external_request.schema'}:
+        row['native_schema'] = copy.deepcopy(schema)
+    if field.startswith('external.image_input.external_request'):
+        row['native_controls_action'] = action(root, choices_path, field='external.request')
+    if field == 'external.request':
+        row['derived_values']['count'] = 'Registered generation default or an explicit native count'
+    row['required_action'] = ('Keep external.image_input.external_request unfilled. The selected offering supplies '
+        'the request fields, operation and available schema. Put independent native controls at external.request '
+        'and retain actual references and their delivery evidence at their existing owners.')
+    if resolved.model.get('operation_kind') != 'upscale':
+        from candidate_quantity import DEFAULT_NEW_GENERATION_COUNT
+        row['required_action'] += (f' An ordinary new generation with an unspecified count prepares '
+            f'{DEFAULT_NEW_GENERATION_COUNT} candidates of the same depiction. A brief can commission one '
+            'scene. The candidate count controls how many versions of that scene will be returned.')
+        if count_pointer is not None:
+            row['required_action'] += (f' To choose an explicit candidate total, set {count_pointer} once. '
+                'The prepared plan reports how many calls the interface requires.')
+
+
 def _external_fields(root: Path, choices_path: str, choices: dict, name: str, row: dict,
                      *, detailed: bool) -> None:
     """Navigate the real external input owners without selecting interface values."""
@@ -221,6 +306,8 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
                 if 'kind' in variant.get('properties', {})]
             row['required_action'] = ('Keep the selected kind, or choose catalog, acquired or external from the '
                 'actual target evidence. Follow the model child contract for that selection.')
+            if ((choices.get('authoring') or {}).get('task') or {}).get('execution') == 'external':
+                row['child_contracts']['external'] = _child(root, choices_path, 'external')
         return
     if name.startswith('target.model'):
         row['selected_kind'] = kind
@@ -355,6 +442,8 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
             'governed by this selected schema.')
         return
     if name == 'external.image_input.references':
+        from production_external_inputs import direct_reference_source, transport_contract, upload_actions
+        from production_store import stable_read
         fragment = _fragment(row, '/$defs/reference')
         row['declaration'] = {'type': 'array', 'items': _field_shape(fragment)}
         row['direct_reference_template'] = {key: [] if fragment['properties'][key].get('type') == 'array' else None
@@ -362,6 +451,25 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
         row['direct_reference_template']['transport'] = None
         row['transport_choices'] = [
             {'local_file': True}, {'value': None, 'evidence': {'path': None, 'locator': None}}]
+        row['transport_contract'] = transport_contract()
+        row['transport_action_groups'] = []
+        if isinstance(selected_plan, dict) and selected.get('reference_delivery') is None:
+            for index, reference in enumerate(selected_plan.get('references') or []):
+                if not isinstance(reference, dict) or not reference.get('id'):
+                    continue
+                owner = direct_reference_source(choices, reference, index)
+                if owner is None or owner['file'] is None:
+                    continue
+                source = owner['file']
+                try:
+                    raw = stable_read(c.local(root, source), source)
+                    navigation = upload_actions(root, choices_path, reference['id'], source, c.digest(raw))
+                except (OSError, ValueError) as exc:
+                    navigation = {'reference': reference.get('id'), 'file': source,
+                        'state': 'source-unavailable', 'message': str(exc),
+                        'choices_pointer': owner['choices_pointer'],
+                        'required_action': 'Select the actual acquired source file at this pointer before acquiring its upload payload.'}
+                row['transport_action_groups'].append(navigation)
         row['canonical_reference_template'] = {'id': None, 'transport': None}
         row['selected_source_owner'] = ('external.reference_delivery.choices'
             if isinstance(selected, dict) and selected.get('reference_delivery') is not None else name)
@@ -371,7 +479,10 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
             'ambiguous or no media array is declared yet. Declare each enclosing native media array in '
             'external.request; [] starts a new empty media array. For canonical reference_delivery, '
             'its choices own source scope and these rows own '
-            'only ID and transport. An exact request with no references uses an empty array.')
+            'only ID and transport. For a selected direct source, transport_action_groups provides its '
+            'pinned payload action and the action that records the actual upload response. The published '
+            'source schema and the editable transport contract have their own owners. '
+            'An exact request with no references uses an empty array.')
         row['request_action'] = action(root, choices_path, field='external.request')
         return
     if name == 'external.media_slots':
@@ -529,7 +640,7 @@ def _document_execution_scope(choices: dict) -> dict:
 
 
 def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
-    """Describe current files and fields; do not publish or acquire a catalog/run."""
+    """Describe current files, fields and a selected host mapping without compiling."""
     import production_document_contracts as contracts
     root = c._root(root)
     choices = c.load(c.local(root, choices_path))
@@ -683,6 +794,16 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
                 row['derived_owners'][key] = child
             row['required_action'] = ('Edit the listed inline fields for the selected execution. '
                 if declaration['properties'] else 'Keep authoring.generation empty for the selected execution. ')
+            if 'count' in declaration['properties']:
+                from candidate_quantity import DEFAULT_NEW_GENERATION_COUNT
+                row['required_action'] += (
+                    f'Count is the number of candidates for the same depiction. Keep the default of '
+                    f'{DEFAULT_NEW_GENERATION_COUNT} for ordinary new generation when the request leaves the total open. '
+                    'Set count to one or another positive integer when the request specifies that total. '
+                    'A reopened draft keeps its source count unless the commission changes it. Repeat uses the saved count. '
+                    'The provider contract determines the number of outputs per call. '
+                    'Continuity records each subject\'s reuse across images. Set a subject to one-off for a portrayal '
+                    'without a continuing character identity. That choice leaves the candidate count intact. ')
             row['required_action'] += ('Use derived_owners to select compiled generation documents and bindings '
                 'through their existing owners. Retain the brief at its existing source, specification, direction '
                 'or prompt owner; this guide does not move or duplicate its content.')
@@ -693,6 +814,8 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
             _reference_guide(root, choices_path, name, row, reference_fields)
         if name == 'target' or name.startswith('target.model') or name == 'external' or name.startswith('external.'):
             _external_fields(root, choices_path, choices, name, row, detailed=field is not None)
+        if field in HOST_MAPPING_GUIDES:
+            _registered_host_guide(root, choices_path, choices, row)
         fields.append(row)
     result['fields'] = fields
     if field == 'authoring':

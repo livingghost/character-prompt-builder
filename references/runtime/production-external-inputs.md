@@ -7,6 +7,27 @@ Author the exact request for the selected host or provider. Keep its complete ta
 - [Edit the request and media choices](#edit-the-request-and-media-choices)
 - [Exact target and provider schema](#exact-target-and-provider-schema)
 
+## Select the external request and quantity
+
+After selecting a catalog model and service, run `explain-inputs --field external`
+with the current `--root` and `--choices`. When the selected offering has a
+registered host mapping, this guide shows the derived request field paths,
+provider operation, available schema and candidate quantity. Leave
+`external.image_input.external_request` unfilled and author independent controls
+at `external.request`. Its field guide shows the offering's acquired schema.
+Select any actual references and their delivery evidence in the image input.
+A request with no reference can leave `external.image_input` null.
+
+An ordinary new generation with an unspecified quantity prepares three
+candidates of the same depiction. The brief may commission one illustration or
+scene. The candidate quantity determines how many versions of it are returned.
+Leave the native count field absent when the commissioned quantity is open.
+Use the guide's native count field to select an explicit total when available.
+A saved manual mapping owns its expected count. Keep the retained count on
+reopened work unless the actual assignment changes it. Enlargement uses its
+own operation and selected source. The provider contract determines the
+number of calls required for the chosen total. Review both before approval.
+
 ## Edit the request and media choices
 
 Use `explain-inputs --field external` to recover the complete editable envelope
@@ -18,13 +39,9 @@ contracts and shows which published fields the builder supplies.
 kind's identity and evidence contract. These views read the current choices
 without selecting an interface, interpreting source meaning or issuing authority.
 
-For a selected catalog offering with a registered external host mapping, the
-builder derives the host request fields, provider operation and available
-model schema from that offering. Choose the actual independent controls at
-`external.request`; leave the derived `external_request` mapping unfilled.
-References retain their actual source and intended use; each still needs an
-actual host upload or a supported local-file binding. For an unregistered
-interface, author the native mapping using the procedure below.
+Follow [Select the external request and quantity](#select-the-external-request-and-quantity)
+for a registered mapping. For an unregistered interface, author the native
+mapping using the procedure below.
 
 For external image work, a draft selects its actual target at `choices.target`
 and restores `external.image_input`, the native
@@ -73,21 +90,28 @@ These are distinct representations: provider values remain opaque even when
 their spelling happens to be a local filename. Changing the transport form
 does not change the reference's role, source authority or intended uses.
 
-A changed carrier cannot reuse an earlier upload merely by updating a hash.
-The input report names each generated carrier and the unresolved transport
-field. Upload the selected carrier through the service's actual operation,
-then select its saved evidence, returned value and `transport.uploaded_file`
-in the same draft. Prepare the same editable choices after selecting that transport evidence. The owner chooses a new immutable output location. The builder compares
-the uploaded file's bytes with the current carrier before materializing the
-request. It performs no upload or generation itself.
-For a host that requires an uploaded media value, the host bridge in
-[External host execution](production-external-execution.md#external-and-manually-executed-work)
-uses `external-upload-payload` and `record-external-upload` to carry the
-selected bytes, preserve the actual response, and bind its returned media value
-to this same editable reference. The record operation accepts an explicit
-response value pointer; otherwise it locates the unique `mediaUUID` in the
-saved response. The full carrier digest is checked before binding. A saved
-result does not prove the provider retained the media indefinitely.
+A changed carrier needs an upload of its current bytes. The reference view's
+`transport_contract` comes from the editable transport owner, alongside the
+published source schema. For each selected direct source,
+`transport_action_groups` provides its pinned `payload_action`, exact
+`response_file` and `record_action`. A canonical reference first uses the
+returned `build-inputs` action to materialize its selected carrier; the resulting
+input report supplies the same upload actions.
+
+For a host that requires an uploaded media value, follow `payload_action` and
+each returned `next_action` through the complete carrier. The
+[external host bridge](production-external-execution.md#external-and-manually-executed-work)
+uses the provider's actual upload interface. Save its unaltered response at
+`response_file`, then run `record_action`. That script derives the returned
+value, evidence locator, uploaded-file binding and source witness in the same
+draft. It accepts an explicit response value pointer; otherwise it locates the
+unique `mediaUUID` in the actual response. Every payload chunk and the final
+record check the complete carrier digest. Keep source uses and native media
+mapping at their authored owners; the upload record does not change them.
+Prepare the same editable choices after recording the upload. The owner chooses
+a new immutable output location and compares uploaded bytes with the current
+carrier. These local actions perform no upload or generation themselves.
+A saved result does not prove the provider retained the media indefinitely.
 
 The [synthetic input assembly example](../../examples/input-assembly/README.md) contains complete commands, choice fields, and actual output.
 
@@ -164,6 +188,13 @@ against that mode; a native operation name does not select a rendering mode.
 Preparation repeats the dictionary search and checks the selected terms against
 the actual request fields. Existing wording is preferred when it preserves the
 intended meaning; a needed authored expression retains its comparison reason.
+A vocabulary context mismatch names the changed comparison keys and their recorded
+and current values in `context_differences`. Its `input_sources` locate the
+current text: the selected delivery owns the positive prompt, and the declared
+native negative field owns the negative prompt. A saved input check names its
+captured request fields. Search those exact texts, including whitespace and
+line endings, and settle the current selection.
+
 No plot is required solely to use the external vocabulary record. A descriptive
 target does not acquire a tag-search obligation from this binding.
 The saved binding retains the inspection and the model constraints it used.
@@ -237,5 +268,19 @@ may name shared files as `generation: {"production_spec": "inputs/spec.json",
 "state_graphs": "inputs/graphs.json"}` without dispatcher parameters, plot or
 recording fields. `state_graphs` is a JSON array of the existing subject artifact
 graphs; each is validated by the existing graph owner. Stateless scenes do not
-require it. External preparation does not require a catalog
+require it. Subject continuity remains an authored generation declaration across
+execution methods. Retain a selected `generation.continuity` mapping when
+reopening dispatcher work for a host tool; it describes identity reuse and is
+not a native request parameter. Missing continuity does not establish a
+one-off subject. Native count, seed and other controls remain in the external
+request, with their actual field mappings. External preparation does not require a catalog
 rendering capability that has not been acquired; such limits remain explicit.
+
+For a commissioned rendering, select the applied `render-intent` or Production
+Specification. Preparation binds that source's exact prompt expression and any
+primary resolution instruction to the request. Continue or retarget from the
+same editable source while its choices still apply.
+
+A registered host-call adapter binds its provider task identity during
+preparation. Use the prepared arguments as shown and retain the run identity
+to recover the same call.

@@ -84,7 +84,7 @@
     },
     "policy": {
       "type": "object",
-      "required": ["id", "content_rating", "parameters", "primary_resolution", "require_principal_approval"],
+      "required": ["id", "content_rating", "parameters", "primary_resolution"],
       "additionalProperties": false,
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
@@ -94,14 +94,18 @@
           "additionalProperties": false,
           "properties": {
             "values": {
+              "description": "Allowed native tokens. Select exactly one as a standalone, unweighted tag in the positive prompt.",
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
               "items": {"enum": ["general", "sensitive", "nsfw", "explicit"]}
             },
-            "default": {"enum": ["general", "sensitive", "nsfw", "explicit"]},
+            "default": {
+              "description": "An allowed value the builder can supply when the positive prompt has no recognized rating tag.",
+              "enum": ["general", "sensitive", "nsfw", "explicit"]
+            },
             "recognized_terms": {
-              "description": "Owner-declared rating tokens to recognize as controls, including unsupported alternate forms that must be explicitly corrected to one selected value.",
+              "description": "Additional rating forms to detect for validation and conflict reporting. Use a recognized form in the positive prompt only if it also appears in values.",
               "type": "array",
               "uniqueItems": true,
               "items": {"type": "string", "minLength": 1}
@@ -126,8 +130,7 @@
             "height": {"type": "integer", "minimum": 1},
             "change": {"const": "user-request"}
           }
-        },
-        "require_principal_approval": {"type": "boolean"}
+        }
       }
     }
   }

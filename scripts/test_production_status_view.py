@@ -543,13 +543,16 @@ class StatusViewTests(unittest.TestCase):
         path.write_bytes(imported)
         self.assertIsNone(execution.status(self.root, run)['runs'][0]['authority']['source_edited'])
 
-    def test_unsent_run_without_registered_authority_names_its_import(self):
+    def test_unsent_run_without_registered_authority_names_its_initial_draft(self):
         case = fixtures.create(self.base / 'unregistered', self.base / 'unregistered-runtime', with_authority=False)
         run = workflow.prepare(case['root'], 'task.json')['run']
         state = execution.status(case['root'], run)['runs'][0]
         self.assertEqual(state['readiness'], 'authorization_required')
         self.assertIsNone(state['authority']['event_sha256'])
-        self.assertEqual(state['authority']['update_action']['command'], 'authority-import')
+        action = state['authority']['update_action']
+        self.assertEqual(action['command'], 'draft-initial-authority')
+        self.assertEqual(action['argv'][action['argv'].index('--run') + 1], run)
+        self.assertIn('--out', action['argv'])
         self.assertTrue(state['readiness_diagnostics'][0]['required_action'].startswith(
             'The work task has no registered authority: import it first'))
 
@@ -690,6 +693,153 @@ class StatusViewTests(unittest.TestCase):
         self.assertEqual(report['runs'][0]['task_disposition'], 'completed')
         self.assertEqual(report['current_task']['next_actions'][0]['command'], 'show')
         self.assertEqual(report['current_task']['diagnostics'][0]['phase'], 'work-finish')
+
+
+class InputPublicationRecoveryTests(unittest.TestCase):
+    """Follow a failed public draft's owning recovery, without opening work twice."""
+
+    def setUp(self):
+        import work_ledger
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.root = self.base / 'studio'
+        self.root.mkdir()
+        self.enterContext(production_fixtures.scratch_home(self.base / 'home'))
+        pack, settings, _ = fixtures.synthetic_catalog(self.base / 'runtime')
+        self.runtime = ['--state-file', str(settings.state_file), '--cache-dir', str(settings.cache_dir),
+                        '--managed-root', str(settings.managed_root), '--pack-root', str(pack)]
+        self.request = '  Synthetic request: a quiet traveler with a blue cup.\r\nKeep the current request.\r\n'.encode()
+        (self.root / 'request.txt').write_bytes(self.request)
+        self.directory = 'work/initial-input'
+        self.start = [sys.executable, production_workflow_cli.__file__, 'draft-inputs',
+            '--root', str(self.root), '--operation', 'compose', '--route', 'generation',
+            '--artifact', 'image', '--execution', 'external', '--model', fixtures.MODEL_ID,
+            '--service', 'synthetic', '--request-file', 'request.txt',
+            '--new-task', 'Develop this explicit synthetic request.', '--out-dir', self.directory,
+            *self.runtime]
+        self.assertIsNone(work_ledger.read_current(self.root))
+
+    def invoke(self, argv, *, code=0):
+        result = production_fixtures.run_entrypoint(argv, cwd=self.base)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def failure(self, report):
+        problem = c.load(self.root / report['full_report'])['diagnostics'][0]
+        original = problem['original_diagnostic']
+        for field in ('code', 'message', 'phase', 'file', 'pointer', 'blocked_checks'):
+            self.assertEqual(problem[field], original[field])
+        return problem, action_values(report, report['next_action'])
+
+    def one_work(self):
+        import work_ledger
+        task = work_ledger.read_current(self.root)
+        opened = [json.loads(line) for line in (self.root / 'work/ledger.jsonl').read_text(encoding='utf-8').splitlines()
+                  if json.loads(line)['event'] == 'opened']
+        self.assertEqual([row['task_id'] for row in opened], [task['task_id']])
+        self.assertFalse((self.root / 'production/records.sqlite3').exists())
+        return task
+
+    def resume_unpublished(self, report):
+        import production_authoring_state as state
+        problem, action = self.failure(report)
+        task_id = self.one_work()['task_id']
+        self.assertFalse((self.root / self.directory).exists())
+        registration = state._input_registration(self.root, task_id, self.directory)
+        held_runtime = registration['details']['runtime_arguments']
+        self.assertEqual(action['command'], 'draft-inputs')
+        self.assertNotIn('--new-task', action['argv'])
+        for option, value in [('task-id', task_id), ('route', 'generation'), ('artifact', 'image'),
+                              ('execution', 'external'), ('model', fixtures.MODEL_ID),
+                              ('service', 'synthetic'), ('out-dir', self.directory)]:
+            self.assertEqual(action['argv'][action['argv'].index('--' + option) + 1], value)
+        request = action['argv'][action['argv'].index('--request-file') + 1]
+        self.assertEqual((self.root / request).read_bytes(), self.request)
+        resumed = self.invoke(action['argv'])
+        choices = c.load(self.root / resumed['choices_file'])
+        self.assertEqual(choices['authoring']['task']['task_id'], task_id)
+        self.assertEqual(choices['authoring']['task']['artifact'], 'image')
+        self.assertEqual(choices['authoring']['task']['execution'], 'external')
+        self.assertEqual(state._input_registration(self.root, task_id, self.directory)
+                         ['details']['runtime_arguments'], held_runtime)
+        self.assertEqual(self.one_work()['task_id'], task_id)
+        self.assertEqual(c.load(self.root / resumed['context_file'])['current_request']['text'].encode(), self.request)
+        return problem
+
+    def test_changed_source_failure_resumes_the_captured_request_in_the_same_work(self):
+        publish = production_inputs._publish
+        changed = b'A different live request written after acquisition.\n'
+
+        def change_before_publication(*args, **kwargs):
+            (self.root / 'request.txt').write_bytes(changed)
+            return publish(*args, **kwargs)
+
+        with patch.object(production_inputs, '_publish', side_effect=change_before_publication) as call:
+            failed = self.invoke(self.start, code=2)
+        self.assertEqual(call.call_count, 1)
+        problem = self.resume_unpublished(failed)
+        self.assertIn('input reference bytes differ', problem['message'])
+        self.assertEqual((self.root / 'request.txt').read_bytes(), changed)
+
+    def test_rename_failure_returns_public_same_task_recovery(self):
+        with patch.object(c, 'publish_directory', side_effect=OSError('Synthetic rename failure.')) as rename:
+            failed = self.invoke(self.start, code=4)
+        self.assertEqual(rename.call_count, 1)
+        problem = self.resume_unpublished(failed)
+        self.assertEqual(problem['code'], 'ARTIFACT_PUBLISH_FAILED')
+        self.assertEqual(problem['message'], 'Synthetic rename failure.')
+
+    def test_failure_after_rename_inspects_the_existing_publication_without_rebuilding(self):
+        publish = c.publish_directory
+
+        def fail_after_publication(stage, target):
+            publish(stage, target)
+            raise OSError('Synthetic failure after the directory was published.')
+
+        with patch.object(c, 'publish_directory', side_effect=fail_after_publication) as rename:
+            failed = self.invoke(self.start, code=4)
+        self.assertEqual(rename.call_count, 1)
+        problem, action = self.failure(failed)
+        self.assertEqual(problem['message'], 'Synthetic failure after the directory was published.')
+        task_id = self.one_work()['task_id']
+        self.assertEqual(action['command'], 'inspect-inputs')
+        directory = self.root / self.directory
+        before = {path.relative_to(directory).as_posix(): path.read_bytes()
+                  for path in directory.rglob('*') if path.is_file()}
+        self.assertIn('choices.json', before)
+        inspected = self.invoke(action['argv'])
+        self.assertEqual(c.load(directory / 'choices.json')['authoring']['task']['task_id'], task_id)
+        self.assertEqual({path.relative_to(directory).as_posix(): path.read_bytes()
+                          for path in directory.rglob('*') if path.is_file()}, before)
+        self.assertEqual(self.one_work()['task_id'], task_id)
+        self.assertNotEqual((inspected.get('next_action') or {}).get('command'), 'draft-inputs')
+
+    def test_missing_registration_keeps_the_original_failure_and_uses_owner_inspection(self):
+        import production_authoring_state as state
+        import work_ledger
+        from production_diagnostics import ProductionError
+        original = ProductionError('SOURCE_CHANGED', 'Synthetic selected source changed.',
+            phase='input-capture', file='request.txt', pointer='$', expected='selected', actual='changed',
+            required_action='Inspect the actual source change.')
+        expected = original.diagnostic.as_dict()
+
+        def remove_registration_and_fail(stage, target):
+            task_id = work_ledger.read_current(self.root)['task_id']
+            path = state._directory(self.root, task_id) / ('draft-inputs-' + c.content_id(self.directory) + '.json')
+            path.unlink()
+            raise original
+
+        with patch.object(c, 'publish_directory', side_effect=remove_registration_and_fail):
+            failed = self.invoke(self.start, code=2)
+        problem, action = self.failure(failed)
+        self.assertEqual(problem['original_diagnostic'], expected)
+        self.assertEqual((problem['expected'], problem['actual']), ('selected', 'changed'))
+        self.assertEqual(action['command'], 'inspect-inputs')
+        self.assertNotIn('--new-task', action['argv'])
+        self.invoke(action['argv'])
+        self.assertFalse((self.root / self.directory).exists())
+        self.one_work()
 
 
 if __name__ == '__main__':

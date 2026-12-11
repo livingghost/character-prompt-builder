@@ -14,7 +14,8 @@
       "properties": {
         "path": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "Explicit instruction file, Studio-relative or absolute. Import retains its exact bytes and derives a local reference for an outside source; the authored declaration stays unchanged."
         },
         "locator": {
           "type": "string",

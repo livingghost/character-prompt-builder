@@ -1046,6 +1046,11 @@
       "owner": "scripts/production_inputs.py:stage_inputs",
       "command": "python scripts/production_workflow.py stage-inputs --help",
       "effect": "select the current authoring stage while retaining editable files, prior results and the current runtime; return its required reading and editing actions"
+    },
+    "draft-initial-authority": {
+      "owner": "scripts/production_authority_drafts.py:open_initial_authority",
+      "command": "python scripts/production_workflow.py draft-initial-authority --help",
+      "effect": "create or reopen the first unapproved authority declaration with run-derived requirements and unanswered permission choices"
     }
   },
   "operation_contexts": {
@@ -1747,7 +1752,21 @@
               "authoring-work",
               "apply-sources-to-this-candidate"
             ],
-            "reason": "Preserve the actual request, active source applications, subject definitions and their original authority throughout the current editable work."
+            "reason": "Preserve the actual request, active source applications, subject definitions and their original authority throughout the current editable work.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "authoring-work"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1780,13 +1799,12 @@
           },
           {
             "sections": [
-              "inspect-and-deliver",
-              "save-or-execute-the-same-work"
+              "inspect-and-deliver"
             ],
-            "reason": "Complete input checks and preserve the acquired basis, actual content, source projections and requested export or saved result.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1807,9 +1825,20 @@
             ],
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "compositions": [
+              "amend"
+            ],
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1821,9 +1850,20 @@
             ],
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "conditions_all": [
+              "comparison-baseline"
+            ],
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-workflow": [
@@ -1832,7 +1872,22 @@
               "production-workflow",
               "read-the-current-stage"
             ],
-            "reason": "Continue the actual editable files at the current stage, read its complete original requirements and rebuild knowledge after context loss."
+            "reason": "Continue the actual editable files at the current stage, read its complete original requirements and rebuild knowledge after context loss.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "production-workflow",
+              "read-the-current-stage"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1840,8 +1895,7 @@
             ],
             "reason": "Find the current branch, unresolved choices, complete evidence and executable continuation without treating a saved check as present knowledge.",
             "stages": [
-              "definition",
-              "prepare"
+              "definition"
             ]
           },
           {
@@ -1849,10 +1903,10 @@
               "edit-and-produce-the-requested-artifact",
               "continue-according-to-the-actual-result"
             ],
-            "reason": "Compile finished input from its actual owners and distinguish saving or preparation from later execution, review and canonical decisions.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1861,7 +1915,24 @@
             "reason": "Retain the selected baseline, independent branches, source meanings and earlier results while changing the requested work.",
             "compositions": [
               "amend"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "compositions": [
+              "amend"
+            ],
+            "sections": [
+              "change-direction-without-losing-prior-work"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-authoring": [
@@ -1872,17 +1943,28 @@
               "keep-specialist-documents-at-their-owner",
               "bind-input-work-to-the-open-task",
               "select-and-read-the-current-knowledge",
-              "read-the-required-source-bodies",
-              "choose-a-source-range",
-              "deliver-every-required-byte",
-              "recover-an-interrupted-source-delivery",
-              "preserve-reading-scope-and-evidence",
-              "reuse-complete-knowledge-in-this-context",
-              "rebuild-knowledge-in-a-fresh-context",
               "keep-the-reading-at-its-current-scope",
               "preserve-authored-authority"
             ],
-            "reason": "Locate the one editable owner and its field contract, deliver complete current source ranges, retain explicit same-context witnesses and recover without inventing knowledge or authority."
+            "reason": "Locate the editable owner, apply the current knowledge and preserve its source and authority. The selected production workflow owns normal reading actions, complete delivery and fresh-context recovery. Detailed manual source-range, paging and ledger procedures remain with explicit reader inspection and repair.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "production-authoring",
+              "keep-specialist-documents-at-their-owner",
+              "bind-input-work-to-the-open-task",
+              "keep-the-reading-at-its-current-scope",
+              "preserve-authored-authority"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1901,9 +1983,17 @@
             ],
             "reason": "Keep subject identities and Studio recording mappings consistent with their actual source applications.",
             "stages": [
-              "definition",
-              "prepare"
+              "definition"
             ]
+          },
+          {
+            "sections": [
+              "identify-the-recorded-subjects"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1912,9 +2002,17 @@
             ],
             "reason": "Locate current files and source-aware repairs after interruption, retaining each draft's actual runtime and pending edits.",
             "stages": [
-              "definition",
-              "prepare"
+              "definition"
             ]
+          },
+          {
+            "sections": [
+              "read-an-input-summary"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1923,7 +2021,24 @@
             "reason": "Use the selected specification's actual schema and editable subject owner without adding unused placeholder documents.",
             "conditions_any": [
               "production-spec"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "conditions_any": [
+              "production-spec"
+            ],
+            "sections": [
+              "select-a-production-specification"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1935,7 +2050,27 @@
               "references",
               "image-source",
               "unknown-sources"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "conditions_any": [
+              "references",
+              "image-source",
+              "unknown-sources"
+            ],
+            "sections": [
+              "select-reference-inputs",
+              "acquire-a-production-source"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1944,8 +2079,7 @@
             "reason": "Keep the selected depiction, task criteria, delivery, controls and evidence at their responsible editable fields.",
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
           },
           {
@@ -1959,19 +2093,30 @@
             "reason": "Apply complete current model and writing knowledge and maintain one actual target selection.",
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "sections": [
+              "use-the-delivered-knowledge",
+              "select-the-delivered-target-knowledge",
+              "read-an-acquired-model",
+              "inspect-target-and-external-fields"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
               "select-execution-specific-inputs",
               "continue-from-the-prepared-request"
             ],
-            "reason": "Bind only inputs admitted by the selected execution branch, then inspect the exact prepared run.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -1979,8 +2124,7 @@
             ],
             "reason": "Choose the mirrored prepared set or explicit image-input plan and derive its exact reference order and semantic-edit binding.",
             "stages": [
-              "rendition",
-              "prepare"
+              "rendition"
             ],
             "executions": [
               "dispatcher"
@@ -1992,13 +2136,47 @@
             ]
           },
           {
+            "executions": [
+              "dispatcher"
+            ],
+            "conditions_any": [
+              "references",
+              "semantic-edit",
+              "unknown-sources"
+            ],
+            "sections": [
+              "select-dispatcher-image-inputs"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          },
+          {
             "sections": [
               "start-an-existing-image-edit"
             ],
             "reason": "Preserve the accepted image, exact source use and independently authored change and preservation plan.",
             "conditions_any": [
               "semantic-edit"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "conditions_any": [
+              "semantic-edit"
+            ],
+            "sections": [
+              "start-an-existing-image-edit"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2007,7 +2185,24 @@
             "reason": "Carry the actual earlier request, acquired definitions, captured media and branch lineage through a source-based amendment.",
             "compositions": [
               "amend"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "compositions": [
+              "amend"
+            ],
+            "sections": [
+              "keep-branches-and-reopen-completed-work"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2016,7 +2211,24 @@
             "reason": "Reassess only the changed target's meaning, controls, evidence and current request without deleting still-applicable content.",
             "conditions_any": [
               "target-change"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "conditions_any": [
+              "target-change"
+            ],
+            "sections": [
+              "select-and-change-the-target"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2028,7 +2240,27 @@
               "source-material",
               "agent-evaluation",
               "repair-analysis"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "features_any": [
+              "scene-persona",
+              "source-material",
+              "agent-evaluation",
+              "repair-analysis"
+            ],
+            "sections": [
+              "scene-preparation-and-reusable-authoring-input"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-direction": [
@@ -2050,13 +2282,22 @@
           },
           {
             "sections": [
-              "translate-established-facts-into-the-current-appearance",
-              "choose-the-expression",
               "choose-framing-from-the-intended-effect",
-              "worked-depictions",
               "record-the-production-direction"
             ],
-            "reason": "Construct the intended effect, meaningful situation, appearance and framing, and retain independent criteria with their complete examples.",
+            "reason": "Choose the visible character scale and ground requirements before the first concrete depiction, criteria or prompt draft; keep authored means distinct from required outcomes.",
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "translate-established-facts-into-the-current-appearance",
+              "choose-the-expression",
+              "worked-depictions"
+            ],
+            "reason": "Develop the selected appearance and expression through complete worked depictions after the initial portrayal and requirements are established.",
             "stages": [
               "depiction"
             ]
@@ -2065,8 +2306,9 @@
             "sections": [
               "form-a-prompt-from-an-idea"
             ],
-            "reason": "Develop open commissioned content and actual alternatives through the complete conception procedure.",
+            "reason": "Develop the initial character proposal and picture together from the sparse commission, then refine that construction before model wording.",
             "stages": [
+              "definition",
               "depiction"
             ],
             "compositions": [
@@ -2155,7 +2397,21 @@
               "answers-returning-to-an-earlier-step-and-temporary-task-switches",
               "session-entry"
             ],
-            "reason": "Keep the existing Studio work, prior answers, unresolved questions, branch selection and interruption recovery at their task owner."
+            "reason": "Keep the existing Studio work, prior answers, unresolved questions, branch selection and interruption recovery at their task owner.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "studio-runtime"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2172,10 +2428,10 @@
               "validation",
               "what-leaves-a-studio"
             ],
-            "reason": "Validate the saved input context and distinguish requested exports from private Studio contents.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/prompt-vocabulary": [
@@ -2192,9 +2448,20 @@
             "stages": [
               "definition",
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "sections": [
+              "prompt-vocabulary-runtime",
+              "activation",
+              "read-a-finished-prompt",
+              "data-contract"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2211,8 +2478,7 @@
             ],
             "reason": "Complete the actual selected-model vocabulary search, sense decisions and exact rendition binding.",
             "stages": [
-              "rendition",
-              "prepare"
+              "rendition"
             ]
           }
         ],
@@ -2267,7 +2533,22 @@
               "rendering-choices-and-execution-controls",
               "read-the-models-guidance"
             ],
-            "reason": "Keep subject facts distinct from rendering choices and read the selected model's complete current guidance."
+            "reason": "Keep subject facts distinct from rendering choices and read the selected model's complete current guidance.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "rendering-choices-and-execution-controls",
+              "read-the-models-guidance"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2308,28 +2589,25 @@
           },
           {
             "sections": [
-              "select-the-operation-and-optional-rendering-declaration",
-              "prompt-input",
-              "declare-controls-by-operation",
               "resolve-and-inspect-the-exact-input",
               "preserve-an-image-during-enlargement"
             ],
-            "reason": "Resolve exact mode-valid text, controls and request bindings, inspect the complete request and retain applicable source-preserving enlargement requirements.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
+            "executions": [
+              "external"
+            ],
             "sections": [
               "external-image-work"
             ],
-            "reason": "Bind the exact external host request and acquired interface evidence.",
             "stages": [
               "prepare"
             ],
-            "executions": [
-              "external"
-            ]
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/reference-delivery": [
@@ -2436,9 +2714,18 @@
             "reason": "Use attributed model input evidence and preserve the limits of schema, published guidance and observed behavior.",
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "sections": [
+              "model-request-evidence",
+              "keep-kinds-of-evidence-apart"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2446,24 +2733,24 @@
               "the-request-validation-record",
               "editable-selections-and-compiled-evidence"
             ],
-            "reason": "Select applicable request-validation evidence and derive its exact binding to this prepared native request.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
-            "sections": [
-              "execution-policy-for-reference-delivery"
-            ],
-            "reason": "Retain actual reference-execution policy, delivery conditions and acquired evidence for selected media.",
-            "stages": [
-              "prepare"
-            ],
             "conditions_any": [
               "references",
               "image-source",
               "unknown-sources"
-            ]
+            ],
+            "sections": [
+              "execution-policy-for-reference-delivery"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
             "sections": [
@@ -2472,7 +2759,24 @@
             "reason": "Reassess actual target changes against their attributed evidence while preserving still-applicable authored content.",
             "conditions_any": [
               "target-change"
+            ],
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
             ]
+          },
+          {
+            "conditions_any": [
+              "target-change"
+            ],
+            "sections": [
+              "compare-inputs-and-change-the-target"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-image-inputs": [
@@ -2498,6 +2802,18 @@
         ],
         "references/runtime/production-external-inputs": [
           {
+            "sections": [
+              "select-the-external-request-and-quantity"
+            ],
+            "reason": "Discover the selected host mapping and candidate quantity before authoring native controls.",
+            "stages": [
+              "rendition"
+            ],
+            "executions": [
+              "external"
+            ]
+          },
+          {
             "whole_source": true,
             "reason": "Author and validate the complete exact external request, source media mappings, provider schema and target evidence without making an external call.",
             "stages": [
@@ -2507,20 +2823,28 @@
         ],
         "references/runtime/production-preparation": [
           {
-            "whole_source": true,
-            "reason": "Compile and inspect one complete input, preserve exact publication evidence, and recover interrupted local publication without sending it.",
+            "sections": [
+              "production-preparation",
+              "prepare-one-complete-input",
+              "what-the-saved-content-establishes",
+              "unpublished-staging-and-interrupted-publication"
+            ],
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-diagnostic-navigation": [
           {
-            "whole_source": true,
-            "reason": "Resolve every reported input or publication failure at its actual editable owner and preserve unresolved evidence.",
+            "sections": [
+              "handle-a-production-diagnostic",
+              "read-the-reported-failure"
+            ],
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/production-authored-storage": [
@@ -2645,45 +2969,42 @@
           {
             "sections": [
               "image-generation-runtime",
-              "choose-execution",
-              "activation-and-dependency-preflight",
               "prompt-rendition-gate",
               "model-and-negative-transport",
-              "services-and-offerings",
               "the-models-family",
               "delivery-geometry",
               "explicit-rendering-and-controls"
             ],
-            "reason": "Prepare the actual selected generation input, including complete current target and rendition requirements, geometry and controls.",
             "stages": [
               "prepare"
-            ]
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           },
           {
-            "sections": [
-              "model-facing-reference-transport"
-            ],
-            "reason": "Prepare actual source images through the declared model-facing transport without treating preparation as upload authority.",
-            "stages": [
-              "prepare"
-            ],
             "conditions_any": [
               "references",
               "image-source",
               "unknown-sources"
-            ]
-          },
-          {
-            "sections": [
-              "dispatcher-package"
             ],
-            "reason": "Use the exact sealed dispatcher package for the selected native input.",
+            "sections": [
+              "model-facing-reference-transport"
+            ],
             "stages": [
               "prepare"
             ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          },
+          {
             "executions": [
               "dispatcher"
-            ]
+            ],
+            "sections": [
+              "dispatcher-package"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/runtime/sparse-discovery": [
@@ -2827,9 +3148,22 @@
             "reason": "Apply the complete selected interface recipe when developing, expressing or binding the depiction. Definition establishes source meaning and retains any selected model guidance without beginning interface rendition.",
             "stages": [
               "depiction",
-              "rendition",
-              "prepare"
+              "rendition"
             ]
+          },
+          {
+            "sections": [
+              "sdxl-and-comfyui-adapter",
+              "prompt-and-negative-rendition",
+              "text-weights-and-conditioning-channels",
+              "reference-forwarding",
+              "provider-backed-recommendations",
+              "implementation-evidence"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
           }
         ],
         "references/adapters/novelai": [
@@ -2942,6 +3276,129 @@
               "definition",
               "depiction"
             ]
+          }
+        ],
+        "references/performance-language-specification": [
+          {
+            "whole_source": true,
+            "reason": "Retain complete source knowledge while defining the individual, constructing the picture or authoring its rendition.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "performance-language-specification",
+              "2-ownership-and-stability",
+              "8-prompt-projection",
+              "9-evidence-for-a-performance-judgment"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          }
+        ],
+        "references/growth-geometry-specification": [
+          {
+            "whole_source": true,
+            "reason": "Retain complete source knowledge while defining the individual, constructing the picture or authoring its rendition.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "growth-geometry-specification",
+              "resolved-authority-in-state-aware-packages"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          }
+        ],
+        "references/garment-geometry-specification": [
+          {
+            "whole_source": true,
+            "reason": "Retain complete source knowledge while defining the individual, constructing the picture or authoring its rendition.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "garment-geometry-specification",
+              "landmarks-state-and-visibility",
+              "when-detail-is-needed"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          }
+        ],
+        "references/distinctive-detail-specification": [
+          {
+            "whole_source": true,
+            "reason": "Retain complete source knowledge while defining the individual, constructing the picture or authoring its rendition.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "distinctive-detail-specification",
+              "prompt-facing-rule",
+              "reuse-and-locking",
+              "storage-locations"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          }
+        ],
+        "references/runtime/semantic-instruction-edit": [
+          {
+            "sections": [
+              "instruction-editing-of-an-existing-image",
+              "resolve-the-intended-change",
+              "answer-the-draft-and-prepare",
+              "author-and-bind-the-task",
+              "retain-rendering-and-retrieval-evidence",
+              "select-the-model-and-transport"
+            ],
+            "reason": "Apply the selected edit meaning, source influence, change and preservation criteria, authored input fields, rendering, retrieval and actual model/media contract. These complete mixed authoring sections remain available while their decisions or exact input bindings are made."
+          },
+          {
+            "sections": [
+              "start-from-the-accepted-image"
+            ],
+            "stages": [
+              "definition"
+            ],
+            "reason": "Choose the accepted source and create its editable draft at definition. The existing draft command derives its source proof, references, task paths and model selection; later stages inspect those saved owners and retain the separate source-influence and authority contracts."
+          },
+          {
+            "sections": [
+              "prepare-supplied-references-for-dispatch"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "executions": [
+              "dispatcher"
+            ],
+            "reason": "Prepare the selected dispatcher carriers and exact reference binding after the authored content is settled. The complete execution and review procedures are delivered by those later operation owners."
           }
         ]
       }
@@ -3343,6 +3800,120 @@
             ],
             "reason": "Judge the saved artifact against its commission, complete source scopes and prepared criteria, preserving actual observation, evidence limits and recovery. Constructing a new depiction belongs to a reopened input."
           }
+        ],
+        "references/runtime/semantic-instruction-edit": [
+          {
+            "sections": [
+              "instruction-editing-of-an-existing-image",
+              "retain-rendering-and-retrieval-evidence",
+              "review-and-transferable-findings"
+            ],
+            "reason": "Review the retained edit against its actual source, requested change, rendering and retrieval evidence, and protected subjects. Creating, binding, preparing and submitting a new edit belongs to reopened authoring and execution, whose readers retain those complete procedures."
+          }
+        ],
+        "references/runtime/studio-canon-references": [
+          {
+            "sections": [
+              "use-adopted-studio-artwork-as-a-state-aware-reference",
+              "choose-the-current-source-and-its-influence",
+              "preserve-current-acceptance-and-recorded-recovery",
+              "keep-source-responsibilities-distinct"
+            ],
+            "reason": "Assess the selected source influence, exact acceptance or adoption, retained evidence and recovery at their declared scope. Constructing a new multi-image delivery board belongs to reference authoring; it is not a prerequisite for judging a saved result."
+          }
+        ],
+        "references/runtime/prompt-vocabulary": [
+          {
+            "sections": [
+              "prompt-vocabulary-runtime",
+              "activation",
+              "resolve-the-active-dictionary",
+              "read-a-finished-prompt",
+              "data-contract"
+            ],
+            "reason": "Interpret the saved wording with its actual dictionary scope, complete definitions and lookup limits. Defining a character, selecting a new model rendition and recording new searches belong to reopened authoring; their complete procedures remain available there."
+          }
+        ],
+        "references/morphology-and-species-contracts": [
+          {
+            "sections": [
+              "morphology-and-species-contracts",
+              "1-purpose",
+              "2-ownership-and-precedence",
+              "3-species-profile-scope",
+              "4-complete-feature-inventory",
+              "5-body-regions-and-topology",
+              "6-counts-and-instance-identity",
+              "7-limbs-hands-feet-digits-claws-and-terminal-structures",
+              "8-head-and-sensory-cluster",
+              "9-tails-wings-fins-tentacles-and-special-appendages",
+              "10-skin-fur-scales-feathers-shells-and-materials",
+              "11-special-organs-and-capabilities",
+              "12-expression-and-communication-grammar",
+              "13-individual-morphology-contract",
+              "14-identity-versus-state",
+              "15-near-species-and-near-individual-differentials",
+              "17-resolved-morphology-for-a-shot",
+              "18-coverage-planning",
+              "19-which-authority-settles-what",
+              "20-review-checklist",
+              "22-frame-character-per-part-measurement-and-accessory-geometry"
+            ],
+            "reason": "Assess the actual declared topology, counts, attachments, surfaces, expressive carriers, individual variation and visible projection under their source authority. Creating a fictional species and exchanging a new artifact are separate authoring and exchange operations; review retains the complete interpretation and evidence sections."
+          }
+        ],
+        "references/performance-language-specification": [
+          {
+            "sections": [
+              "performance-language-specification",
+              "1-why-coordinated-channels-matter",
+              "2-ownership-and-stability",
+              "3-structured-record",
+              "channel-cue-fields",
+              "4-source-observation-questions",
+              "41-target-and-relationship",
+              "42-eyes-lids-brows-and-optics",
+              "43-mouth-jaw-tongue-beak-muzzle-and-faceplate",
+              "44-cheeks-skin-fur-feathers-surface-color-and-physiology",
+              "45-head-neck-shoulders-spine-torso-and-center-of-gravity",
+              "46-arms-hands-paws-claws-manipulators-legs-and-feet",
+              "47-distance-and-contact",
+              "48-rhythm-and-phase",
+              "5-declared-channels-and-subject-specific-interpretation",
+              "biological-and-anthropomorphic-portrayals",
+              "mechanical-distributed-and-other-portrayals",
+              "6-interpretation-discipline",
+              "9-evidence-for-a-performance-judgment",
+              "state-grounded-application-and-observed-review"
+            ],
+            "reason": "Observe the coordinated performance against the adopted individual, current state and selected portrayal, preserving every applicable channel, alternative interpretation and evidence limit. Searching for new wording, projecting a newly authored performance and harvesting a reference corpus have separate authoring scopes; reviewing the saved artifact does not perform those operations."
+          }
+        ],
+        "references/production-specification": [
+          {
+            "sections": [
+              "production-specification",
+              "ownership-boundary",
+              "state-modes",
+              "stateless",
+              "object-only-scenes",
+              "state-aware",
+              "subject-record",
+              "layout-and-local-views",
+              "performance-language",
+              "camera-framing-contract",
+              "garment-and-growth-contracts",
+              "visible-coverage-and-structural-coherence",
+              "visual-language",
+              "modular-control",
+              "distinctive-details",
+              "relationship-to-series-locks",
+              "subject-morphology-resolution",
+              "frame-character-and-reconstruction-critical-dimensions",
+              "rendering-intent"
+            ],
+            "reason": "Interpret the saved specification, source and state authority, subject and local-view relationships, geometry, visible coverage and selected rendering when reviewing the actual artifact. Compiling a new temporal state and assembling a new prompt belong to reopened authoring. The review contract retains the saved request, source images, carrier evidence and prepared criteria for this assessment."
+          }
         ]
       },
       "deferred_documents": {
@@ -3358,7 +3929,16 @@
               "apply-sources-to-this-candidate",
               "compose-or-amend-actual-content"
             ],
-            "reason": "Apply the current request and acquired originals to the retained candidate; preserve the baseline and change only the authored scope."
+            "reason": "Apply the current request and acquired originals to the retained candidate; preserve the baseline and change only the authored scope.",
+            "profiles_any": [
+              "amend-controls",
+              "amend-definition",
+              "amend-depiction",
+              "amend-recording",
+              "amend-references",
+              "amend-rendition",
+              "retarget"
+            ]
           },
           {
             "sections": [
@@ -3400,6 +3980,16 @@
               "amend-references",
               "retarget"
             ]
+          },
+          {
+            "sections": [
+              "authoring-work",
+              "apply-sources-to-this-candidate"
+            ],
+            "reason": "Preserve the current request, source applications and retained content during execution binding. Composing or rewriting the frame belongs to a changed definition, depiction or rendition.",
+            "profiles_any": [
+              "amend-execution"
+            ]
           }
         ],
         "references/runtime/production-workflow": [
@@ -3431,17 +4021,21 @@
               "keep-specialist-documents-at-their-owner",
               "bind-input-work-to-the-open-task",
               "select-and-read-the-current-knowledge",
-              "read-the-required-source-bodies",
-              "deliver-every-required-byte",
-              "preserve-reading-scope-and-evidence",
-              "reuse-complete-knowledge-in-this-context",
-              "rebuild-knowledge-in-a-fresh-context",
               "keep-the-reading-at-its-current-scope",
               "edit-the-owning-authored-field",
               "preserve-authored-authority",
               "declare-a-retained-amendment"
             ],
-            "reason": "Locate each editable owner, obtain complete current scoped knowledge and retain source evidence and actual authority through the amendment."
+            "reason": "Locate the editable owner, apply the current knowledge and preserve its source and authority. The selected production workflow owns normal reading actions, complete delivery and fresh-context recovery. Detailed manual source-range, paging and ledger procedures remain with explicit reader inspection and repair.",
+            "profiles_any": [
+              "amend-controls",
+              "amend-definition",
+              "amend-depiction",
+              "amend-recording",
+              "amend-references",
+              "amend-rendition",
+              "retarget"
+            ]
           },
           {
             "sections": [
@@ -3526,7 +4120,8 @@
             "reason": "Carry selected references through the dispatcher native image-input contract.",
             "profiles_any": [
               "amend-references",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ],
             "executions": [
               "dispatcher"
@@ -3551,6 +4146,30 @@
               "source-material",
               "agent-evaluation",
               "repair-analysis"
+            ]
+          },
+          {
+            "sections": [
+              "production-authoring",
+              "discover-input-structures",
+              "keep-specialist-documents-at-their-owner",
+              "bind-input-work-to-the-open-task",
+              "declare-a-retained-amendment",
+              "preserve-authored-authority"
+            ],
+            "reason": "Find the current execution and source owners and preserve their actual scope. The selected production workflow supplies current-stage reading and context recovery; detailed manual reading tutorials remain available when repairing that procedure.",
+            "profiles_any": [
+              "amend-execution"
+            ]
+          },
+          {
+            "sections": [
+              "select-the-delivered-target-knowledge",
+              "inspect-target-and-external-fields"
+            ],
+            "reason": "Inspect the complete current model guidance and native binding for retained content. New wording and prompt composition stay with changed rendition or target contracts.",
+            "profiles_any": [
+              "amend-execution"
             ]
           }
         ],
@@ -3777,6 +4396,17 @@
         "references/runtime/prompt-writing-guide": [
           {
             "whole_source": true,
+            "reason": "Carry a changed character definition or depiction into supported wording before editing the rendition.",
+            "profiles_any": [
+              "amend-definition",
+              "amend-depiction"
+            ],
+            "stages": [
+              "rendition"
+            ]
+          },
+          {
+            "whole_source": true,
             "reason": "Apply the complete writing contract when changing the rendition or its target grammar.",
             "profiles_any": [
               "amend-rendition",
@@ -3800,6 +4430,17 @@
           }
         ],
         "references/runtime/prompt-weighting": [
+          {
+            "whole_source": true,
+            "reason": "Choose the supported clause grammar, weights and channels when rendering a changed character definition or depiction.",
+            "profiles_any": [
+              "amend-definition",
+              "amend-depiction"
+            ],
+            "stages": [
+              "rendition"
+            ]
+          },
           {
             "whole_source": true,
             "reason": "Use the complete selected weighting grammar when changing model-facing wording or target.",
@@ -3837,7 +4478,8 @@
               "amend-references",
               "amend-rendition",
               "amend-controls",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ]
           },
           {
@@ -3875,7 +4517,8 @@
             "reason": "Edit supported operation-specific controls while preserving the authored rendering treatment.",
             "profiles_any": [
               "amend-controls",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ]
           },
           {
@@ -4085,6 +4728,34 @@
             "reason": "Preserve the sealed package, exact input, lineage, source authority and inspection before later execution.",
             "stages": [
               "prepare"
+            ],
+            "profiles_any": [
+              "amend-controls",
+              "amend-definition",
+              "amend-depiction",
+              "amend-recording",
+              "amend-references",
+              "amend-rendition",
+              "retarget"
+            ]
+          },
+          {
+            "sections": [
+              "generation-package",
+              "generation-package-1",
+              "verification-and-host-forwarding",
+              "preview-a-prepared-request",
+              "failure-policy"
+            ],
+            "reason": "Prepare and inspect the exact sealed package when the current executor is the dispatcher. External execution uses its native request and external-input contract.",
+            "stages": [
+              "prepare"
+            ],
+            "profiles_any": [
+              "amend-execution"
+            ],
+            "executions": [
+              "dispatcher"
             ]
           }
         ],
@@ -4100,7 +4771,8 @@
               "amend-references",
               "amend-rendition",
               "amend-controls",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ]
           },
           {
@@ -4132,6 +4804,20 @@
             "profiles_any": [
               "retarget"
             ]
+          },
+          {
+            "sections": [
+              "execution-policy-for-reference-delivery"
+            ],
+            "reason": "Apply the current model transport policy to actual retained image sources. With no selected media, execution binding does not acquire or author reference delivery.",
+            "profiles_any": [
+              "amend-execution"
+            ],
+            "conditions_any": [
+              "references",
+              "image-source",
+              "unknown-sources"
+            ]
           }
         ],
         "references/runtime/production-image-inputs": [
@@ -4140,7 +4826,8 @@
             "reason": "Bind exact selected source media and declared subject uses when changing image inputs.",
             "profiles_any": [
               "amend-references",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ]
           },
           {
@@ -4159,7 +4846,8 @@
               "amend-references",
               "amend-rendition",
               "amend-controls",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ],
             "stages": [
               "rendition",
@@ -4173,7 +4861,8 @@
               "amend-references",
               "amend-rendition",
               "amend-controls",
-              "retarget"
+              "retarget",
+              "amend-execution"
             ],
             "conditions_any": [
               "unknown-sources"
@@ -4336,6 +5025,20 @@
             ],
             "executions": [
               "dispatcher"
+            ]
+          },
+          {
+            "sections": [
+              "model-facing-reference-transport"
+            ],
+            "reason": "Apply the current model transport policy to actual retained image sources. With no selected media, execution binding does not acquire or author reference delivery.",
+            "profiles_any": [
+              "amend-execution"
+            ],
+            "conditions_any": [
+              "references",
+              "image-source",
+              "unknown-sources"
             ]
           }
         ],
@@ -4991,7 +5694,8 @@
             ],
             "reason": "Rebind the current target and all of its meaningful input dependencies.",
             "profiles_any": [
-              "retarget"
+              "retarget",
+              "amend-execution"
             ]
           }
         ],

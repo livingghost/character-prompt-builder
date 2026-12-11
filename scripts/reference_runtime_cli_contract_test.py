@@ -93,6 +93,7 @@ def run() -> dict[str, Any]:
             "--cache-dir",
             "--managed-root",
             "--pack-root",
+            "--discovery-root",
         }
     )
     _record(

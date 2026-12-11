@@ -377,9 +377,7 @@ def command(args, parser) -> dict:
     from pack_runtime_cli import resolve_pack_runtime
     import production_inputs as inputs
     runtime_context = resolve_pack_runtime(parser, args)
-    runtime_arguments = {'state-file': str(runtime_context.settings.state_file),
-        'cache-dir': str(runtime_context.settings.cache_dir), 'managed-root': str(runtime_context.settings.managed_root),
-        'pack-root': [str(path) for path in runtime_context.pack_roots]}
+    runtime_arguments = runtime_context.options()
     with runtime.using_pack_runtime(runtime_context.settings):
         if args.command == 'apply-presets':
             return apply(args.root, args.task, args.consultation, args.decisions, args.spec, args.out_dir,

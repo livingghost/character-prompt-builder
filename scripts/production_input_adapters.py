@@ -99,11 +99,14 @@ def cross_check(visual: dict, validation: dict) -> None:
 
 
 def build_external(selection: dict, task: dict, reader, root: Path, out_dir: str,
-                   delivery: bytes, *, derived_files: dict[str, bytes] | None = None) -> tuple[dict[str, bytes], dict]:
+                   delivery: bytes, *, derived_files: dict[str, bytes] | None = None,
+                   prompt_source: dict | None = None,
+                   request_source: dict | None = None) -> tuple[dict[str, bytes], dict]:
     """Delegate native request construction to its common editable input owner."""
     import production_external_inputs
     return production_external_inputs.build(selection, task, reader, root, out_dir, delivery,
-                                            derived_files=derived_files)
+                                            derived_files=derived_files, prompt_source=prompt_source,
+                                            request_source=request_source)
 
 
 def next_actions(inputs: dict, task: dict, root: Path, *, runtime_arguments: dict | None = None) -> list[dict]:
@@ -151,15 +154,22 @@ def configure_runtime(args, parser) -> dict:
     scope = call_scope()
     if scope is not None:
         scope['editable-pack-runtime'] = runtime.settings
-    return runtime_arguments(runtime.settings, pack_roots=runtime.pack_roots)
+    return runtime.options()
 
 
-def runtime_arguments(settings, *, pack_roots=None) -> dict:
+def runtime_arguments(settings) -> dict:
     """Reproduce one acquired runtime in a continuation command."""
-    roots = settings.roots if pack_roots is None else pack_roots
-    return {'state-file': str(settings.state_file), 'cache-dir': str(settings.cache_dir),
-            'managed-root': str(settings.managed_root),
-            'pack-root': [str(path) for path in roots]}
+    from runtime_paths import selection_options
+    return selection_options(settings.state_file, settings.cache_dir, settings.managed_root,
+                             settings.roots, resolved=True)
+
+
+def runtime_settings(values: dict):
+    """Resolve explicit runtime arguments without replacing a selected discovery root."""
+    from pack_manager import default_settings
+    return default_settings(state_file=Path(values['state-file']), cache_dir=Path(values['cache-dir']),
+        managed_root=Path(values['managed-root']), extra_roots=values.get('pack-root', ()),
+        discovery_roots=values.get('discovery-root'))
 
 
 @contextmanager
@@ -169,10 +179,8 @@ def using_runtime(values: dict | None):
         yield
         return
     from catalog_retrieval.runtime import selected_pack_settings, using_pack_runtime
-    from pack_manager import default_settings
     from read_context import call_scope
-    settings = default_settings(state_file=Path(values['state-file']), cache_dir=Path(values['cache-dir']),
-        managed_root=Path(values['managed-root']), extra_roots=[Path(path) for path in values.get('pack-root', [])])
+    settings = runtime_settings(values)
     scope = call_scope()
     previous = scope.get('editable-pack-runtime') if scope is not None else None
     if settings == previous and settings == selected_pack_settings():

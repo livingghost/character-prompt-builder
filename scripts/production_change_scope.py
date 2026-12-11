@@ -14,15 +14,15 @@ import execution_contract as c
 from production_diagnostics import same_json
 
 RETAIN_SCOPES = ('identity', 'source-authority', 'depiction', 'rendition', 'finish',
-                 'target', 'controls', 'references', 'recording')
+                 'target', 'execution', 'controls', 'references', 'recording')
 CHANGE_SCOPES = ('definition', 'source-authority', 'depiction', 'depiction.view',
                  'references', 'rendition', 'rendition.prompt', 'controls', 'controls.parameters',
-                 'controls.render-intent', 'target', 'recording', 'recording.slot')
+                 'controls.render-intent', 'target', 'execution', 'recording', 'recording.slot')
 PROFILE_BY_SCOPE = {
     'definition': 'amend-definition', 'source-authority': 'amend-definition',
     'depiction': 'amend-depiction', 'references': 'amend-references',
     'rendition': 'amend-rendition', 'controls': 'amend-controls',
-    'target': 'retarget', 'recording': 'amend-recording',
+    'target': 'retarget', 'execution': 'amend-execution', 'recording': 'amend-recording',
 }
 PROFILES = frozenset(PROFILE_BY_SCOPE.values())
 RETAIN_OWNER = {'identity': 'definition', 'finish': 'controls.render-intent'}
@@ -116,6 +116,19 @@ def _evidence(root: Path, evidence, witnesses: dict, *, read_source=None, retain
     return result
 
 
+def _render_owners(value):
+    """Separate selected treatment from operation and resolution controls."""
+    render = copy.deepcopy(value)
+    mode, resolution = None, None
+    if isinstance(render, dict):
+        render.pop('artifact_type', None)
+        mode = render.pop('execution_mode', None)
+        # The expression binds authored text; rendition owns that text.
+        render.pop('prompt_expression', None)
+        resolution = render.pop('resolution_request', None)
+    return render or None, mode, resolution
+
+
 def _external_owners(root: Path, external: dict, *, read_source=None, retained=False) -> dict:
     """Use declared request paths, without interpreting provider field names."""
     import request_contract as rc
@@ -123,46 +136,120 @@ def _external_owners(root: Path, external: dict, *, read_source=None, retained=F
     if isinstance(plan, str):
         plan = c.decode(_read(root, plan, read_source))
     if not isinstance(plan, dict):
+        if external.get('request') is not None:
+            raise ValueError('external request has no selected native field binding')
         return {'controls': None, 'negative': None, 'wording_fields': None, 'target': None,
-                'transport': None, 'vocabulary_record': None}
+                'transport': None, 'vocabulary_record': None, 'prompt': None,
+                'count': None, 'seed': None}
     binding = plan.get('external_request') or {}
+    model = plan.get('model') or {}
     request = copy.deepcopy(external.get('request'))
     if request is None:
         request = copy.deepcopy(binding.get('request'))
     if request is None and binding.get('file') is not None:
         request = c.decode(_read(root, binding['file'], read_source))
-    negative = None
+    negative, prompt, count, seed = None, None, None, None
+    values = {}
     if request is not None:
         for field in ('prompt_field', 'model_field', 'operation_field', 'count_field', 'negative_field'):
             path = binding.get(field)
             if path is not None and rc.present(request, path):
+                values[field] = copy.deepcopy(rc.get(request, path))
                 if field == 'negative_field':
                     negative = rc.get(request, path)
-                rc.put(request, path, None)
+                elif field == 'prompt_field':
+                    prompt = rc.get(request, path)
+                elif field == 'count_field':
+                    count = rc.get(request, path)
+                rc.remove(request, path)
         slots = external.get('media_slots') or [row['field'] for row in binding.get('reference_fields', [])]
         for path in slots:
             if rc.present(request, path):
                 rc.put(request, path, None)
+        evidence = model.get('evidence')
+        if (model.get('catalog_status') == 'defined' and model.get('catalog_model')
+                and isinstance(evidence, dict) and evidence.get('path')):
+            raw = _read(root, evidence['path'], read_source)
+            if evidence.get('sha256') is not None and c.digest(raw) != evidence['sha256']:
+                raise ValueError('external model evidence differs from its selected bytes')
+            record = c.decode(raw)
+            target_value = model.get('target') or {}
+            offerings = [row for row in record.get('offerings', [])
+                if row.get('service') == target_value.get('service')
+                and row.get('model_identifier') == target_value.get('model_identifier')]
+            seed_fields = {name for offering in offerings
+                for mode in (offering.get('execution_profile') or {}).get('modes', {}).values()
+                for name, control in mode.get('controls', {}).items()
+                if control.get('binding') == 'dispatch-seed'}
+            if len(seed_fields) == 1:
+                field = rc.path_parts(next(iter(seed_fields)))
+                if rc.present(request, field):
+                    seed = rc.get(request, field)
+                    rc.remove(request, field)
     reference_text = binding.get('reference_text')
     if reference_text is not None and binding.get('negative_field') is not None:
         negative = reference_text['channels']['negative_prompt']['source_text']
     target = {key: copy.deepcopy(binding[key]) for key in
-        ('model_field', 'model_identity', 'operation_field', 'schema', 'syntax') if key in binding}
+        ('model_field', 'model_identity', 'operation_field', 'prompt_field', 'negative_field',
+         'schema', 'syntax', 'prompt_syntax') if key in binding}
+    # The selected target owns generated model and operation values. An empty
+    # editable slot and its matching compiled value name the same selection;
+    # retain every explicit native value that disagrees with that owner.
+    native = model.get('target') or {}
+    target['native_identity'] = {key: values[key] for key, field in
+        (('model_field', 'model_identifier'), ('operation_field', 'operation'))
+        if values.get(key) is not None and not same_json(values[key], native.get(field))}
     for key in ('schema',):
         if key in target:
             target[key] = _evidence(root, target[key], external.get('source_files') or {},
                                     read_source=read_source, retained=retained)
     vocabulary = binding.get('vocabulary_record')
-    vocabulary = (_evidence(root, vocabulary, external.get('source_files') or {},
-                            read_source=read_source, retained=retained) if vocabulary is not None else None)
+    if vocabulary is not None:
+        proof = _evidence(root, vocabulary, external.get('source_files') or {},
+                          read_source=read_source, retained=retained)
+        raw = _read(root, vocabulary['path'], read_source)
+        if c.digest(raw) != proof['sha256']:
+            raise ValueError('external vocabulary differs from its selected bytes')
+        vocabulary = c.decode(raw)
+        _document_witnesses({'retrieval_record': vocabulary})
     if isinstance(target.get('model_identity'), dict) and 'evidence' in target['model_identity']:
         target['model_identity']['evidence'] = _evidence(root, target['model_identity']['evidence'],
             external.get('source_files') or {}, read_source=read_source, retained=retained)
-    controls = {'request': request, **{key: binding[key] for key in ('count', 'count_field') if key in binding}}
-    transport = {'slots': external.get('media_slots') or [row['field'] for row in binding.get('reference_fields', [])]}
+    if count is None:
+        count = binding.get('count')
+    elif binding.get('count') is not None and not same_json(count, binding['count']):
+        raise ValueError('external requested count differs from its declared count')
+    controls = request
+    slots = external.get('media_slots') or [row['field'] for row in binding.get('reference_fields', [])]
+    transport = {'slots': slots} if slots else None
     wording_fields = {key: copy.deepcopy(binding[key]) for key in ('prompt_field', 'negative_field') if key in binding}
     return {'controls': controls, 'negative': negative, 'wording_fields': wording_fields,
-            'target': target, 'transport': transport, 'vocabulary_record': vocabulary}
+            'target': target, 'transport': transport, 'vocabulary_record': vocabulary,
+            'prompt': prompt, 'count': count, 'seed': seed}
+
+
+def _one_value(values, label):
+    """Compare values owned by alternative representations without preferring one."""
+    selected = [value for value in values if value is not None]
+    if selected and any(not same_json(value, selected[0]) for value in selected[1:]):
+        raise ValueError('conflicting ' + label + ' in selected input owners')
+    return copy.deepcopy(selected[0]) if selected else None
+
+
+def _native_controls(parameters, external):
+    """Both input forms own native parameter names; retain every non-channel field."""
+    if parameters is None:
+        return copy.deepcopy(external)
+    if external is None:
+        return copy.deepcopy(parameters)
+    if not isinstance(parameters, dict) or not isinstance(external, dict):
+        return _one_value([parameters, external], 'native controls')
+    result = copy.deepcopy(parameters)
+    for key, value in external.items():
+        if key in result and not same_json(result[key], value):
+            raise ValueError('conflicting native control: ' + key)
+        result[key] = copy.deepcopy(value)
+    return result
 
 
 def _transport(root: Path, value: dict | None, external: dict, *, read_source=None, retained=False):
@@ -180,14 +267,75 @@ def _transport(root: Path, value: dict | None, external: dict, *, read_source=No
             'value': copy.deepcopy(value.get('value')), 'evidence': evidence}
 
 
+def _external_documents(root: Path, authored: dict, task: dict, *, basis: dict | None,
+                        read_source=None, retained=False) -> list[dict]:
+    """Compare the exact source projections selected by external execution."""
+    from image_input import external_document_sources
+    selected = external_document_sources(task)
+    if not selected:
+        return []
+    import authoring_work
+    import production_authoring_work
+    sources = (basis or {}).get('sources', {})
+    rows = {row['path']: row for row in task.get('sources', [])}
+    witnesses = authored.get('source_files') or {}
+    captured = {source['sha256']: authoring_work.source_bytes(source) for source in sources.values()}
+    projected = {}
+    projection_basis = basis
+    if retained:
+        # The current acquisition with the same ID may already have changed.
+        # Recover the baseline's own original and application, then let its
+        # existing projector derive the selected bytes.
+        historical = {}
+        for document in selected:
+            row = rows.get(document['path'])
+            if row is None:
+                continue
+            witness = witnesses.get(row['path'])
+            digest = witness.get('sha256') if isinstance(witness, dict) else witness
+            original = (row.get('origin') or {}).get('sha256', digest)
+            source = next((item for item in sources.values() if item['sha256'] == original), None)
+            if source is not None:
+                historical[row['id']] = {**source, 'origin': {**source['origin'], 'source': row}}
+        applications, subjects, requirements = production_authoring_work._applications(historical, set(historical))
+        projection_basis = authoring_work.begin_work(operation='compose', sources=historical,
+            applications=applications, subjects=subjects, requirements=requirements)['basis']
+    if projection_basis is not None and projection_basis.get('sources'):
+        content, files, _ = production_authoring_work.project(projection_basis,
+            {'authoring': {'task': copy.deepcopy(task), 'source_files': {}}}, '.')
+        projected = {row['id']: files[row['path']] for row in content['authoring']['task']['sources']
+                     if row['path'] in files}
+    documents = []
+    for document in selected:
+        path = document['path']
+        row = rows.get(path, {})
+        witness = witnesses.get(path)
+        digest = witness.get('sha256') if isinstance(witness, dict) else witness
+        if retained:
+            raw = captured.get(digest)
+            if raw is None:
+                candidate = projected.get(row.get('id'))
+                raw = candidate if candidate is not None and c.digest(candidate) == digest else None
+            if raw is None:
+                raw = _read(root, path, read_source)
+            if digest is not None and c.digest(raw) != digest:
+                raise ValueError('retained ' + document['role'] + ' source differs from its acquired bytes: ' + path)
+        elif read_source is not None or row.get('id') not in projected:
+            raw = _read(root, path, read_source)
+        else:
+            raw = projected[row['id']]
+        documents.append({**document, 'value': c.decode(raw)})
+    return documents
+
+
 def _source_rows(root: Path, authored: dict, task: dict, *, basis: dict | None,
-                 read_source=None) -> tuple[list, list]:
+                 read_source=None, document_paths=()) -> tuple[list, list]:
     identity, references = [], []
     for row in task.get('sources', []):
         if row.get('role') == 'brief' or row.get('disposition') != 'applied':
             continue
         # Local subject identity is compared at its editable specification.
-        if row.get('definition_owner') is not None:
+        if row.get('definition_owner') is not None or row.get('path') in document_paths:
             continue
         source = (basis or {}).get('sources', {}).get(row.get('id'))
         digest = (authored.get('source_files') or {}).get(row.get('path'))
@@ -329,6 +477,33 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
                       text=True, read_source=read_source) if 'file' in delivery else delivery.get('content'))
     generation = authored.get('generation') or {}
     specification = copy.deepcopy(docs.pop('production_spec', None))
+    document_task = task
+    if specification is not None and isinstance(task.get('generation'), dict):
+        # A reopened template still names its earlier generated document.
+        # The editable document owns its replacement; independently applied
+        # sources remain selected and must still agree with that current value.
+        document_task = copy.deepcopy(task)
+        document_task['generation'].pop('production_spec', None)
+    external_documents = _external_documents(root, authored, document_task, basis=basis,
+        read_source=read_source, retained=retained)
+    source_specifications = [row['value'] for row in external_documents if row['role'] == 'production-spec']
+    source_render = None
+    identity_choices = choices
+    if external_documents:
+        from image_input import _choose_external_rendering
+        source_render = _choose_external_rendering(source_specifications,
+            [row['value'] for row in external_documents if row['role'] == 'render-intent'])
+        if source_specifications:
+            selected = copy.deepcopy(source_specifications[0])
+            if specification is not None:
+                # The editable target owns the generated target_model field.
+                _choose_external_rendering([
+                    {key: value for key, value in item.items() if key != 'target_model'}
+                    for item in (specification, selected)], [])
+            else:
+                specification = selected
+                identity_choices = {**choices, 'authoring': {**authored, 'documents': {
+                    **(authored.get('documents') or {}), 'production_spec': copy.deepcopy(selected)}}}
     definitions = []
     if isinstance(specification, dict):
         specification.pop('target_model', None)
@@ -344,15 +519,17 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
         render = copy.deepcopy(generation['render_intent'])
     if isinstance(render, dict) and render.get('prompt_expression') == {'document': 'delivery'}:
         render['prompt_expression'] = text or ''
-    # A text change can alter the expression binding without changing finish.
-    if isinstance(render, dict):
-        render.pop('prompt_expression', None)
     task_value = {key: copy.deepcopy(task[key]) for key in TASK_DEPICTION if key in task}
     if isinstance(task_value.get('direction'), dict):
         task_value['direction'].pop('basis', None)
     source_rows, source_references = _source_rows(root, authored, task,
-        basis=None if retained else basis, read_source=read_source)
-    identity = _identity_sources(root, choices, task, basis=basis, read_source=read_source, retained=retained)
+        basis=None if retained else basis, read_source=read_source,
+        document_paths={row['path'] for row in external_documents})
+    if source_render is not None:
+        render = _choose_external_rendering([], ([render] if render is not None else []) + [source_render])
+    render, render_mode, resolution = _render_owners(render)
+    identity = _identity_sources(root, identity_choices, task, basis=basis,
+        read_source=read_source, retained=retained)
     definitions_from_sources = [row for row in source_rows if not row.get('identity')]
     external = choices.get('external') or {}
     external_owners = _external_owners(root, external, read_source=read_source, retained=retained)
@@ -365,38 +542,63 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     if isinstance(semantic, str):
         semantic = c.decode(_read(root, semantic, read_source))
     target = copy.deepcopy(choices.get('target'))
+    execution_target = {}
     if isinstance(target, dict):
         # Assessment is an inspection request, not a model input or target
         # selection. Native controls and vocabulary retain their own owners.
         for key in ('assessment', 'parameters', 'vocabulary_record'):
             target.pop(key, None)
+        for key in ('execution_mode', 'operation'):
+            if key in target:
+                execution_target[key] = target.pop(key)
+        if target.get('kind') == 'external' and isinstance(target.get('model'), dict):
+            native = target['model'].get('target')
+            if isinstance(native, dict) and 'operation' in native:
+                execution_target['operation'] = native.pop('operation')
         if target.get('kind') == 'acquired' and target.get('model_file'):
             target['model_content'] = _measured(root, target.pop('model_file'), authored.get('source_files') or {},
                                                  read_source=read_source, retained=retained)
         if target.get('kind') == 'external' and isinstance(target.get('model'), dict) and 'evidence' in target['model']:
             target['model']['evidence'] = _evidence(root, target['model']['evidence'], external.get('source_files') or {},
                                                    read_source=read_source, retained=retained)
+    model = (target or {}).get('model')
+    model_names = ({model} if isinstance(model, str) else
+        {model.get('requested'), model.get('catalog_model'), (model.get('target') or {}).get('model_identifier')}
+        if isinstance(model, dict) else set())
+    specification_targets = sorted({value['target_model'] for value in source_specifications
+                                    if value.get('target_model') is not None and value['target_model'] not in model_names})
     parameters = docs.pop('parameters', None)
     rendition = {key: docs.pop(key) for key in tuple(docs) if key in
                  {'negative', 'integrated_prompt', 'native_negative', 'negative_provenance', 'retrieval_record'}}
+    rendition['negative'] = _one_value([rendition.get('negative'), external_owners['negative']], 'negative text')
+    vocabulary = (choices.get('target') or {}).get('vocabulary_record')
+    selected_vocabulary = None
+    if vocabulary is not None:
+        selected_vocabulary = c.decode(_read(root, vocabulary, read_source))
+        _document_witnesses({'retrieval_record': selected_vocabulary})
+    rendition['retrieval_record'] = _one_value([rendition.get('retrieval_record'),
+        external_owners['vocabulary_record'], selected_vocabulary], 'vocabulary selection')
     rendition['delivery'] = text
     rendition['translation_notes'] = delivery.get('translation_notes')
-    rendition['external_negative'] = external_owners['negative']
-    rendition['external_wording_fields'] = external_owners['wording_fields']
-    rendition['external_vocabulary_record'] = external_owners['vocabulary_record']
-    vocabulary = (choices.get('target') or {}).get('vocabulary_record')
-    rendition['vocabulary_record'] = (_measured(root, vocabulary, authored.get('source_files') or {},
-        read_source=read_source, retained=retained) if vocabulary is not None else None)
+    rendition['native_prompt_difference'] = (external_owners['prompt']
+        if external_owners['prompt'] is not None and not same_json(external_owners['prompt'], text) else None)
     authored_contract = task.get('authored') or {}
     rendition['authored_prompt_field'] = authored_contract.get('prompt_field')
     negative = authored_contract.get('negative')
     rendition['authored_negative'] = ({'field': negative.get('field'), 'content': _measured(root, negative['path'],
         authored.get('source_files') or {}, read_source=read_source, retained=retained)} if negative is not None else None)
-    for key in ('negative_transport', 'critical_avoidance_integrated'):
-        if key in generation:
-            rendition[key] = generation[key]
+    native_mode = ('separate-field' if (external_owners['wording_fields'] or {}).get('negative_field') is not None
+                   else None)
+    rendition['negative_transport'] = _one_value([generation.get('negative_transport'), native_mode],
+                                                'negative transport')
+    if 'critical_avoidance_integrated' in generation:
+        rendition['critical_avoidance_integrated'] = generation['critical_avoidance_integrated']
     generation_fields = {'model', 'service', 'count', 'seed', 'continuity', 'render_intent',
                          'negative_transport', 'critical_avoidance_integrated', 'brief'}
+    external_target = copy.deepcopy(external_owners['target'])
+    if external_target is not None:
+        native = external_target.get('native_identity') or {}
+        execution_target['native_operation'] = native.pop('operation_field', None)
     return {
         'definition': {'subjects': definitions, 'sources': identity, 'definitions': definitions_from_sources,
                        'continuity': generation.get('continuity'), 'visual': choices.get('visual')},
@@ -405,14 +607,19 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
         'depiction': {'task': task_value, 'specification': specification, 'documents': docs,
                      'semantic_edit': semantic, 'brief': generation.get('brief')},
         'rendition': rendition,
-        'controls.parameters': {'parameters': parameters,
+        'controls.parameters': {'parameters': _native_controls(parameters, external_owners['controls']),
             'target_parameters': (choices.get('target') or {}).get('parameters'),
-            **{key: generation[key] for key in ('seed', 'count') if key in generation},
-            'upscale': authored.get('upscale'), 'external': external_owners['controls']},
+            'seed': _one_value([generation.get('seed'), external_owners['seed']], 'seed'),
+            'count': _one_value([generation.get('count'), external_owners['count']], 'candidate count'),
+            'render_operation': render_mode,
+            'resolution_request': resolution,
+            'upscale': authored.get('upscale')},
         'controls.render-intent': render,
-        'target': {'selection': target, 'external': external_owners['target'],
-                   'generation_model_requirements': task.get('generation_model_requirements'),
-                   'execution': task.get('execution'), 'artifact': task.get('artifact')},
+        'target': {'selection': target, 'external': external_target,
+                   'specification_targets': specification_targets,
+                   'generation_model_requirements': task.get('generation_model_requirements')},
+        'execution': {'kind': task.get('execution'), 'artifact': task.get('artifact'),
+                      'target': execution_target},
         'references': references, 'recording': {'destination': task.get('recording'),
             'authored_result': {key: authored_contract[key] for key in ('completion_state', 'requirements') if key in authored_contract}},
         'unknown': {'task': {key: task[key] for key in task if key not in TASK_KNOWN},
@@ -466,6 +673,25 @@ def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=
             previous_task = {**baseline['authoring']['task'], **(baseline.get('task_changes') or {})}
             previous = _snapshot(root, baseline, previous_task, basis=basis, read_source=read_source, retained=True)
             current = _snapshot(root, choices, task, basis=basis, read_source=read_source)
+            if ({previous_task.get('execution'), task.get('execution')} == {'dispatcher', 'external'}
+                    and same_json(previous['target']['selection'], current['target']['selection'])):
+                from production_target import equivalent_host_input
+                host_choices = choices if task['execution'] == 'external' else baseline
+                if equivalent_host_input(root, host_choices.get('target') or {},
+                                         host_choices.get('external') or {}, read_source=read_source):
+                    # Both forms resolve the same registered model, channels,
+                    # field mapping and provider schema. Their executor is the
+                    # changed owner; target knowledge still reads the current model.
+                    previous['target']['external'] = current['target']['external'] = None
+                elif same_json(previous['target']['external'], current['target']['external']):
+                    # Absent bindings cannot prove that the new execution
+                    # branch preserves the selected input contract.
+                    observed.add('unknown')
+                    notices.append({'cause': 'execution-input-contract-unavailable',
+                        'message': 'The changed executor has no comparable native input binding.',
+                        'required_action': 'Complete the actual external request and its selected model and '
+                            'provider evidence, then inspect-inputs on the same draft. Complete amendment '
+                            'knowledge remains selected while the contract is unavailable.'})
             observed.update(key for key in current if not same_json(current[key], previous[key]))
             if (observed == {'rendition'} and declaration['change'] == ['rendition']
                     and _matches_requested_passage(basis['request'], previous['rendition'], current['rendition'])):

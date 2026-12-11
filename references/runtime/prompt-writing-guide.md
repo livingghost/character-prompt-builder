@@ -82,6 +82,24 @@ continue under the selected adapter and exact model or provider evidence.
 
 ## Interface rendition
 
+For image preparation with a tag-based target and no selected treatment, use
+the operation-only declaration. A subject, mood or generic artifact type alone
+leaves medium, rendering techniques and motion notation to the model. Build the intended image
+through the subject, action, composition, lighting and visible details.
+
+Use a separate rendering declaration when the user's request or an applied
+adopted source selects the treatment. Quote the instruction that selects it and
+bind the actual positive prompt occurrence. Record the user as chooser when the
+request makes the selection directly. The author chooses how to express that
+treatment in tags. Treat a model card's style block as ordering for an explicitly
+selected treatment. Choose the intended dictionary sense when one spelling
+can describe a physical object or a technique.
+
+Keep each complete model recommendation in its designated channel. That complete
+occurrence supplies the rendering terms inside it. A repeated rendering term
+elsewhere in the positive needs its own basis, including in a differently
+weighted clause. The negative uses its ordinary evidence and syntax contract.
+
 [Production direction](production-direction.md#choose-the-expression) owns the
 depiction and its ongoing construction judgment. Use this guide to carry that
 meaning into the actual interface, including during revision. Interface
@@ -419,9 +437,42 @@ decoration, then reread the complete input with its references.
 
 ## Weighting and prompt pressure
 
-Use attention weighting only to express a real priority in a compatible parser. Large weights are the wrong repair for contradictory anatomy, camera, action, or reference roles. Parentheses, square brackets, and numeric weights are interface syntax rather than universal prompt language.
+Translate the chosen picture's hierarchy into the actual conditioning. Identify
+the subject feature, expression, form or action that needs emphasis and the
+setting or detail that supplies support. Set their wording and visible scope
+first, then use the compatible parser's relative weights where those priorities
+need stronger or weaker influence. Select the meaningful concept or related
+group being adjusted; surrounding concepts can retain normal influence. A
+flat list of relevant terms can lose the main attraction even when each term
+is individually appropriate.
 
-A weight changes conditioning; it does not establish what a term means or which subject it concerns. Resolve ambiguous wording and reference roles before raising its weight. Reducing a positive weight, removing its term and moving the term to a negative channel are not generally equivalent; use [weight and channel semantics](prompt-weighting.md#weights-and-conditioning-channels) to choose the intended operation. Use dictionary definitions and target observations as evidence, then inspect the result. An unlisted descriptive phrase may still be appropriate; absence from a dictionary is not a semantic verdict.
+Make this an authoring decision from the first input and revisit it against the
+actual images. A clearly defined character feature that remains weak can need
+more pressure; a supporting environment that dominates can need less pressure
+or a different construction. Preserve the chosen amount of visible information.
+When framing, pose or relationships compete, rebuild the conflicting choice and
+then set weights for the coherent picture. Weighting changes influence, not the
+meaning, subject assignment or spatial relationship of an ambiguous term.
+
+Select the actual grammar through [the interface contract](prompt-weighting.md#choose-the-interface-before-writing-parser-syntax).
+When the interface exposes a parser control, carry its native selection in the
+complete prepared request. Preserve a fixed compatible grammar where declared.
+Use its syntax for both increased and reduced attention. In sdEmbeds syntax,
+`(selected concept:1.2)` and `(supporting concept:0.85)` illustrate relative
+influence; in Compel the numeric suffix has a different form. These placeholders
+and numbers explain the operation, not tags or weights to paste into every
+prompt. Choose a small number of meaningful adjustments at an appropriate
+degree, inspect the complete input and compare the returned images. A weighted
+term in a saved text or an accepted string alone proves no visual effect.
+
+Keep each required model recommendation intact in its designated channel.
+Adjust the authored depiction at its own scope and preserve authorized source
+wording where required. Reducing a positive weight, omitting its term and moving
+it to the negative channel are different operations; use [weight and channel
+semantics](prompt-weighting.md#weights-and-conditioning-channels). Inspect the
+combined meaning in both channels. In natural-language interfaces without this
+parser, express priority through the described scale, focus and relationships
+supported by that target.
 
 Assume nothing about a universal 75-token ceiling: prompt capacity, chunking, and truncation are properties of the active encoder and workflow. Read the applicable model adapter for its encoder, parser and guidance behavior, selected under [Interface rendition](#interface-rendition). A token is neither a word nor a tag, and concatenated chunks are not one long transformer context. Keep consequential concepts together within the supported path, and keep required semantics even when a remembered number argues for cutting them.
 

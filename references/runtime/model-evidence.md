@@ -246,8 +246,12 @@ Keep `fields: []`. The [reference delivery
 contract](reference-delivery.md) supplies actual image positions, panel regions
 and source scopes for that judgment. `native-fields` uses only the provider's
 evidenced reference controls declared in the contract; `not-supported` leaves
-reference instruction delivery unavailable. Without reference bindings,
-`reference_instruction_transport` may be null.
+reference instruction delivery unavailable. With zero selected reference
+bindings, prepare against the selected offering's applicable parameter schema.
+An execution policy may be omitted when the schema supplies the needed evidence.
+An explicit policy can retain other relevant evidence and leave
+`reference_instruction_transport` null. Any declared reference transport must
+match the offering's registered transport when the offering names one.
 
 Follow that validation record's `execution_policy` to the saved policy and its
 reference render contract. Author the target, dialect, policy choice and

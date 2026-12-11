@@ -312,7 +312,23 @@ class ReviewTests(ReviewCase):
             for section in document['sections']:
                 body = bodies[section['section_id']]
                 self.assertEqual(section, {'section_id': section['section_id'], 'sha256': c.digest(body), 'size': len(body)})
-        self.assertEqual(workspace.summary(self.root, view)['reading']['documents'], view['reading']['documents'])
+        from production_report_view import present
+        summary = present(self.root, view, command='workspace')
+        reading = summary['reading']
+        originals = view['reading']['documents']
+        self.assertEqual(reading['document_count'], len(originals))
+        self.assertEqual(reading['section_count'], sum(len(document['sections']) for document in originals))
+        self.assertEqual(reading['full_report'], summary['full_report'] + '#/reading/documents')
+        self.assertNotIn('documents', reading)
+        self.assertEqual(c.load(self.root / summary['full_report'])['reading']['documents'], originals)
+        read_action = reading['read_action']
+        reading_page = subprocess.run(read_action['argv'], cwd=self.root, capture_output=True, text=True,
+                                      encoding='utf-8', check=True, timeout=45).stdout
+        control = json.loads(reading_page.split('=== READING CONTROL ===\n')[-1])
+        required_bytes = sum(section['size'] for document in originals for section in document['sections'])
+        self.assertEqual(control['progress']['required_bytes'], required_bytes)
+        self.assertGreater(control['progress']['delivered_bytes'], 0)
+        self.assertIn(originals[0]['document_id'], reading_page)
         self.assertEqual(store.event_rows(self.root, self.run), before)
 
     def test_input_workspace_preserves_prepared_carriers_and_every_request_mapping(self):

@@ -388,12 +388,107 @@ def main() -> int:
         kept = json.loads(many.read_text(encoding="utf-8"))["elements"][0].get("adopted_records")
         add("several --adopted records for one element are all kept",
             code == 0 and kept == ["low angle", "close-up"]
-            and report["marked"]["adopted_records"] == ["low angle", "close-up"], report)
+            and report["marked"][0]["adopted_records"] == ["low angle", "close-up"], report)
         add("remaining work names the element rather than its position",
             len(report["remaining"]) == 1
             and "element 'lighting' has no outcome" in report["remaining"][0]
             and "--unused REASON" in report["remaining"][0],
             report["remaining"])
+
+        # The same authored decisions must have identical effects whether they
+        # are submitted individually, inline as a group, or from a JSON file.
+        original = {"artifact_type": "prompt-retrieval-record", "elements": [
+            {"element": "camera", "queries": ["low angle"], "inspected_records": ["low angle", "close-up"]},
+            {"element": "lighting", "queries": ["soft light"], "inspected_records": []},
+            {"element": "mood", "queries": ["stillness"], "inspected_records": []},
+            {"element": "setting", "queries": ["room"], "inspected_records": []},
+        ]}
+        decisions = [
+            {"element": "camera", "adopted": ["low angle", "close-up"]},
+            {"element": "lighting", "composed": "soft light", "reason": "Use the inspected visual relationship."},
+            {"element": "mood", "unused": "This investigation does not contribute to this frame."},
+        ]
+        individually = Path(temp) / "individual-marks.json"
+        grouped = Path(temp) / "grouped-marks.json"
+        from_file = Path(temp) / "file-marks.json"
+        decisions_file = Path(temp) / "marks.json"
+        raw = json.dumps(original).encode('utf-8')
+        for target in (individually, grouped, from_file):
+            target.write_bytes(raw)
+        decisions_file.write_text(json.dumps(decisions), encoding='utf-8')
+        single_reports = []
+        for arguments in (
+            ['--element', 'camera', '--adopted', 'low angle', '--adopted', 'close-up'],
+            ['--element', 'lighting', '--composed', 'soft light', '--reason', 'Use the inspected visual relationship.'],
+            ['--element', 'mood', '--unused', 'This investigation does not contribute to this frame.'],
+        ):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = retrieval_main([str(individually), *arguments])
+            single_reports.append((code, json.loads(output.getvalue())))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(grouped), '--marks-json', json.dumps(decisions)])
+        grouped_report = json.loads(output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            file_code = retrieval_main([str(from_file), '--marks-file', str(decisions_file)])
+        file_report = json.loads(output.getvalue())
+        add('single and grouped decisions retain identical adopted, composed and unused outcomes and remaining work',
+            code == file_code == 0 and all(result == 0 for result, _ in single_reports)
+            and individually.read_bytes() == grouped.read_bytes() == from_file.read_bytes()
+            and grouped_report == file_report
+            and grouped_report['marked'] == [report['marked'][0] for _, report in single_reports]
+            and len(grouped_report['remaining']) == 1 and "element 'setting' has no outcome" in grouped_report['remaining'][0],
+            grouped_report)
+
+        invalid_groups = [
+            ([decisions[0], {'element': 'missing', 'unused': 'Not used.'}], 'no recorded lookup'),
+            ([decisions[0], {'element': 'lighting', 'adopted': ['not inspected']}], 'not inspected'),
+            ([decisions[0], {'element': 'lighting', 'composed': '  ', 'reason': 'A reason.'}], 'mark it with'),
+            ([decisions[0], {'element': 'lighting', 'composed': ['not a string'], 'reason': 'A reason.'}], 'mark it with'),
+            ([decisions[0], {'element': 'lighting', 'composed': 'soft light', 'reason': '  '}], 'mark it with'),
+            ([decisions[0], {'element': 'lighting', 'unused': '  '}], 'mark it with'),
+            ([decisions[0], {'element': 'lighting', 'adopted': 'not an array'}], 'must be an array'),
+            ([decisions[0], {'element': 'camera', 'unused': 'Contradictory later decision.'}], 'repeats element'),
+            ([decisions[0], {'element': 'lighting', 'unused': 'Not used.', 'extra': True}], 'unknown fields'),
+            ([], 'non-empty array'),
+        ]
+        for invalid, expected in invalid_groups:
+            grouped.write_bytes(raw)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = retrieval_main([str(grouped), '--marks-json', json.dumps(invalid)])
+            bad_report = json.loads(output.getvalue())
+            add('invalid grouped decisions preserve the whole original record: ' + expected,
+                code != 0 and grouped.read_bytes() == raw and expected in ' '.join(bad_report['errors']), bad_report)
+
+        grouped.write_bytes(raw)
+        decisions_file.write_text('[{"element":"camera","element":"mood","unused":"x"}]', encoding='utf-8')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(grouped), '--marks-file', str(decisions_file)])
+        bad_report = json.loads(output.getvalue())
+        add('duplicate JSON keys in the decisions file cannot silently replace an authored choice',
+            code != 0 and grouped.read_bytes() == raw and 'duplicate JSON key' in ' '.join(bad_report['errors']), bad_report)
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(grouped), '--marks-json', json.dumps(decisions), '--reason', 'Unscoped reason'])
+        bad_report = json.loads(output.getvalue())
+        add('a grouped call rejects single-element flags instead of applying an unscoped reason',
+            code != 0 and grouped.read_bytes() == raw and 'put each decision in the marks array' in ' '.join(bad_report['errors']), bad_report)
+
+        settled = copy.deepcopy(original)
+        settled['settled'] = True
+        settled_raw = json.dumps(settled).encode('utf-8')
+        grouped.write_bytes(settled_raw)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(grouped), '--marks-json', json.dumps(decisions)])
+        bad_report = json.loads(output.getvalue())
+        add('grouped decisions cannot change a settled record',
+            code != 0 and grouped.read_bytes() == settled_raw and 'unsettled retrieval record' in ' '.join(bad_report['errors']), bad_report)
 
         failed_record = Path(temp) / "failed-lookup.json"
         with contextlib.redirect_stdout(io.StringIO()):

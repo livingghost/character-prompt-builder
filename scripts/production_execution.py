@@ -506,7 +506,7 @@ def _unknown_upload_action(root: Path, run: str) -> dict:
     """The continuation of an execution whose started upload has no saved provider answer."""
     return _action('repeat', root, ['--from', run, '--prepare'],
         'An upload started and no provider response was saved, so its outcome is unknown and it is never sent again. '
-        'This execution cannot reach its send: prepare an intentional new run and obtain its exact approval. '
+        'This execution cannot reach its send: prepare an intentional new run and assess its current authority. '
         "Check the provider's own records when the stored input or its charge matters.")
 
 
@@ -549,7 +549,7 @@ def _upload_outcome_unknown(root: Path, run: str, journal, positions: list[int],
         'and it is not sent again.', phase=phase, run=run,
         steps=[f'upload:{index}' for index in positions], next_action=action,
         required_action='This execution cannot reach its send. ' + release + 'Prepare an intentional new run with '
-                        'repeat --from ' + run + " --prepare and obtain its exact approval. Check the provider's own "
+                        'repeat --from ' + run + " --prepare and assess its current authority. Check the provider's own "
                         'records when the stored input or its charge matters.' + kept, **details)
 
 
@@ -736,7 +736,8 @@ def external_settlement_open(loaded) -> bool:
     if not any(row['event'] == 'external-claim' for row in loaded.rows):
         return False
     states = accounting.derive(loaded.rows, loaded.prepared, loaded.prepared['run'])
-    return any(state['status'] != 'complete' for state in states.values())
+    return any(state['status'] != 'complete' and not accounting.send_no_effect(state)
+               for state in states.values())
 
 
 def submission_state(rows: list[dict], prepared: dict, run: str, *, sender_alive: bool = False) -> tuple[str, list[dict]]:
@@ -758,15 +759,15 @@ def submission_state(rows: list[dict], prepared: dict, run: str, *, sender_alive
     effects = [{'step': item['step'], 'operation': item['operation'],
                 'result': (results[item['step']].get('outcome', 'executed') if item['step'] in results else 'unanswered')}
                for item in steps]
+    send = next((item for item in steps if item['operation'] == 'send'), None)
+    if send is not None and (results.get(send['step']) or {}).get('outcome') == 'not_executed':
+        return 'not_executed', effects
     if external:
         if any(row['event'] == 'candidate' for row in rows) or any(row['event'] == 'execution-result' for row in rows):
             return 'acknowledged', effects
         return 'outcome_unknown', effects
-    send = next((item for item in steps if item['operation'] == 'send'), None)
     if send is None:
         return 'claimed', effects
-    if (results.get(send['step']) or {}).get('outcome') == 'not_executed':
-        return 'not_executed', effects
     outcomes = [row['data']['submission'] for row in rows
                 if row['event'] == 'execution-outcome' and row['data'].get('claim') == claim['sha256']]
     if 'acknowledged' in outcomes:
@@ -1080,20 +1081,29 @@ def _response_observations(directory: Path) -> list[Path]:
 
 @_public_call
 def draft_outcome(root: Path, run: str) -> dict:
-    """The statement to fill when the provider's own records hold no task for the started send."""
+    """Draft the author's evidenced non-execution statement for the exact claimed call."""
     import production_operations as workflow
-    _, prepared, _, rows = workflow.read_run(root, run)
-    claim = workflow.find(rows, 'dispatch-claim')
+    claim, _ = _outcome_execution(root, run, workflow.read_run(root, run))
     return {'run': run, 'claim': claim['sha256'], 'outcome': 'not_executed', 'actor': '', 'reason': '',
-            'evidence': {'path': '', 'sha256': '', 'locator': ''}}
+            'evidence': [{'path': '', 'locator': ''}]}
+
+
+def _outcome_execution(root: Path, run: str, loaded) -> tuple[dict, dict]:
+    mode = loaded.prepared['task']['execution']
+    event = {'dispatcher': 'dispatch-claim', 'external': 'external-claim'}.get(mode)
+    claim = next((row for row in reversed(loaded.rows) if row['event'] == event), None)
+    if claim is None:
+        raise _statement_not_applicable(root, run, 'This run has no claimed external execution.',
+            'A non-execution statement needs the existing dispatcher or external host claim.')
+    return claim, _claim_execution(loaded.rows, loaded.prepared, run, claim)
 
 
 def _statement_not_applicable(root: Path, run: str, message: str, why: str) -> ProductionError:
-    """Refuse an outcome statement for a run without a started send, naming the run's own continuation.
+    """Refuse a statement without a claimed call boundary, naming the run's continuation.
 
-    A statement records that the provider holds no task for a started send, so
-    a run without one has nothing to state. Its repair is the next action that
-    status gives the run in its current state.
+    A statement records non-execution of an existing claimed call, including
+    a host invocation the executor never made. A run without that boundary
+    continues through the next action status gives its current state.
     """
     from cli_invocation import shown
     action = _status(root, run)['runs'][0]['next_action']
@@ -1104,24 +1114,31 @@ def _statement_not_applicable(root: Path, run: str, message: str, why: str) -> P
 
 
 def _record_not_executed(root: Path, run: str, journal, claim: dict, execution_state: dict, outcome_file: str) -> dict:
-    """Record the author's evidenced statement that the provider never executed the started send."""
+    """Retain an authorized actor's evidence that this exact claimed call did not execute.
+
+    The actor judges the evidence, including a host call never invoked. The
+    runtime binds that judgment to its claim and captures the acquired bytes;
+    it does not interpret error wording or turn missing results into proof.
+    """
     import production_operations as workflow
     send = next((item for item in execution_state['steps'] if item['operation'] == 'send'), None)
     if send is None:
         raise _statement_not_applicable(root, run, 'No send started for this execution.',
                                         'No send started, so the provider holds no task of this execution to state.')
-    if (journal.path / 'answer.json').is_file() or any(
-            row['event'] == 'execution-outcome' and row['data'].get('claim') == claim['sha256']
-            and row['data'].get('submission') == 'pending' for row in workflow.read_run(root, run).rows):
-        raise ProductionError('OUTCOME_STATEMENT_CONFLICT', 'The provider answer for this send is saved.', phase='resume', run=run,
-                              required_action='Run resume without --outcome-file to register the saved answer.')
     raw = store.stable_bytes(root, outcome_file)
     statement = c.decode(raw)
     c.exact(statement, OUTCOME_STATEMENT_FIELDS, 'outcome statement')
     c.text(statement['actor'], 'statement actor'); c.text(statement['reason'], 'statement reason')
-    c.exact(statement['evidence'], {'path', 'sha256', 'locator'}, 'statement evidence')
-    c.sha(statement['evidence']['sha256']); c.text(statement['evidence']['path'], 'evidence path')
-    c.text(statement['evidence']['locator'], 'evidence locator')
+    if not isinstance(statement['evidence'], list) or not statement['evidence']:
+        raise ValueError('statement evidence must be a nonempty array of path and locator selections')
+    sources = []
+    for item in statement['evidence']:
+        c.exact(item, {'path', 'locator'}, 'statement evidence')
+        c.text(item['path'], 'evidence path'); c.text(item['locator'], 'evidence locator')
+        evidence_raw = store.stable_bytes(root, item['path'])
+        if not evidence_raw:
+            raise ValueError('statement evidence must contain the actual observation')
+        sources.append((item['path'], evidence_raw))
     compare_exact({'run': run, 'claim': claim['sha256'], 'outcome': 'not_executed'},
                   {key: statement[key] for key in ('run', 'claim', 'outcome')}, pointer='$', phase='resume')
     if statement['actor'] not in execution_state['outcome_actors']:
@@ -1129,19 +1146,31 @@ def _record_not_executed(root: Path, run: str, journal, claim: dict, execution_s
                               run=run, expected=execution_state['outcome_actors'], actual=statement['actor'],
                               required_action='Have one of the outcome actors listed in expected make the statement and '
                                               'name that actor in the outcome file.')
-    evidence_raw = store.stable_bytes(root, statement['evidence']['path'])
-    if c.digest(evidence_raw) != statement['evidence']['sha256']:
-        raise ProductionError('SOURCE_CHANGED', 'The statement evidence differs from its declared digest.', phase='resume',
-                              file=statement['evidence']['path'], expected=statement['evidence']['sha256'],
-                              required_action='Set evidence.sha256 in the outcome file to the SHA-256 of the evidence '
-                                              'file it names, or restore that file, then resume with --outcome-file.')
-    directory = workflow.run_dir(root, run)
-    files = [workflow.file_record(root, directory, outcome_file, raw=raw),
-             workflow.file_record(root, directory, statement['evidence']['path'], raw=evidence_raw)]
     with store.transaction(root):
+        loaded = workflow.read_run(root, run)
+        current_claim, state = _outcome_execution(root, run, loaded)
+        compare_exact(claim, current_claim, pointer='$.claim', phase='resume')
+        result = state['effect_results'].get(send['step'])
+        if ((journal is not None and (journal.path / 'answer.json').is_file())
+                or any(row['event'] in {'candidate', 'execution-result', 'dispatch-results'} for row in loaded.rows)
+                or any(row['event'] == 'execution-outcome' and row['data'].get('claim') == claim['sha256']
+                       and row['data'].get('submission') in {'pending', 'acknowledged'} for row in loaded.rows)
+                or (result is not None and result.get('outcome') != 'not_executed')):
+            raise ProductionError('OUTCOME_STATEMENT_CONFLICT',
+                'This claim already has a saved answer, result or different evidenced outcome.', phase='resume', run=run,
+                required_action='Inspect status --run and retain its recorded response and results. Resume without '
+                                '--outcome-file or receive-external recovers that same call; a statement cannot erase it.')
+        files = [workflow.file_record(root, loaded.directory, outcome_file, raw=raw),
+                 *(workflow.file_record(root, loaded.directory, path, raw=value) for path, value in sources)]
         _record_no_effect(root, run, claim['data']['authorizations'][0], claim, send['step'], 'not_executed', files)
-        _append(root, run, 'execution-outcome', {'claim': claim['sha256'], 'submission': 'not_executed',
-                                                 'actor': statement['actor'], 'evidence': files})
+        outcome = {'claim': claim['sha256'], 'submission': 'not_executed',
+                   'actor': statement['actor'], 'evidence': files}
+        if not any(row['event'] == 'execution-outcome' and row['data'] == outcome for row in loaded.rows):
+            _append(root, run, 'execution-outcome', outcome)
+    if journal is None:
+        result = status(root, run)
+        result.update(execution_completed=False, external_effect=False, warnings=[])
+        return result
     journal.update(status='not-executed')
     _, _, _, _, _, _, _, target, transport = compiled(root, run)
     import production_cleanup
@@ -1168,8 +1197,8 @@ def _resume(root: Path, run: str, *, outcome_file: str | None = None, found: dic
     mode = initial[1]['task']['execution']
     if mode != 'dispatcher':
         if outcome_file is not None:
-            raise _statement_not_applicable(root, run, 'Only a dispatcher execution has a send to state.',
-                                            f'This {mode} run has no dispatcher send whose absence a statement records.')
+            claim, state = _outcome_execution(root, run, initial)
+            return _record_not_executed(root, run, None, claim, state, outcome_file)
         return _status(root, run, loaded=initial)
     data = compiled(root, run, loaded=initial)
     _, prepared, _, rows, _, _, plan, target, transport = data
@@ -1884,7 +1913,7 @@ def _unknown_outcome_action(root: Path, run: str, rows: list[dict]) -> dict:
     return _draft_action(root, run, 'outcome', basis={'claim': claim['sha256']}, guidance=
         "resume asked the provider through the transport's lookup, and the provider gave no answer for this send. Check "
         "the provider's own records for the request in request.json of this run's journal. When they hold no such task, "
-        'fill the statement with its actor, its reason and the evidence file that shows it (path, SHA-256 and locator), '
+        'fill the statement with its actor, its reason and the evidence files that show it (path and locator), '
         'then run resume --outcome-file with the statement: it records the send as not_executed. When they hold the '
         'task, run resume again: it asks the provider once more and never sends again.')
 
@@ -1937,19 +1966,33 @@ def _next_action(root: Path, report: dict, prepared: dict, rows: list[dict], *, 
             # the separately requested canonical-use work.
             return {key: copy.deepcopy(canonical[0][key]) for key in
                     ('command', 'argv', 'draft', 'requires_author_input', 'reason')}
+    if mode == 'external' and 'external-claim' in events and report['settlement_open']:
+        action = _action('receive-external', root,
+            ['--run', run, '--response', '<actual-response-file>', '--artifact', '<received-file>',
+             '--reason', '<observed-outcome>'],
+            'Use the saved host lookup if the response is missing. Receive the existing call\'s actual response and files. '
+            'Use --image-pointer for inline images, '
+            '--pending while the response is incomplete, and --call with --request-pointer for recorded host-call evidence. '
+            'This operation never sends another request.')
+        if report['submission'] == 'outcome_unknown':
+            claim = next(row for row in reversed(rows) if row['event'] == 'external-claim')
+            action['alternatives'] = [_draft_action(root, run, 'outcome', basis={'claim': claim['sha256']}, guidance=
+                'When the recorded executor or issuer can establish that this exact claimed host call was never '
+                'invoked or did not execute, retain that statement with its reason and actual evidence files '
+                '(path and locator), then use resume --outcome-file. Error wording, a missing file or an '
+                'inconclusive lookup alone is not proof; keep an uncertain call unresolved.')]
+        return {**action, 'requires_author_input': True,
+                **({'host_lookup': report['host_lookup']} if 'host_lookup' in report else {})}
     if report['task_disposition'] == 'completed':
         return None
     if report['task_disposition'] == 'abandoned':
         if report['submission'] == 'outcome_unknown':
             return _unknown_outcome_action(root, run, rows)
         return None
-    if mode == 'external' and 'external-claim' in events and report['settlement_open']:
-        return {**_action('receive-external', root,
-            ['--run', run, '--response', '<actual-response-file>', '--artifact', '<received-file>',
-             '--reason', '<observed-outcome>'],
-            'Recover the existing host call and receive its actual response and files. Use --image-pointer for inline images, '
-            '--pending while the response is incomplete, and --call with --request-pointer for recorded host-call evidence. '
-            'This operation never sends another request.'), 'requires_author_input': True}
+    if report['submission'] == 'not_executed':
+        return _action('repeat', root, ['--from', run, '--prepare'],
+            'The claimed call did not execute; prepare an intentional new run if another call is needed. '
+            'This claim and its evidence stay unchanged.')
     if report['selection_ready']:
         return _action('complete', root, ['--run', run],
             'The current selection has a verified review and decision basis; complete the task.')
@@ -1996,6 +2039,9 @@ def _next_action(root: Path, report: dict, prepared: dict, rows: list[dict], *, 
     if report['submission'] == 'unclaimed' and 'handoff' not in events and report['readiness'] == 'blocked':
         diagnostic = report['readiness_diagnostics'][0]
         return _action('status', root, ['--run', run], diagnostic['required_action'])
+    if (authority is None and report['submission'] == 'unclaimed' and 'handoff' not in events
+            and mode in {'dispatcher', 'external'}):
+        return copy.deepcopy(report['authority']['update_action'])
     if mode == 'external' and prepared['task'].get('image_input') and 'external-claim' not in events:
         if report['readiness'] == 'authorization_required':
             return _execution_draft_action(root, prepared)
@@ -2010,7 +2056,7 @@ def _next_action(root: Path, report: dict, prepared: dict, rows: list[dict], *, 
         if submission == 'claimed':
             if any(item['result'] == 'rejected' for item in report['effects']):
                 return _action('repeat', root, ['--from', run, '--prepare'],
-                    'The provider refused an upload. Prepare a new request and obtain its exact approval.')
+                    'The provider refused an upload. Prepare a new request and assess its current authority.')
             blocker = _upload_blocker(root, [row for row in rows if row['event'] == 'dispatch-claim'], rows, execution_state)
             if blocker is not None:
                 if blocker[0] == 'running':
@@ -2032,9 +2078,6 @@ def _next_action(root: Path, report: dict, prepared: dict, rows: list[dict], *, 
             return _action('status', root, ['--run', run], 'The owner operation is still sending; check again after it ends.')
         if submission == 'outcome_unknown':
             return _unknown_outcome_action(root, run, rows)
-        if submission == 'not_executed':
-            return _action('repeat', root, ['--from', run, '--prepare'],
-                'The provider never executed the send; prepare an intentional new run.')
         return _action('repeat', root, ['--from', run, '--prepare'],
             'The provider answered without an image to register; prepare an intentional new run or a variant.')
     if 'handoff' not in events:
@@ -2111,8 +2154,12 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
     capture = captures[-1]['data']['capture'] if captures else 'none'
     candidates = [row['sha256'] for row in rows if row['event'] == 'candidate']
     settlement_open = external_settlement_open(loaded)
+    external_summary = None
     if external_claims:
-        capture = 'complete' if len(candidates) == external_claims[-1]['data']['count'] else 'partial' if candidates else 'none'
+        from production_external import result_summary
+        external_summary = result_summary(loaded)
+        capture = ('complete' if external_summary is not None and external_summary['acquisition_complete']
+                   else 'partial' if candidates else 'none')
     claim = (claims or external_claims or [None])[-1]
     execution_state = _claim_execution(rows, prepared, identifier, claim) if claim else None
     candidate_states = [workflow.candidate_state(root, identifier, key, loaded=loaded) for key in candidates]
@@ -2199,6 +2246,25 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
         'execution': None if execution_state is None else {'execution_id': execution_state['execution_id'], 'status': execution_state['status']},
         'journal': claims[-1]['data']['journal'] if claims else None,
         'logs': logs.get(identifier, [])}
+    if external_summary is not None:
+        report['output_counts'] = {key: external_summary[key] for key in
+            ('requested_outputs', 'returned_outputs', 'acquired_outputs', 'final')}
+        report['provider_output_ids'] = external_summary['provider_output_ids']
+        report['output_seed_records'] = external_summary['output_seed_records']
+        report['unresolved_response_identities'] = external_summary['unresolved_response_identities']
+    elif claims and captures:
+        capture_data = captures[-1]['data']
+        results = [row for row in rows if row['event'] == 'dispatch-results'
+                   and row['data']['claim'] == captures[-1]['data']['claim']]
+        if results:
+            report['output_counts'] = {'requested_outputs': capture_data['expected'],
+                'returned_outputs': capture_data['received'], 'acquired_outputs': capture_data['registered'],
+                'final': results[-1]['data']['provider_complete']}
+    if external_claims and settlement_open:
+        from image_input import external_recovery
+        lookup = external_recovery(consumer.get('image_input'))
+        if lookup is not None:
+            report['host_lookup'] = lookup
     if selected_by_id:
         from production_adoption import saved_actions
         report['adoption_actions'] = saved_actions(root, loaded, authority=authority)

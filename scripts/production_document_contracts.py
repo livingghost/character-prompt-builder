@@ -318,9 +318,10 @@ def metadata(name: str) -> dict:
     elif name in {'parameters', 'creative_intent'}:
         entry.update(required_keys=[], additional_properties=True)
     elif name == 'external_choices':
-        from production_external_inputs import FIELDS, template
+        from production_external_inputs import FIELDS, template, transport_contract
         entry.update(required_keys=sorted(FIELDS), permitted_keys=sorted(FIELDS), additional_properties=False,
-                     template=template(), template_source='scripts/production_external_inputs.py:template')
+                     template=template(), template_source='scripts/production_external_inputs.py:template',
+                     reference_transport=transport_contract())
         entry['representations'] = [
             {'kind': 'editable', 'required_keys': sorted(FIELDS), 'template': template()},
             {'kind': 'existing-plan', 'required_keys': ['image_input'],
@@ -499,6 +500,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = {'ok': False, 'errors': [str(exc)],
                   **({'guidance': guidance(args.name)} if hasattr(args, 'name') else {}),
                   **({'file': str(args.file)} if hasattr(args, 'file') else {})}
+        if args.command == 'explain' and args.pointer is not None:
+            result['next_action'] = explain_action(args.name)
+            result['required_action'] = ('Read the selected contract with next_action. Its declared owner and '
+                'available structure determine the supported inspection; keep the intended authored values unchanged.')
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
     return 0 if result.get('ok', True) else 2
 

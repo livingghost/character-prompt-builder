@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,41 @@ class AmendmentScopeTests(unittest.TestCase):
         selected = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
         self.assertEqual(selected['profiles'], scope['profiles'])
 
+    def test_definition_and_view_edits_select_writing_before_the_rendition_changes(self):
+        import execution_routes
+        from knowledge_documents import DocumentReader
+
+        self.before['authoring']['task'].update(route='generation', features=['prompt-dialect'])
+        reader = DocumentReader(lambda name: (execution_routes.ROOT / name).read_bytes())
+        writing = ('references/runtime/prompt-writing-guide', 'references/runtime/prompt-weighting')
+        originals = {path: [section.metadata() for section in reader.acquire(path).sections] for path in writing}
+        cases = (
+            ('definition', 'amend-definition', {'identity': {'name': 'Revised synthetic subject'}}),
+            ('depiction.view', 'amend-depiction', {'pose_and_body_geometry': 'Side view.'}),
+        )
+        for change, profile, revised_subject in cases:
+            with self.subTest(change=change):
+                def edit(current):
+                    current['authoring']['documents']['production_spec']['subjects'][0].update(revised_subject)
+
+                depiction_scope, current, basis = self.scope(change=[change], edit=edit)
+                task = current['authoring']['task']
+                self.assertEqual(depiction_scope['profiles'], [profile])
+                depiction = execution_routes.resolve(task['route'], task['features'], execution=task['execution'],
+                    authoring_scope=depiction_scope, document_reader=reader)
+                self.assertFalse(set(writing) & depiction['section_owners'].keys())
+
+                current['authoring_stage'] = reading_scope.next_stage(depiction_scope)
+                self.assertEqual(current['authoring_stage'], 'rendition')
+                rendition_scope = reading_scope.selection(self.root, current, task, basis=basis)
+                self.assertEqual(rendition_scope['profiles'], [profile])
+                self.assertEqual(current['authoring']['delivery'], self.before['authoring']['delivery'])
+                rendition = execution_routes.resolve(task['route'], task['features'], execution=task['execution'],
+                    authoring_scope=rendition_scope, document_reader=reader)
+                selected = {row['document_id']: row['sections'] for row in rendition['reads']
+                            if row['document_id'] in writing}
+                self.assertEqual(selected, originals)
+
     def test_prompt_file_scope_expands_when_another_rendition_field_changes(self):
         def edit(current):
             current['authoring']['delivery']['content'] = 'A new rendering of the same subject.'
@@ -137,6 +173,61 @@ class AmendmentScopeTests(unittest.TestCase):
         report = reading_scope.projection(current, current['authoring']['task'], [], scope=scope)
         self.assertEqual(report['remaining_stages'], ['prepare'])
 
+    def test_resolution_instruction_keeps_finish_but_remains_a_control_change(self):
+        from render_contract_lib import validate_intent
+        from state_protocol import read_schema, validate_against_schema
+        schema = read_schema(Path(__file__).resolve().parents[1] / 'schemas/render-intent.schema.json')
+        original = copy.deepcopy(self.before)
+        for owner in ('generation', 'specification', 'applied-render-intent'):
+            with self.subTest(owner=owner):
+                self.before = copy.deepcopy(original)
+                self.before['authoring']['generation'].pop('render_intent')
+
+                def set_render(current, value):
+                    validate_intent(value, prompt='Synthetic figure.')
+                    self.assertEqual(validate_against_schema(value, schema), [])
+                    if owner == 'generation':
+                        current['authoring']['generation']['render_intent'] = value
+                    elif owner == 'specification':
+                        current['authoring']['documents']['production_spec']['render_intent'] = value
+                    else:
+                        raw = c.encoded(value)
+                        path = 'render-' + c.digest(raw) + '.json'
+                        (self.root / path).write_bytes(raw)
+                        current['authoring']['task'].update(execution='external', sources=[{
+                            'id': 'rendering', 'path': path, 'role': 'render-intent',
+                            'disposition': 'applied', 'locator': 'Complete rendering declaration',
+                            'reason': 'Selected rendering for the synthetic image.'}])
+                        current['authoring']['source_files'][path] = c.digest(raw)
+
+                render = {'artifact_type': 'render-intent', 'execution_mode': 'text-to-image',
+                    'preset': None, 'axes': {'linework': 'continuous contours'},
+                    'presentation': 'single illustration',
+                    'selection': {'chosen_by': 'user', 'reason': 'Synthetic rendering choice.'},
+                    'prompt_expression': 'Synthetic figure.', 'regional_overrides': []}
+                set_render(self.before, copy.deepcopy(render))
+                resolution = {'quote': 'Please use a portrait canvas.', 'width': 896, 'height': 1152}
+
+                def edit(current):
+                    set_render(current, {**render, 'resolution_request': resolution})
+
+                scope, current, basis = self.scope(change=['controls.parameters'], retain=['finish', 'references'], edit=edit)
+                self.assertEqual(scope['observed_changes'], ['controls.parameters'])
+                self.assertEqual(scope['profiles'], ['amend-controls'])
+                self.assertFalse(scope['change_conflicts'])
+                self.assertFalse(reading_scope.matches({'changes_any': ['controls.render-intent']}, scope))
+
+                basis['change_scope'] = {'retain': ['controls'], 'change': ['rendition']}
+                scope = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
+                self.assertEqual(scope['change_conflicts'], ['controls'])
+
+                set_render(current, {**render, 'resolution_request': resolution,
+                                     'axes': {'linework': 'broken contours'}})
+                basis['change_scope'] = {'retain': ['finish'], 'change': ['controls.parameters']}
+                scope = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
+                self.assertEqual(scope['observed_changes'], ['controls.parameters', 'controls.render-intent'])
+                self.assertEqual(scope['change_conflicts'], ['finish'])
+
     def test_reference_addition_reads_actual_carrier_and_only_reference_knowledge(self):
         (self.root / 'reference.bin').write_bytes(b'synthetic-carrier')
         def edit(current):
@@ -154,13 +245,13 @@ class AmendmentScopeTests(unittest.TestCase):
         scope, _, _ = self.scope(change=['controls.parameters'], retain=['identity'], edit=edit)
         self.assertEqual(scope['profiles'], ['amend-controls', 'retarget'])
 
-    def test_an_explicit_execution_mode_change_remains_a_target_change(self):
+    def test_an_explicit_execution_mode_change_has_its_own_amendment_owner(self):
         self.before['target']['execution_mode'] = 'text-to-image'
         scope, _, _ = self.scope(change=['controls.parameters'], retain=['target'], edit=lambda current:
             current['target'].update(execution_mode='instruction-edit'))
-        self.assertIn('target', scope['observed_changes'])
-        self.assertIn('retarget', scope['profiles'])
-        self.assertEqual(scope['change_conflicts'], ['target'])
+        self.assertEqual(scope['observed_changes'], ['execution'])
+        self.assertEqual(scope['profiles'], ['amend-controls', 'amend-execution'])
+        self.assertEqual(scope['change_conflicts'], [])
 
     def test_route_and_features_select_contracts_without_claiming_content_changes(self):
         import execution_routes
@@ -305,14 +396,19 @@ class AmendmentScopeTests(unittest.TestCase):
             if change == 'definition':
                 complete(selected, 'references/morphology-and-species-contracts')
 
-    def test_execution_and_artifact_changes_belong_to_the_target_owner(self):
-        for key, value in (('execution', 'external'), ('artifact', 'text')):
-            with self.subTest(key=key):
-                scope, _, _ = self.scope(change=['references'], retain=['target'],
-                    edit=lambda current: current['authoring']['task'].update({key: value}))
-                self.assertEqual(scope['observed_changes'], ['target'])
-                self.assertEqual(scope['profiles'], ['amend-references', 'retarget'])
-                self.assertEqual(scope['change_conflicts'], ['target'])
+    def test_artifact_changes_keep_the_model_and_their_own_retention(self):
+        scope, _, _ = self.scope(change=['references'], retain=['target', 'execution'],
+            edit=lambda current: current['authoring']['task'].update(artifact='text'))
+        self.assertEqual(scope['observed_changes'], ['execution'])
+        self.assertEqual(scope['profiles'], ['amend-execution', 'amend-references'])
+        self.assertEqual(scope['change_conflicts'], ['execution'])
+
+    def test_an_executor_change_without_its_input_contract_remains_conservative(self):
+        scope, _, _ = self.scope(change=['execution'], retain=['target'],
+            edit=lambda current: current['authoring']['task'].update(execution='external'))
+        self.assertEqual(scope['observed_changes'], ['execution', 'unknown'])
+        self.assertEqual(scope['profiles'], sorted(change_scope.PROFILES))
+        self.assertEqual(scope['comparison_notices'][0]['cause'], 'execution-input-contract-unavailable')
 
     def test_actual_external_target_fields_select_retarget_knowledge(self):
         self.before['authoring']['task']['execution'] = 'external'
@@ -326,10 +422,16 @@ class AmendmentScopeTests(unittest.TestCase):
                     edit=lambda current: current['target']['model']['target'].update({key: value}))
                 scope = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis,
                     context={'derived_from': {'source_run': {'target_identity': previous}}})
-                self.assertIn('target-change', scope['conditions'])
-                self.assertEqual(scope['observed_changes'], ['target'])
-                self.assertEqual(scope['profiles'], ['amend-references', 'retarget'])
-                self.assertEqual(scope['change_conflicts'], ['target'])
+                if key == 'operation':
+                    self.assertNotIn('target-change', scope['conditions'])
+                    self.assertEqual(scope['observed_changes'], ['execution'])
+                    self.assertEqual(scope['profiles'], ['amend-execution', 'amend-references'])
+                    self.assertEqual(scope['change_conflicts'], [])
+                else:
+                    self.assertIn('target-change', scope['conditions'])
+                    self.assertEqual(scope['observed_changes'], ['target'])
+                    self.assertEqual(scope['profiles'], ['amend-references', 'retarget'])
+                    self.assertEqual(scope['change_conflicts'], ['target'])
 
     def test_compose_baseline_target_selection_has_the_same_read_and_compile_scope(self):
         import execution_routes
@@ -376,7 +478,7 @@ class AmendmentScopeTests(unittest.TestCase):
         compare(None, False)
         compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic'}, False)
         compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic', 'operation': 'image'}, False)
-        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic', 'operation': 'different'}, True)
+        compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'synthetic', 'operation': 'different'}, False)
         compare({'kind': 'catalog', 'model': 'synthetic:other', 'service': 'synthetic', 'operation': 'image'}, True)
         compare({'kind': 'catalog', 'model': 'synthetic:current', 'service': 'other', 'operation': 'image'}, True)
         compare({'kind': 'acquired', 'model_file': 'missing-prior-model.json', 'service': 'synthetic'}, True)
@@ -444,8 +546,8 @@ class AmendmentScopeTests(unittest.TestCase):
         self.assertEqual(scope['change_conflicts'], ['references'])
         scope, _, _ = self.scope(change=['controls.parameters'], edit=lambda current:
             current['external']['image_input']['external_request'].update(prompt_field=['other_text']))
-        self.assertEqual(scope['profiles'], ['amend-controls', 'amend-rendition'])
-        self.assertIn('rendition', scope['observed_changes'])
+        self.assertEqual(scope['profiles'], ['amend-controls', 'retarget'])
+        self.assertIn('target', scope['observed_changes'])
 
     def test_reference_decisions_outside_attachment_rows_are_compared(self):
         self.before['authoring']['references'] = {'additional_references': [], 'image_input': None,
@@ -581,6 +683,554 @@ class AmendmentScopeTests(unittest.TestCase):
         self.assertIn('identity', str(raised.exception))
 
 
+class CrossExecutorScopeTests(unittest.TestCase):
+    """Transfer unchanged native values without merging distinct authored choices."""
+
+    def setUp(self):
+        from production_authoring import blank
+        self.temporary = tempfile.TemporaryDirectory(prefix='cpb-cross-executor-scope-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        task = {'task_id': 'transfer', 'production_id': 'transfer', 'route': 'generation',
+            'features': [], 'artifact': 'image', 'execution': 'dispatcher', 'sources': [],
+            'criteria': [], 'direction': {'purpose': 'Synthetic unchanged transfer.', 'basis': []}}
+        authored = blank(task)
+        authored['delivery'] = {'content': 'Synthetic subject.', 'translation_notes': None}
+        authored['documents'] = {'negative': 'blur', 'parameters': {'quality': 2, 'options': [False]},
+                                 'retrieval_record': {'selected': ['subject'], 'settled': 'prior'}}
+        authored['generation'] = {'count': 3, 'seed': 17, 'negative_transport': 'separate-field',
+                                  'continuity': {'subject': 'one-off'}}
+        self.before = {'authoring_stage': 'prepare', 'authoring': authored,
+            'target': {'kind': 'catalog', 'model': 'synthetic:model', 'service': 'synthetic'},
+            'external': None, 'task_changes': {}, 'visual': None, 'validation': None,
+            'reading': {'reading_key': None}}
+        self.current = copy.deepcopy(self.before)
+        self.current['authoring']['task']['execution'] = 'external'
+        self.current['authoring']['documents'] = {}
+        self.current['authoring']['generation'] = {'continuity': {'subject': 'one-off'}}
+        model = {'offerings': [{'service': 'synthetic', 'model_identifier': 'native:model',
+            'execution_profile': {'modes': {'text-to-image': {'controls': {
+                'randomizer': {'binding': 'dispatch-seed'}}}}}}]}
+        (self.root / 'model.json').write_bytes(c.encoded(model))
+        (self.root / 'vocabulary.json').write_bytes(c.encoded(
+            {'selected': ['subject'], 'settled': 'current'}))
+        self.current['target']['vocabulary_record'] = 'vocabulary.json'
+        self.current['external'] = {'image_input': {'references': [], 'model': {
+            'catalog_status': 'defined', 'catalog_model': 'synthetic:model',
+            'target': {'service': 'synthetic', 'model_identifier': 'native:model'},
+            'evidence': {'path': 'model.json', 'sha256': c.digest(c.encoded(model))}},
+            'external_request': {'prompt_field': ['sentence'], 'negative_field': ['avoid'],
+                'model_field': ['engine'], 'operation_field': ['action'],
+                'count_field': ['outputs'], 'count': 3,
+                'vocabulary_record': {'path': 'vocabulary.json'}}},
+            'request': {'sentence': 'Synthetic subject.', 'avoid': 'blur', 'engine': 'native:model',
+                'action': 'render', 'outputs': 3, 'randomizer': 17, 'quality': 2, 'options': [False]},
+            'media_slots': [], 'source_files': {}, 'source_uploads': [], 'reference_delivery': None}
+        self.basis = authoring_work.begin_work(operation='amend',
+            request='Use a host tool for the same selected input.', baseline=self.before)['basis']
+        self.basis['change_scope'] = {'retain': [name for name in change_scope.RETAIN_SCOPES
+                                               if name not in {'target', 'execution'}],
+                                    'change': ['execution']}
+
+    def compare(self, current=None, basis=None):
+        current = self.current if current is None else current
+        return change_scope.evaluate(self.root, current, current['authoring']['task'],
+                                     self.basis if basis is None else basis)
+
+    def test_unregistered_contract_keeps_target_knowledge_for_equal_authored_content(self):
+        result = self.compare()
+        self.assertEqual(result['observed_changes'], ['execution', 'target'])
+        self.assertEqual(result['profiles'], ['amend-execution', 'retarget'])
+        self.assertEqual(result['change_conflicts'], [])
+        self.assertEqual(result['comparison_notices'], [])
+
+    def test_creative_native_control_and_identity_changes_still_conflict(self):
+        edits = (
+            ('positive', 'rendition', 'rendition',
+             lambda value: value['external']['request'].update(sentence='Changed subject.')),
+            ('negative', 'rendition', 'rendition',
+             lambda value: value['external']['request'].update(avoid='glare')),
+            ('seed', 'controls.parameters', 'controls',
+             lambda value: value['external']['request'].update(randomizer=18)),
+            ('quality', 'controls.parameters', 'controls',
+             lambda value: value['external']['request'].update(quality=3)),
+            ('boolean-type', 'controls.parameters', 'controls',
+             lambda value: value['external']['request'].update(options=[0])),
+            ('undeclared-native-field', 'controls.parameters', 'controls',
+             lambda value: value['external']['request'].update(new_control='authored')),
+            ('continuity', 'definition', 'identity',
+             lambda value: value['authoring']['generation']['continuity'].update(subject='recurring')),
+            ('missing-continuity', 'definition', 'identity',
+             lambda value: value['authoring']['generation'].pop('continuity')),
+        )
+        for name, owner, retained, edit in edits:
+            with self.subTest(name=name):
+                current = copy.deepcopy(self.current)
+                edit(current)
+                result = self.compare(current)
+                self.assertIn(owner, result['observed_changes'])
+                self.assertEqual(result['change_conflicts'], [retained])
+                self.assertEqual(result['comparison_notices'], [])
+        current = copy.deepcopy(self.current)
+        current['external']['request']['outputs'] = 2
+        current['external']['image_input']['external_request']['count'] = 2
+        self.assertEqual(self.compare(current)['change_conflicts'], ['controls'])
+
+    def test_native_model_change_remains_a_target_change(self):
+        basis = authoring_work.begin_work(operation='amend', baseline=self.current,
+            request='Change a numeric setting only.')['basis']
+        basis['change_scope'] = {'retain': ['target', 'controls'], 'change': ['recording']}
+        current = copy.deepcopy(self.current)
+        current['external']['request']['engine'] = 'native:other-model'
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['target'])
+        self.assertEqual(result['change_conflicts'], ['target'])
+
+    def test_operation_field_mapping_change_keeps_the_target_contract_owner(self):
+        basis = authoring_work.begin_work(operation='amend', baseline=self.current,
+            request='Change execution while retaining the native input contract.')['basis']
+        basis['change_scope'] = {'retain': ['target', 'controls', 'rendition'], 'change': ['execution']}
+        current = copy.deepcopy(self.current)
+        request = current['external']['request']
+        request['alternate_action'] = request.pop('action')
+        current['external']['image_input']['external_request']['operation_field'] = ['alternate_action']
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['target'])
+        self.assertEqual(result['change_conflicts'], ['target'])
+        self.assertEqual(result['profiles'], ['amend-execution', 'retarget'])
+
+    def test_added_reference_still_requires_its_declared_owner(self):
+        raw = b'synthetic-reference-bytes'
+        (self.root / 'reference.bin').write_bytes(raw)
+        self.current['external']['image_input']['references'] = [{'id': 'ref', 'role': 'identity',
+            'file': 'reference.bin', 'use_for': ['subject'], 'do_not_transfer': []}]
+        result = self.compare()
+        self.assertIn('references', result['observed_changes'])
+        self.assertEqual(result['change_conflicts'], ['references'])
+
+    def test_missing_native_binding_cannot_prove_unchanged_controls(self):
+        self.current['external']['image_input'] = None
+        result = self.compare()
+        self.assertEqual(result['observed_changes'], ['unknown'])
+        self.assertEqual(result['profiles'], sorted(change_scope.PROFILES))
+        self.assertEqual(result['comparison_notices'][0]['cause'], 'selected-owner-unreadable')
+
+    def test_external_generation_retains_continuity_without_dispatcher_controls(self):
+        import production_input_preflight
+        task = self.current['authoring']['task']
+        self.assertEqual(production_input_preflight.generation_fields(self.root, self.current, task), [])
+        self.current['authoring']['generation']['seed'] = 17
+        gaps = production_input_preflight.generation_fields(self.root, self.current, task)
+        self.assertEqual([row['field'] for row in gaps], ['authoring.generation.seed'])
+
+
+class ProjectedCrossExecutorScopeTests(unittest.TestCase):
+    """Read, inspect and compiled scope share the actual registered host mapping."""
+
+    @classmethod
+    def setUpClass(cls):
+        from production_target_smoke_test import CatalogHostTests
+        CatalogHostTests.setUpClass.__func__(cls)
+
+    def setUp(self):
+        from production_target_smoke_test import CatalogHostTests
+        from production_authoring import blank
+        import production_external_inputs
+        CatalogHostTests.setUp(self)
+        task = {'task_id': 'transfer', 'production_id': 'transfer', 'route': 'generation',
+            'features': [], 'artifact': 'image', 'execution': 'dispatcher', 'sources': [],
+            'criteria': [], 'direction': {'purpose': 'Synthetic unchanged transfer.', 'basis': []}}
+        authored = blank(task)
+        authored['delivery'] = {'content': 'A synthetic copper figure.', 'translation_notes': None}
+        authored['documents'] = {'parameters': {'width': 1024, 'height': 1024,
+                                              'settings': {'quality': 'medium'}}}
+        authored['generation'] = {'count': 3, 'seed': None, 'continuity': {'subject': 'one-off'}}
+        self.before = {'authoring_stage': 'prepare', 'authoring': authored,
+            'target': {'kind': 'catalog', 'model': 'gpt-image-2.5-flare', 'service': 'runware'},
+            'external': None, 'task_changes': {}, 'visual': None, 'validation': None,
+            'reading': {'reading_key': None}}
+        self.current = copy.deepcopy(self.before)
+        self.current['authoring']['task']['execution'] = 'external'
+        self.current['authoring']['documents'] = {}
+        self.current['authoring']['generation'] = {'continuity': {'subject': 'one-off'}}
+        self.current['external'] = production_external_inputs.template()
+        self.current['external']['request'] = {'model': 'openai:gpt-image@2.5-flare',
+            'positivePrompt': authored['delivery']['content'], 'numberResults': 3,
+            **authored['documents']['parameters']}
+        self.basis = authoring_work.begin_work(operation='amend', baseline=self.before,
+            request='Use a host tool for the same selected input.')['basis']
+        self.basis['change_scope'] = {'retain': [name for name in change_scope.RETAIN_SCOPES if name != 'execution'],
+                                    'change': ['execution']}
+        (self.root / 'work-basis.json').write_bytes(c.encoded(self.basis))
+        (self.root / 'context.json').write_bytes(c.encoded({
+            'task_content': self.current['authoring']['task'],
+            'authoring_work': {'basis': 'work-basis.json'}}))
+        (self.root / 'choices.json').write_bytes(c.encoded(self.current))
+
+    def assert_transfer(self, result):
+        self.assertEqual(result['observed_changes'], ['execution'])
+        self.assertEqual(result['profiles'], ['amend-execution'])
+        self.assertEqual(result['change_conflicts'], [])
+        self.assertEqual(result['comparison_notices'], [])
+
+    def test_unbound_draft_read_and_inspection_use_virtual_projected_evidence(self):
+        import production_target
+        original = copy.deepcopy(self.current)
+        with self.source.using():
+            projected = production_target.project(self.current, self.current['authoring']['task'],
+                self.root, self.reader, 'built', source=self.source)
+            self.assertEqual(projected['unresolved'], [])
+            inspection = inputs.projected_scope(self.root, projected, self.reader, 'built', basis=self.basis)
+            read, _ = reading_scope.from_choices(self.root, 'choices.json')
+        self.assert_transfer(inspection)
+        self.assert_transfer(read)
+        self.assertEqual(self.current, original)
+        self.assertIsNone(self.current['external']['image_input'])
+        self.assertFalse((self.root / 'built').exists())
+        self.assertFalse((self.root / 'view').exists())
+
+    def test_execution_read_delivers_current_model_and_binding_without_unchanged_writing(self):
+        features = ['generation-package', 'prompt-dialect', 'reference-delivery', 'render-contract', 'studio']
+        with self.source.using():
+            scope, task = reading_scope.from_choices(self.root, 'choices.json')
+            self.assertNotIn('target-change', scope['conditions'])
+            issued = route_reading.issue('generation', features, execution='external', studio=self.root,
+                stream=io.StringIO(), operation='prepare', authoring_scope=scope,
+                model=self.current['target']['model'], service=self.current['target']['service'])
+        self.assertEqual(issued['row']['resources'], {})
+        self.assertEqual(issued['row']['model']['id'], self.current['target']['model'])
+        documents = {row['document_id']: row for row in issued['row']['documents']}
+        self.assertTrue({'references/runtime/production-external-inputs',
+            'references/runtime/production-permissions', 'references/runtime/production-preparation',
+            'references/runtime/production-image-inputs',
+            'references/runtime/render-contract'} <= set(documents))
+        self.assertFalse({'references/runtime/prompt-writing-guide',
+                          'references/runtime/prompt-weighting',
+                          'references/runtime/reference-delivery',
+                          'references/runtime/generation-package'} & set(documents))
+        from knowledge_documents import DocumentReader
+        reader = DocumentReader(lambda name: (inputs.ROOT / name).read_bytes())
+        for path, document in documents.items():
+            for section in document['sections']:
+                self.assertEqual(section, reader.acquire(path).section(section['section_id']).metadata())
+
+    def test_changed_model_mapping_schema_and_unreadable_evidence_keep_broader_knowledge(self):
+        import production_target
+        from input_evidence import InputEvidence
+
+        def change_schema_type(value, files):
+            document = c.decode(files['target/provider-schema.json'])
+
+            def replace(value):
+                items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else []
+                for key, item in items:
+                    if type(item) is bool:
+                        value[key] = int(item)
+                        return True
+                    if type(item) is int and item in (0, 1):
+                        value[key] = bool(item)
+                        return True
+                    if replace(item):
+                        return True
+                return False
+
+            self.assertTrue(replace(document['schema']))
+            files['target/provider-schema.json'] = c.encoded(document)
+
+        edits = {
+            'model': lambda value, files: value['external']['request'].update(model='another:native-model'),
+            'mapping': lambda value, files: value['external']['image_input']['external_request'].update(
+                prompt_field=['differentPrompt']),
+            'syntax': lambda value, files: value['external']['image_input']['external_request'].update(
+                prompt_syntax={**value['external']['image_input']['external_request']['prompt_syntax'],
+                               'default': 'compel'}),
+            'schema': lambda value, files: files.update({'target/provider-schema.json': c.encoded({'schema': {}})}),
+            'schema-type': change_schema_type,
+            'evidence': lambda value, files: files.pop('target/model.json'),
+        }
+        for name, edit in edits.items():
+            with self.subTest(name=name), self.source.using():
+                reader = InputEvidence(self.root)
+                projected = production_target.project(self.current, self.current['authoring']['task'],
+                    self.root, reader, 'built', source=self.source)
+                edit(projected['choices'], projected['files'])
+                scope = inputs.projected_scope(self.root, projected, reader, 'built', basis=self.basis)
+                self.assertIn('retarget', scope['profiles'])
+                self.assertTrue('target' in scope['observed_changes'] or 'unknown' in scope['observed_changes'])
+                self.assertTrue(route_reading._knowledge_requirements({'authoring_scope': scope})['writing'])
+
+    def test_prompt_change_still_requires_writing_and_retention_review(self):
+        import production_target
+        current = copy.deepcopy(self.current)
+        current['external']['request']['positivePrompt'] = 'A changed synthetic figure.'
+        with self.source.using():
+            projected = production_target.project(current, current['authoring']['task'],
+                self.root, self.reader, 'built', source=self.source)
+            scope = inputs.projected_scope(self.root, projected, self.reader, 'built', basis=self.basis)
+        self.assertEqual(scope['observed_changes'], ['execution', 'rendition'])
+        self.assertEqual(scope['change_conflicts'], ['rendition'])
+        self.assertEqual(scope['profiles'], ['amend-execution', 'amend-rendition'])
+        self.assertTrue(route_reading._knowledge_requirements({'authoring_scope': scope})['writing'])
+
+    def test_compiled_binding_reopens_without_treating_managed_task_identity_as_a_control(self):
+        import image_input
+        import production_external_inputs
+        import production_target
+        task = copy.deepcopy(self.current['authoring']['task'])
+        prompt = self.current['authoring']['delivery']['content'].encode()
+        with self.source.using():
+            projected = production_target.project(self.current, task, self.root, self.reader,
+                                                   'built', source=self.source)
+            files, report = production_external_inputs.build(projected['choices']['external'], task,
+                self.reader, self.root, 'built', prompt, derived_files=projected['files'])
+            self.assertEqual(report['state'], 'materialized')
+            for path, raw in files.items():
+                destination = self.root / 'built' / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(raw)
+            binding = image_input.validate(c.decode(files['image-input.json']), self.root, prepare_host_call=True)
+            self.assertIn('taskUUID', binding['external_request']['request'])
+            (self.root / 'prepared-binding.json').write_bytes(c.encoded(binding))
+            (self.root / 'delivery.txt').write_bytes(prompt)
+            task.update(image_input='prepared-binding.json', work_basis='work-basis.json',
+                generation={'continuity': {'subject': 'one-off'}},
+                delivery={'path': 'delivery.txt', 'translation_notes': None})
+            first = reading_scope.from_task(self.root, task)
+            previous_id = binding['external_request']['request']['taskUUID']
+            adapter = image_input.external_transport(binding)
+            changed = adapter.prepare_external_task(binding['external_request']['request'])
+            self.assertNotEqual(changed['taskUUID'], previous_id)
+            self.assertEqual(adapter.editable_external_request(changed),
+                             adapter.editable_external_request(binding['external_request']['request']))
+            renewed = copy.deepcopy(binding)
+            renewed['external_request']['request'] = changed
+            (self.root / 'prepared-binding.json').write_bytes(c.encoded(renewed))
+            self.assert_transfer(reading_scope.from_task(self.root, task))
+            from production_diagnostics import ProductionError
+            for field, value, owner in [('model', 'different:native-model', 'target'),
+                    ('positivePrompt', 'A different synthetic figure.', 'rendition'),
+                    ('numberResults', 4, 'controls')]:
+                with self.subTest(field=field):
+                    altered = copy.deepcopy(binding)
+                    altered['external_request']['request'][field] = value
+                    if field == 'numberResults':
+                        altered['external_request']['count'] = value
+                    (self.root / 'prepared-binding.json').write_bytes(c.encoded(altered))
+                    if field == 'positivePrompt':
+                        with self.assertRaisesRegex(ValueError, 'external request text differs'):
+                            reading_scope.from_task(self.root, task)
+                        continue
+                    with self.assertRaises(ProductionError) as raised:
+                        reading_scope.from_task(self.root, task)
+                    self.assertIn(owner, str(raised.exception))
+        self.assert_transfer(first)
+
+
+class ExternalRenderingScopeTests(unittest.TestCase):
+    """Compare schema-valid applied documents through the public source projector."""
+
+    def setUp(self):
+        from production_authoring import blank
+        self.temporary = tempfile.TemporaryDirectory(prefix='cpb-external-render-scope-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        task = {'task_id': 'external-scope', 'production_id': 'external-scope',
+            'route': 'generation', 'features': [], 'artifact': 'image', 'execution': 'external',
+            'sources': [], 'criteria': [], 'direction': {'purpose': 'Synthetic source comparison.', 'basis': []}}
+        self.before = {'authoring_stage': 'rendition', 'authoring': blank(task),
+            'target': {'kind': 'catalog', 'model': 'synthetic:model', 'service': 'synthetic'},
+            'external': None, 'task_changes': {}, 'visual': None}
+        self.before['authoring']['delivery']['content'] = 'Synthetic object with continuous contours.'
+        self.initial_basis = authoring_work.begin_work(operation='compose',
+            request='Keep the selected treatment. Please use a portrait canvas.')['basis']
+        self.resolution = {'quote': 'Please use a portrait canvas.', 'width': 896, 'height': 1152}
+        self.intent = {'artifact_type': 'render-intent', 'execution_mode': 'text-to-image'}
+        self.finish = {**self.intent, 'preset': None, 'axes': {'linework': 'continuous contours'},
+            'presentation': 'single illustration',
+            'selection': {'chosen_by': 'user', 'reason': 'Synthetic declared treatment.'},
+            'prompt_expression': 'continuous contours', 'regional_overrides': []}
+
+    def apply(self, choices, basis, value, *, role='render-intent', pointer='', source='rendering'):
+        import image_input
+        import production_authoring_work
+        from state_protocol import read_schema, validate_against_schema
+        raw = c.encoded(value)
+        row = {'id': source, 'path': source + '.json', 'role': role, 'disposition': 'applied',
+            'locator': 'Selected complete document.', 'reason': 'Synthetic declared source.',
+            'applications': [{'id': source + '-selection', 'pointer': pointer, 'subjects': [], 'requirement': False}]}
+        basis = production_authoring_work.acquire_source_row(basis, row, raw)
+        choices, files, _ = production_authoring_work.project(basis, choices, '.')
+        for path, data in files.items():
+            selected = self.root / path
+            selected.parent.mkdir(parents=True, exist_ok=True)
+            selected.write_bytes(data)
+        selected = next(item for item in choices['authoring']['task']['sources'] if item['id'] == source)
+        document = c.decode((self.root / selected['path']).read_bytes())
+        image_input.validate_external_document(document, role)
+        render = document['render_intent'] if role == 'production-spec' else document
+        schema = read_schema(Path(__file__).resolve().parents[1] / 'schemas/render-intent.schema.json')
+        self.assertEqual(validate_against_schema(render, schema), [])
+        return choices, basis
+
+    def amend(self, before, acquired, *, retain=('finish', 'references'), change=('controls.parameters',)):
+        basis = authoring_work.begin_work(operation='amend', request=acquired['request'],
+            baseline=before, sources=acquired['sources'], applications=acquired['applications'],
+            subjects=acquired['subjects'], requirements=acquired['requirements'])['basis']
+        basis['change_scope'] = {'retain': list(retain), 'change': list(change)}
+        return basis
+
+    def compare(self, choices, basis, *, read_source=None):
+        return change_scope.evaluate(self.root, choices, choices['authoring']['task'], basis,
+                                     read_source=read_source)
+
+    def test_new_operation_and_resolution_source_preserves_unselected_finish(self):
+        basis = self.amend(self.before, self.initial_basis, retain=('finish', 'references', 'target'))
+        current, basis = self.apply(self.before, basis, {**self.intent, 'resolution_request': self.resolution})
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['controls.parameters'])
+        self.assertEqual(result['profiles'], ['amend-controls'])
+        self.assertEqual(result['change_conflicts'], [])
+        self.assertEqual(result['comparison_notices'], [])
+        basis['change_scope'] = {'retain': ['controls'], 'change': ['rendition']}
+        self.assertEqual(self.compare(current, basis)['change_conflicts'], ['controls'])
+
+    def test_operation_change_has_a_control_owner_without_reopening_finish(self):
+        before, acquired = self.apply(self.before, self.initial_basis, self.intent)
+        basis = self.amend(before, acquired)
+        current, basis = self.apply(before, basis, {**self.intent, 'execution_mode': 'image-to-image'})
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['controls.parameters'])
+        self.assertEqual(result['change_conflicts'], [])
+        basis['change_scope'] = {'retain': ['controls'], 'change': ['rendition']}
+        self.assertEqual(self.compare(current, basis)['change_conflicts'], ['controls'])
+
+    def test_applied_specification_changes_reach_their_actual_owners(self):
+        import production_spec
+        specification = production_spec.draft(model='synthetic:model', brief='Synthetic source comparison.',
+            subject='subject', kind='human', render_intent=self.finish)
+        specification['subjects'][0]['identity'] = {'name': 'Synthetic subject'}
+        before, acquired = self.apply(self.before, self.initial_basis, specification, role='production-spec')
+        cases = (
+            ('resolution', 'controls.parameters', 'finish',
+             lambda value: value['render_intent'].update(resolution_request=self.resolution)),
+            ('finish', 'controls.render-intent', 'finish',
+             lambda value: value['render_intent']['axes'].update(linework='broken contours')),
+            ('identity', 'definition', 'identity',
+             lambda value: value['subjects'][0]['identity'].update(name='Changed synthetic subject')),
+            ('depiction', 'depiction', 'depiction',
+             lambda value: value['scene'].update(environment='A synthetic stage.')),
+            ('target', 'target', 'target', lambda value: value.update(target_model='synthetic:other')),
+        )
+        for name, expected, retained, edit in cases:
+            with self.subTest(owner=name):
+                value = copy.deepcopy(specification)
+                edit(value)
+                basis = self.amend(before, acquired, retain=(retained, 'references'))
+                current, basis = self.apply(before, basis, value, role='production-spec')
+                result = self.compare(current, basis)
+                self.assertEqual(result['observed_changes'], [expected])
+                self.assertEqual(result['change_conflicts'], [] if name == 'resolution' else [retained])
+                self.assertEqual(result['comparison_notices'], [])
+
+    def test_editable_specification_supersedes_its_generated_template_path(self):
+        import production_spec
+        original = production_spec.draft(model='synthetic:model', brief='Synthetic source comparison.',
+            subject='subject', kind='human', render_intent=self.finish)
+        original['subjects'][0]['identity'] = {'name': 'Synthetic subject'}
+        self.before['authoring']['documents']['production_spec'] = copy.deepcopy(original)
+        retained = c.encoded(original)
+        (self.root / 'earlier-generated-spec.json').write_bytes(retained)
+        basis = self.amend(self.before, self.initial_basis,
+            retain=('identity', 'target', 'finish', 'references'), change=('depiction', 'rendition.prompt'))
+        current = copy.deepcopy(self.before)
+        current['authoring']['documents']['production_spec']['scene']['environment'] = 'A revised synthetic setting.'
+        current['authoring']['delivery']['content'] += ' Beside a copper railing.'
+        task = copy.deepcopy(current['authoring']['task'])
+        task['generation'] = {'production_spec': 'earlier-generated-spec.json'}
+        result = change_scope.evaluate(self.root, current, task, basis)
+        self.assertEqual(result['observed_changes'], ['depiction', 'rendition'])
+        self.assertEqual(result['profiles'], ['amend-depiction', 'amend-rendition'])
+        self.assertEqual(result['change_conflicts'], [])
+        self.assertEqual(result['comparison_notices'], [])
+        self.assertEqual((self.root / 'earlier-generated-spec.json').read_bytes(), retained)
+
+    def test_editable_specification_keeps_independent_applied_conflicts(self):
+        import production_spec
+        original = production_spec.draft(model='synthetic:model', brief='Synthetic source comparison.',
+            subject='subject', kind='human', render_intent=self.finish)
+        before, acquired = self.apply(self.before, self.initial_basis, original,
+                                      role='production-spec', source='independent-specification')
+        before['authoring']['documents']['production_spec'] = copy.deepcopy(original)
+        basis = self.amend(before, acquired, change=('depiction',))
+        current = copy.deepcopy(before)
+        current['authoring']['documents']['production_spec']['scene']['environment'] = 'A conflicting synthetic setting.'
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['unknown'])
+        self.assertEqual(result['profiles'], sorted(change_scope.PROFILES))
+        self.assertEqual(result['comparison_notices'][0]['cause'], 'selected-owner-unreadable')
+        self.assertIn('conflicting applied Production Specifications', result['comparison_notices'][0]['message'])
+
+    def test_source_pointer_uses_selected_bytes_and_retained_original(self):
+        before, acquired = self.apply(self.before, self.initial_basis,
+            {'intent': self.finish, 'unselected': 'original'}, pointer='/intent')
+        source = next(row for row in before['authoring']['task']['sources'] if row['id'] == 'rendering')
+        (self.root / source['path']).unlink()
+        (self.root / source['origin']['path']).unlink()
+        basis = self.amend(before, acquired)
+        current, basis = self.apply(before, basis,
+            {'intent': self.finish, 'unselected': 'changed sibling'}, pointer='/intent')
+        self.assertEqual(self.compare(current, basis)['observed_changes'], [])
+        current, basis = self.apply(current, basis,
+            {'intent': {**self.finish, 'resolution_request': self.resolution}, 'unselected': 'changed sibling'},
+            pointer='/intent')
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['controls.parameters'])
+        self.assertEqual(result['change_conflicts'], [])
+        self.assertEqual(result['comparison_notices'], [])
+
+    def test_supplied_reader_owns_current_source_bytes(self):
+        before, acquired = self.apply(self.before, self.initial_basis, self.finish)
+        basis = self.amend(before, acquired)
+        current, basis = self.apply(before, basis, {**self.finish, 'resolution_request': self.resolution})
+        source = next(row for row in current['authoring']['task']['sources'] if row['id'] == 'rendering')
+        captured = {source['path']: (self.root / source['path']).read_bytes()}
+        changed = {**self.finish, 'resolution_request': self.resolution, 'axes': {'linework': 'broken contours'}}
+        (self.root / source['path']).write_bytes(c.encoded(changed))
+        result = self.compare(current, basis, read_source=lambda path: captured[path])
+        self.assertEqual(result['observed_changes'], ['controls.parameters'])
+        self.assertEqual(result['change_conflicts'], [])
+        captured[source['path']] = c.encoded(changed)
+        result = self.compare(current, basis, read_source=lambda path: captured[path])
+        self.assertEqual(result['observed_changes'], ['controls.parameters', 'controls.render-intent'])
+        self.assertEqual(result['change_conflicts'], ['finish'])
+
+    def test_retained_source_hash_cannot_be_replaced_by_live_bytes(self):
+        before, _ = self.apply(self.before, self.initial_basis, self.finish)
+        basis = self.amend(before, self.initial_basis)
+        source = next(row for row in before['authoring']['task']['sources'] if row['id'] == 'rendering')
+        (self.root / source['path']).write_bytes(c.encoded({**self.intent, 'resolution_request': self.resolution}))
+        result = self.compare(before, basis)
+        self.assertEqual(result['observed_changes'], ['unknown'])
+        self.assertEqual(result['comparison_notices'][0]['cause'], 'selected-owner-unreadable')
+        self.assertIn('retained render-intent source differs from its acquired bytes',
+                      result['comparison_notices'][0]['message'])
+
+    def test_conflicting_applied_documents_remain_unresolved(self):
+        import image_input
+        import production_spec
+        specification = production_spec.draft(model='synthetic:model', brief='Synthetic source comparison.',
+            subject='subject', kind='human', render_intent=self.finish)
+        before, acquired = self.apply(self.before, self.initial_basis, specification,
+                                      role='production-spec', source='specification')
+        basis = self.amend(before, acquired)
+        current, basis = self.apply(before, basis, {**self.finish, 'axes': {'linework': 'broken contours'}})
+        with self.assertRaisesRegex(ValueError, 'differs from the applied Production Specification'):
+            image_input.external_render_intent(current['authoring']['task'], lambda path: (self.root / path).read_bytes())
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['unknown'])
+        self.assertIn('differs from the applied Production Specification', result['comparison_notices'][0]['message'])
+
+
 class RetainedAmendmentCompilationTests(unittest.TestCase):
     setUpClass = classmethod(adoption_cases.AdoptionTests.setUpClass.__func__)
     setUp = adoption_cases.AdoptionTests.setUp
@@ -713,10 +1363,10 @@ class StageCliTests(unittest.TestCase):
             'check', '--root', str(self.root), '--choices', path])
         return result.returncode, json.loads(result.stdout)
 
-    def draft(self, directory='work/draft', *, execution='authored'):
+    def draft(self, directory='work/draft', *, execution='authored', focus='supporting-setting'):
         return self.command('draft-inputs', '--route', 'development' if execution == 'authored' else 'generation',
             '--artifact', 'text' if execution == 'authored' else 'image', '--execution', execution,
-            '--operation', 'compose', '--request-file', self.request, '--focus', 'supporting-setting',
+            '--operation', 'compose', '--request-file', self.request, '--focus', focus,
             '--out-dir', directory)
 
     def choose(self, path, stage):
@@ -744,23 +1394,104 @@ class StageCliTests(unittest.TestCase):
                 for file in folder.rglob('*') if file.is_file() and file != self.root / path}
 
     def test_new_text_and_image_drafts_start_with_definition(self):
-        for execution in ('authored', 'external'):
-            with self.subTest(execution=execution):
-                drafted = self.draft('work/' + execution, execution=execution)
+        for execution, focus in (('authored', 'character'), ('external', 'character'),
+                                 ('authored', 'supporting-setting'), ('external', 'supporting-setting')):
+            with self.subTest(execution=execution, focus=focus):
+                self.request = fixtures.current_request(self.root,
+                    'Create a friendly adult wolf baker.' if focus == 'character'
+                    else 'Compose a synthetic scene of an empty workshop.')
+                drafted = self.draft('work/' + execution + '-' + focus, execution=execution, focus=focus)
                 choices = c.load(self.root / drafted['choices_file'])
                 self.assertEqual(choices['authoring_stage'], 'definition')
                 self.assertEqual(drafted['authoring_stage']['stage'], 'definition')
                 self.assertIsNone(choices['reading']['reading_key'])
                 self.assertFalse(drafted['external_effect'])
                 action = next(row for row in drafted['next_actions'] if row.get('operation') == 'read')
-                completed = self.invoke(action['argv'])
-                self.assertEqual(completed.returncode, 0, completed.stderr)
-                body, control = completed.stdout.rsplit('\n=== READING CONTROL ===\n', 1)
-                self.assertIn(' | body bytes ', body)
-                delivery = json.loads(control)
+                bodies = []
+                while action is not None:
+                    completed = self.invoke(action['argv'])
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    body, control = completed.stdout.rsplit('\n=== READING CONTROL ===\n', 1)
+                    self.assertIn(' | body bytes ', body)
+                    bodies.append(body)
+                    delivery = json.loads(control)
+                    action = delivery['next_action']
+                body = ''.join(bodies)
+                for section in ('choose-framing-from-the-intended-effect',
+                                'form-a-prompt-from-an-idea', 'record-the-production-direction'):
+                    self.assertIn('references/runtime/production-direction#' + section + ' | body bytes ', body)
                 self.assertEqual(delivery['progress']['remaining_bytes'], 0)
                 record = c.load(self.root / delivery['reading']['record'])
                 self.assertEqual(record['authoring_scope']['stage'], 'definition')
+                route_reading.validate_record_content(record)
+
+    def test_stage_actions_page_complete_sources_before_binding_the_reading(self):
+        self.process_boundary = True
+        path = self.draft(execution='external')['choices_file']
+        for stage in ('rendition', 'prepare'):
+            with self.subTest(stage=stage):
+                report = self.follow([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+                    'stage-inputs', '--root', str(self.root), '--choices', path, '--stage', stage, '--fresh-context'])
+                action = report['next_action']
+                self.assertEqual(action['args']['page-bytes'], 'auto')
+                choices_before = c.load(self.root / path)
+                bodies, pages = {}, 0
+                while action is not None:
+                    completed = self.invoke(action['argv'])
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    text, control = completed.stdout.encode('utf-8').rsplit(b'\n=== READING CONTROL ===\n', 1)
+                    page_bytes = 0
+                    for match in re.finditer(rb'^=== ([^\n]+) \| body bytes (\d+):(\d+) ===\n', text, re.M):
+                        source, start, end = match.groups()
+                        existing = bodies.setdefault(source.decode('utf-8'), bytearray())
+                        self.assertEqual(len(existing), int(start))
+                        size = int(end) - int(start)
+                        existing.extend(text[match.end():match.end() + size])
+                        page_bytes += size
+                    self.assertGreater(page_bytes, 0)
+                    self.assertLessEqual(page_bytes, route_reading.DEFAULT_PAGE_BYTES)
+                    delivery = json.loads(control)
+                    pages += 1
+                    self.assertEqual(delivery['reading_context'], report['reading_context']['id'])
+                    self.assertEqual(delivery['progress']['reused_bytes'], 0)
+                    self.assertEqual(delivery['progress']['delivered_bytes'], sum(map(len, bodies.values())))
+                    action = delivery['next_action']
+                    current = c.load(self.root / path)
+                    self.assertEqual(current['authoring'], choices_before['authoring'])
+                    if delivery['progress']['remaining_bytes']:
+                        self.assertIsNone(delivery['reading'])
+                        self.assertIsNone(current['reading']['reading_key'])
+                        self.assertIsNotNone(action)
+                    else:
+                        self.assertIsNotNone(delivery['reading'])
+                        self.assertTrue(delivery['choices_binding']['bound'])
+                        self.assertEqual(current['reading']['reading_key'], delivery['reading']['key'])
+                        self.assertIsNone(action)
+                self.assertGreater(pages, 1)
+                snapshot = c.load(self.root / 'work/reading-snapshots' / delivery['snapshot'] / 'snapshot.json')
+                expected = {}
+                for source in snapshot['bodies']:
+                    name = (source['document_id'] + '#' + source['section_id']
+                            if source['kind'] == 'document-section' else source.get('path', source['kind']))
+                    expected[name] = (source['size'], source['sha256'])
+                self.assertEqual({name: (len(body), c.digest(bytes(body))) for name, body in bodies.items()}, expected)
+                self.assertEqual(delivery['progress']['required_bytes'], sum(map(len, bodies.values())))
+                route_reading.validate_record_content(c.load(self.root / delivery['reading']['record']))
+
+        report = self.follow([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+            'stage-inputs', '--root', str(self.root), '--choices', path, '--stage', 'rendition', '--fresh-context',
+            '--page-bytes', '12000', '--host-page-bytes', '6000'])
+        action = report['next_action']
+        for option, value in (('--page-bytes', '12000'), ('--host-page-bytes', '6000')):
+            self.assertEqual(action['argv'][action['argv'].index(option) + 1], value)
+        completed = self.invoke(action['argv'])
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        text, control = completed.stdout.rsplit('\n=== READING CONTROL ===\n', 1)
+        delivery = json.loads(control)
+        self.assertEqual(delivery['progress']['delivered_bytes'], 6000)
+        self.assertIsNone(delivery['reading'])
+        continued = delivery['next_action']['argv']
+        self.assertEqual(continued[continued.index('--page-bytes') + 1], '6000')
 
     def test_rendition_delivers_revision_guidance_for_compose_from_run(self):
         task = self.direct_task()
@@ -794,14 +1525,20 @@ class StageCliTests(unittest.TestCase):
         path = drafted['choices_file']
         original = self.sources(path)
         indexed = self.follow([sys.executable, str(inputs.ROOT / 'scripts/execution_routes.py'),
-            'read', '--root', str(self.root), '--choices', path, '--page-bytes', '1000000'])
+            'read', '--root', str(self.root), '--choices', path, '--page-bytes', '1000000', '--fresh-context'])
         self.assertEqual(indexed['mode'], 'index')
         section = self.follow([*indexed['section_selection']['argv'],
                                '--section', indexed['index'][0]['selector']])
         self.assertEqual(section['mode'], 'section')
         self.assertIsNone(section['actions']['continue'])
         self.assertGreater(section['progress']['remaining_bytes'], 0)
-        inspected = self.command('inspect-inputs', '--choices', path)
+        unselected = self.command('inspect-inputs', '--choices', path)
+        former_page = next(row for row in unselected['readings'] if row['snapshot'] == indexed['snapshot'])
+        restarted = former_page['next_actions'][0]['argv']
+        self.assertIn('--restart', restarted)
+        self.assertIn('--fresh-context', restarted)
+        self.assertNotIn(indexed['reading_context'], restarted)
+        inspected = self.command('inspect-inputs', '--choices', path, '--reading-context', indexed['reading_context'])
         retained = next(row for row in inspected['readings'] if row['snapshot'] == indexed['snapshot'])
         completed = self.follow(retained['next_actions'][0]['argv'])
         self.assertEqual(completed['mode'], 'all')
@@ -813,6 +1550,66 @@ class StageCliTests(unittest.TestCase):
         record = c.load(self.root / completed['reading']['record'])
         route_reading.validate_record_content(record)
         self.assertEqual(self.sources(path), original)
+
+    def test_prepare_repair_carries_explicit_context_until_bodies_are_bound(self):
+        self.process_boundary = True
+        self.direct_task()
+        draft = self.command('draft-inputs', '--task', 'task.json', '--operation', 'compose',
+            '--request-file', self.request, '--focus', 'supporting-setting', '--out-dir', 'work/ready',
+            '--stage', 'rendition')
+        path = draft['choices_file']
+
+        def deliver(action):
+            bodies = {}
+            while True:
+                result = self.invoke(action['argv'])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                text, control = result.stdout.encode('utf-8').rsplit(b'\n=== READING CONTROL ===\n', 1)
+                for match in re.finditer(rb'^=== ([^\n]+) \| body bytes (\d+):(\d+) ===\n', text, re.M):
+                    source, start, end = match.groups()
+                    existing = bodies.setdefault(source.decode('utf-8'), bytearray())
+                    self.assertEqual(len(existing), int(start))
+                    existing.extend(text[match.end():match.end() + int(end) - int(start)])
+                delivery = json.loads(control)
+                if delivery['reading'] is not None:
+                    self.assertTrue(delivery['choices_binding']['bound'], delivery)
+                    self.assertEqual(delivery['progress']['remaining_bytes'], 0)
+                    self.assertEqual(delivery['progress']['delivered_bytes'], sum(map(len, bodies.values())))
+                    return delivery, bodies
+                action = delivery['next_action']
+
+        writing = self.command('inspect-inputs', '--choices', path, '--fresh-context', '--page-bytes', '16000')
+        first, known = deliver(writing['fresh_context_action'])
+        context = writing['reading_context']['id']
+        self.assertEqual(first['reading_context'], context)
+        original = self.sources(path)
+        prepare = [sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'), 'prepare',
+                   '--root', str(self.root), '--choices', path]
+        early = self.invoke([*prepare, '--reading-context', context, '--page-bytes', '16000'])
+        self.assertNotEqual(early.returncode, 0)
+        blocked = json.loads(early.stdout)
+        self.assertEqual(blocked['next_action']['stage'], 'prepare')
+        self.assertEqual(blocked['next_action']['args']['reading-context'], context)
+        for view in (blocked, c.load(self.root / blocked['full_report'])):
+            diagnostic = next(row for row in view['diagnostics'] if row['code'] == 'TARGET_GUIDANCE_REQUIRED')
+            self.assertIn('next_action', diagnostic['required_action'])
+        stage = self.follow(blocked['next_action']['argv'])
+        self.assertEqual(stage['authoring_stage']['stage'], 'prepare')
+        self.assertEqual(stage['next_action']['args']['reading-context'], context)
+        continued, delta = deliver(stage['next_action'])
+        self.assertEqual(continued['reading_context'], context)
+        self.assertGreater(continued['progress']['reused_bytes'], 0)
+
+        reopened = self.command('inspect-inputs', '--choices', path, '--fresh-context', '--page-bytes', '16000')
+        fresh, all_bodies = deliver(reopened['fresh_context_action'])
+        self.assertNotEqual(fresh['reading_context'], context)
+        self.assertEqual(fresh['progress']['reused_bytes'], 0)
+        self.assertEqual(fresh['progress']['delivered_bytes'], continued['progress']['required_bytes'])
+        self.assertEqual(delta, {source: body for source, body in all_bodies.items() if known.get(source) != body})
+        self.assertTrue(delta)
+        self.assertEqual(self.sources(path), original)
+        saved = self.follow([*prepare, '--reading-context', fresh['reading_context'], '--view', 'full'])
+        self.assertTrue(saved['formal_run_created'])
 
     def test_stage_transitions_keep_sources_and_only_clear_a_changed_stage_key(self):
         drafted = self.draft()
@@ -986,6 +1783,7 @@ class StageCliTests(unittest.TestCase):
     def test_registered_runtime_survives_stage_and_fresh_read_then_prepares_current_choices(self):
         self.process_boundary = True
         from catalog_retrieval import runtime
+        from production_input_adapters import runtime_arguments, runtime_settings
         case = cases.create(self.base / 'model-studio', self.base / 'selected-runtime')
         self.root = case['root']
         settings = case['settings']
@@ -1009,7 +1807,8 @@ class StageCliTests(unittest.TestCase):
         report = self.choose(path, 'prepare')
         self.assertEqual(report['authoring_stage']['stage'], 'prepare')
         action = report['fresh_context_action']
-        for name, value in arguments.items():
+        resolved_arguments = runtime_arguments(runtime_settings(arguments))
+        for name, value in resolved_arguments.items():
             self.assertEqual(action['args'][name], value)
         indexed = self.follow([*action['argv'], '--view', 'json'])
         self.assertEqual(indexed['metadata']['model']['id'], case['model'])
@@ -1021,7 +1820,7 @@ class StageCliTests(unittest.TestCase):
         self.store_key(path, result['reading']['key'])
         inspected = self.command('inspect-inputs', '--choices', path)
         prepare = next(item for item in inspected['next_actions'] if item.get('command') == 'prepare')
-        for name, value in arguments.items():
+        for name, value in resolved_arguments.items():
             self.assertEqual(prepare['args'][name], value)
         completed = self.follow([*prepare['argv'], '--view', 'full'])
         self.assertTrue(completed['ok'], completed)

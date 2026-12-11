@@ -58,19 +58,52 @@ IDENTITY_GAPS = {
 
 def _task(root: Path, path: str | None, reader: InputEvidence, *,
           from_run: str | None = None, read_run=None,
-          operation: str = 'inspect-inputs') -> tuple[dict, dict, dict, dict | None]:
+          operation: str = 'inspect-inputs', selections: dict | None = None,
+          runtime_arguments: dict | None = None) -> tuple[dict, dict, dict, dict | None]:
     if (path is None) == (from_run is None):
         raise ValueError('select one task file or source run')
     saved = _source_run(root, from_run, read_run=read_run) if from_run is not None else None
     if saved is None:
         ref = reader.select(path)
         value = reader.json(ref)
+        import work_ledger
+        if isinstance(value, dict) and isinstance(value.get('task_id'), str):
+            try:
+                work_path = work_ledger.task_path(root, value['task_id'])
+            except ValueError:
+                work_path = None
+            if work_path is not None and (root / path).resolve() == work_path.resolve():
+                from cli_invocation import python_argv, shown
+                if operation == 'draft-inputs':
+                    declared = dict(selections or {})
+                    if declared.get('new-task') is None and declared.get('task-id') is None:
+                        declared['task-id'] = value['task_id']
+                    action = input_preflight._rebuild_action(root, {}, selections=declared,
+                                                            runtime_arguments=runtime_arguments)
+                    repair = ('Omit the work ledger file from --task. The returned action retains the '
+                        'declared work selection; complete any unanswered selections in ' + action['shown'] + '.')
+                else:
+                    argv = python_argv(ROOT / 'scripts/work_ledger.py', '--studio', str(root),
+                                       'show', '--task-id', value['task_id'], '--view', 'full')
+                    action = {'operation': 'show-work', 'argv': argv, 'shown': shown(argv),
+                              'external_effect': False}
+                    repair = 'Inspect this work and its current continuation with ' + action['shown'] + '.'
+                raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                    'The selected file is a work ledger task. --task selects an authored production task JSON; '
+                    '--task-id selects the work that owns a draft.', phase='authoring', file=path,
+                    pointer='/task_id', cause='wrong-input-owner',
+                    current_operation=operation, selected_input={'file': path, 'task_id': value['task_id']},
+                    repair_owner={'kind': 'invocation', 'option': '--task'}, repair_action=action,
+                    required_action=repair + ' Preserve the work ledger file unchanged.',
+                    guidance={'document_path': input_preflight.GUIDE,
+                              'schema': input_preflight.TASK_SCHEMA})
     else:
         value = copy.deepcopy(saved['task'])
         ref = {'run': from_run, 'input_sha256': saved['input_sha256']}
     input_preflight.require_shape(value, schema_path=input_preflight.TASK_SCHEMA,
         file=path if saved is None else saved['task_path'], root=root,
-        operation=operation, source_run=from_run)
+        operation=operation, source_run=from_run, selections=selections,
+        runtime_arguments=runtime_arguments)
     for name in ('task_id', 'route'):
         c.text(value.get(name), 'task.' + name)
     features = value.get('features')
@@ -504,15 +537,17 @@ def _validation_choices(root: Path, task: dict, reader: InputEvidence, saved: di
 
 
 def _reading_action(root: Path, task: dict, choices: dict, runtime_arguments: dict | None = None, *,
-                    choices_path: str | None = None, authoring_scope: dict | None = None) -> dict:
+                    choices_path: str | None = None, authoring_scope: dict | None = None,
+                    fresh_context: bool = False) -> dict:
     """Show the current stage's selected originals to the author."""
     root = c._root(root)
-    from cli_invocation import python_argv, shown
     operation = (reading_scope.operation((authoring_scope or {}).get('stage') or reading_scope.stage(choices, task),
                                         task['execution']) if 'authoring_stage' in choices or authoring_scope is not None
                  else 'author' if task['execution'] == 'authored' else 'prepare')
-    args = {'root': str(root), 'operation': operation, 'execution': task['execution'], 'all': True, 'view': 'text',
+    args = {'root': str(root), 'operation': operation, 'execution': task['execution'],
             'feature': task['features'], **(runtime_arguments or {})}
+    if fresh_context:
+        args['fresh-context'] = True
     if choices_path is not None and 'authoring_stage' in choices:
         args['choices'] = choices_path
         args['bind-choices'] = True
@@ -525,17 +560,7 @@ def _reading_action(root: Path, task: dict, choices: dict, runtime_arguments: di
             args['service'] = selected['service']
     elif selected.get('kind') == 'external' and (selected.get('model') or {}).get('prompt_dialect'):
         args['dialect'] = selected['model']['prompt_dialect']
-    argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', task['route'])
-    for name, value in args.items():
-        if isinstance(value, bool):
-            if value:
-                argv.append('--' + name)
-            continue
-        for item in value if isinstance(value, list) else [value]:
-            argv.extend(('--' + name, str(item)))
-    return {'operation': 'read', 'script': 'scripts/execution_routes.py', 'args': args,
-            'positional': [task['route']], 'argv': argv, 'shown': shown(argv),
-            'external_effect': False}
+    return route_reading.reading_action(task['route'], args)
 
 
 def _guidance_gap(root: Path, task: dict, choices: dict, projected: dict,
@@ -663,21 +688,22 @@ def reading_choice_identity(choices: dict) -> str:
 
 
 def bind_reading(root: Path, choices_path: str, issued: dict, *, expected_choices_sha256: str,
-                 ledger: Path, source_root: Path = ROOT) -> dict:
+                 ledger: Path, source_root: Path = ROOT, reading_context: str | None = None) -> dict:
     """Apply one complete current reading to the exact unchanged editable owner."""
     path = c.local(root, choices_path)
     record = route_reading.draft_record(issued)
-    from cli_invocation import python_argv, shown
+    from cli_invocation import python_argv
     argv = python_argv(ROOT / 'scripts/production_workflow.py', 'inspect-inputs',
                        '--root', str(root), '--choices', choices_path)
-    repair = {'command': 'inspect-inputs', 'argv': argv,
-              'reason': 'Inspect this current editable owner and follow its complete reading action.'}
+    repair = route_reading.decorate_context({'command': 'inspect-inputs', 'argv': argv,
+        'reason': 'Inspect this current editable owner and follow its required reading action.'},
+        reading_context=reading_context)
     with c.file_lock(path):
         raw = c.read(path)
         choices = read_choices(c.decode(raw), file=choices_path, root=root)
         if reading_choice_identity(choices) != expected_choices_sha256:
             return {'bound': False, 'choices': choices_path, 'reason': 'choices-changed',
-                'required_action': shown(argv) + '. Follow its current --bind-choices reading action. '
+                'required_action': 'Run next_action and follow its current --bind-choices reading action. '
                     'The completed reading remains available; no changed authored choices were overwritten.',
                 'next_action': repair}
         scope, task, observed = reading_scope.from_choices(root, choices_path, include_choices=True)
@@ -691,7 +717,7 @@ def bind_reading(root: Path, choices_path: str, issued: dict, *, expected_choice
         except (route_reading.ReadingSourcesChanged, ValueError) as exc:
             return {'bound': False, 'choices': choices_path, 'reason': 'reading-scope-changed',
                 'message': str(exc),
-                'required_action': shown(argv) + '. Follow its current --bind-choices reading action; '
+                'required_action': 'Run next_action and follow its current --bind-choices reading action. '
                     'the completed earlier reading and authored files remain intact.', 'next_action': repair}
         # Keep the key usable by the actual input owner even when this delivery
         # selected a separate ledger. The original exact issuance is preserved.
@@ -713,13 +739,14 @@ def _destination(root: Path, out_dir: str) -> Path:
 
 
 def _publish(root: Path, out_dir: str, files: dict[str, bytes], *,
-             reader: InputEvidence, before_publish=None) -> None:
+             reader: InputEvidence, before_publish=None, task_id: str | None = None) -> None:
     """Publish a complete directory only after every captured source still matches."""
     from publication_artifacts import StagedArtifacts
-    target = _destination(root, out_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix='.production-inputs-', dir=target.parent))
+    stage = None
     try:
+        target = _destination(root, out_dir)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix='.production-inputs-', dir=target.parent))
         artifacts = StagedArtifacts(stage)
         for name, raw in files.items():
             artifacts.write(name, raw)
@@ -740,8 +767,13 @@ def _publish(root: Path, out_dir: str, files: dict[str, bytes], *,
             if before_publish is not None:
                 before_publish()
         c.publish_directory(stage, target)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        if task_id is None:
+            raise
+        from production_authoring_state import input_publication_error
+        raise input_publication_error(root, task_id, out_dir, exc) from exc
     finally:
-        if stage.exists():
+        if stage is not None and stage.exists():
             shutil.rmtree(stage)
 
 
@@ -770,6 +802,17 @@ def _staged_files(root: Path, out_dir: str, files: dict[str, bytes], *, reader=N
 
         with c.staged_inputs(root, out_dir, stage, on_resolve=materialize):
             yield reader
+
+
+def projected_scope(root: Path, projected: dict, reader, out_dir: str, *,
+                    basis: dict | None = None, context: dict | None = None,
+                    selected_stage: str | None = None) -> dict:
+    """Compare the target owner's current projection and its exact virtual files."""
+    with _staged_files(root, out_dir, projected['files'], reader=reader) as selected:
+        def read(path):
+            return selected.read(selected.select(path))
+        return reading_scope.selection(root, projected['choices'], projected['task'],
+            basis=basis, context=context, selected_stage=selected_stage, read_source=read)
 
 
 def _captured_image_source(root: Path, run: str, candidate: str | None) -> dict:
@@ -855,7 +898,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         raise ValueError('A change scope requires amend of an existing --task or --from-run input.')
     if stage is not None and stage not in reading_scope.STAGES:
         raise ValueError('select an authoring stage: ' + ', '.join(reading_scope.STAGES))
-    constructor_actions = _constructor_identity_actions(root, out_dir, {
+    constructor_selections = {
         'task': task_path, 'from-run': from_run, 'choices': source_choices,
         'request-file': request_file, 'apply-source': apply_sources, 'focus': focus,
         'task-id': task_id, 'new-task': new_task, 'route': route, 'artifact': artifact,
@@ -863,7 +906,8 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         'source-image': source_image, 'scale': scale, 'purpose': purpose,
         'source-run': source_run, 'source-candidate': source_candidate,
         'edit-character': edit_character, 'edit-slot': edit_slot, 'stage': stage,
-    }, runtime_arguments)
+    }
+    constructor_actions = _constructor_identity_actions(root, out_dir, constructor_selections, runtime_arguments)
     reader = InputEvidence(root)
     initial = task_path is None and from_run is None and source_choices is None
     candidate = None
@@ -906,7 +950,8 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
                          if candidate_run is not None else {'initial': True, 'task_id': candidate_task['task_id']})
         selected_source = (candidate_task, None, candidate_ref, candidate_run)
     else:
-        selected_source = _task(root, task_path, reader, from_run=from_run, operation='draft-inputs') if not initial else None
+        selected_source = _task(root, task_path, reader, from_run=from_run, operation='draft-inputs',
+            selections=constructor_selections, runtime_arguments=runtime_arguments) if not initial else None
     import production_authoring_state
     import work_ledger
     # Work this call opens. The draft is built for its reserved ID first; the
@@ -915,16 +960,14 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
     if new_task is not None:
         if task_id is not None:
             raise ValueError('select --new-task or --task-id, not both')
-        if initial and source_result is None and edit is None:
-            raise ValueError('--new-task reopens a selected task or run; start initial work with work_ledger begin')
         opening = (c.text(new_task, 'new work goal'),
                    production_edit_inputs.STEPS if edit is not None else
-                   ['Prepare the requested revision.', 'Assess and finish the selected result.'])
+                   ['Prepare the requested input.', 'Assess and finish the selected result.'])
     elif edit is not None and task_id is None and production_authoring_state.active_task_id(root) is None:
         raise ProductionError('INPUT_CONSISTENCY_ERROR', 'No work task is open for the edit.', phase='authoring',
             guidance=production_edit_inputs.GUIDE,
-            required_action='Add --new-task GOAL with the requested edit as its goal; the task opens when the draft '
-                            'is published. A refused command opens no work.')
+            required_action='Add --new-task GOAL with the requested edit as its goal. The existing work owner '
+                            'registers the prepared draft before publishing it and retains its recovery if publication fails.')
     elif not initial and task_id is not None:
         if production_authoring_state.active_task_id(root)!=task_id:
             raise ValueError('--task-id must select the current open work task when reopening inputs')
@@ -962,7 +1005,21 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             work_ledger.begin(root, *opening, task_id=task_id)
     if initial:
         if route is None:
-            raise ValueError('select --route for initial production authoring')
+            from cli_invocation import shown
+            action = copy.deepcopy(constructor_actions['repair'])
+            action['argv'] += ['--route', '<route>']
+            action.update(shown=shown(action['argv']), requires_author_input=True,
+                          unanswered_selections=['route'])
+            available = sorted(c.load(ROOT / execution_routes.MANIFEST)['routes'])
+            raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                'Initial production authoring requires an explicit --route selection.',
+                phase='authoring', cause='missing-route-selection',
+                repair_owner={'kind': 'invocation', 'option': '--route'},
+                repair_action=action, available_routes=available,
+                required_action='Choose the route for this request from ' + ', '.join(available) +
+                    ' and replace <route> in ' + action['shown'] +
+                    '. The other declared inputs are retained; no work task or draft has been opened.',
+                guidance={'document_path': 'SKILL.md#choose-a-runtime-path'})
         task = authoring.seed(route=route, artifact=artifact or ('image' if route == 'upscale' else 'text'),
                               execution=execution or ('dispatcher' if route == 'upscale' else 'authored'),
                               task_id=task_id or production_authoring_state.active_task_id(root), features=features)
@@ -1160,6 +1217,8 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             file=task_path or (saved or {}).get('task_path'), out_dir=out_dir,
             actions=constructor_actions)
         projected = production_target.project(resolved, chosen, root, projected_reader, out_dir)
+        current_scope = projected_scope(root, projected, projected_reader, out_dir,
+            basis=work_basis, context={'derived_from': {'source_run': saved}})
         gaps = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
     if empty_delivery and not any(row['field'] == 'authoring.delivery.content' for row in gaps):
@@ -1168,8 +1227,6 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         choices_path=(Path(out_dir) / 'choices.json').as_posix(), locations=locations)
     gaps.extend(item for item in projected['unresolved'] if item not in gaps)
     gaps.extend(_target_gaps(choices, chosen, projected))
-    current_scope = reading_scope.selection(root, resolved, chosen, basis=work_basis,
-        context={'derived_from': {'source_run': saved}})
     gaps.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
         choices_path=(Path(out_dir) / 'choices.json').as_posix(), authoring_scope=current_scope))
     gaps = authoring.locate_unresolved(gaps, locations)
@@ -1224,7 +1281,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
                 stage=choices['authoring_stage'], source_image=source_image, scale=scale, purpose=purpose,
                 change_scope=change_scope)))
     _publish(root, out_dir, {**editable,'choices.json': c.encoded(choices),
-                            'context.json': context_raw}, reader=reader)
+                            'context.json': context_raw}, reader=reader, task_id=task['task_id'])
     production_authoring_state.published_draft(root, task, out_dir)
     return {**result, 'choices_file': (Path(out_dir) / 'choices.json').as_posix(),
             'context_file': (Path(out_dir) / 'context.json').as_posix()}
@@ -1467,7 +1524,8 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
             out_dir=out_dir, actions=constructor_actions)
         identity = _identity_view(root, task, projected_reader, saved=saved, choices=choices, basis=work_basis)
         projected = production_target.project(resolved, task, root, projected_reader, out_dir)
-        scope = reading_scope.selection(root, resolved, task, basis=work_basis, context={'derived_from': origin})
+        scope = projected_scope(root, projected, projected_reader, out_dir,
+            basis=work_basis, context={'derived_from': origin})
         gaps = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix()) + file_gaps
         gaps.extend(projected['unresolved'])
@@ -1517,7 +1575,8 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
             execution=execution, features=features, model=model, service=service,
             stage=choices['authoring_stage'], source_image=source_image, scale=scale, purpose=purpose,
             change_scope=change_scope))
-    _publish(root, out_dir, {**files, 'choices.json': c.encoded(choices), 'context.json': raw}, reader=reader)
+    _publish(root, out_dir, {**files, 'choices.json': c.encoded(choices), 'context.json': raw},
+             reader=reader, task_id=task['task_id'])
     continuation = state.published_draft(root, task, out_dir)
     if continuation is not None:
         result['plan_continuation'] = continuation
@@ -2038,7 +2097,8 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
             current_sources=choices.get('authoring') is not None or 'sources' in choices['task_changes'])
         context_path = (Path(choices_path).parent / 'context.json').as_posix()
         context = c.decode(reader._decode(reader.snapshots[context_path]))
-        current_scope = reading_scope.selection(root, choices, task, basis=current_basis, context=context)
+        current_scope = projected_scope(root, projected, reader,
+            (Path(choices_path).parent / 'view').as_posix(), basis=current_basis, context=context)
         unresolved=_unresolved(projected['choices'],task,root=root,runtime_arguments=runtime_arguments,choices_path=choices_path)+gaps
         unresolved.extend(item for item in projected['unresolved'] if item not in unresolved)
         unresolved.extend(_target_gaps(choices, task, projected))
@@ -2126,8 +2186,6 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     task = _chosen_task(base_task, choices)
     context_path = (Path(choices_path).parent / 'context.json').as_posix()
     context = c.decode(reader._decode(reader.snapshots[context_path]))
-    final_scope = (reading_scope.selection(root, choices, task, basis=current_basis, context=context,
-                                          selected_stage='prepare') if 'authoring_stage' in choices else None)
     _retained_identity_sources(root, task, choices_path, reader, choices)
     basis = _authored_basis(root, task, base_task, reader, saved,
         current_sources=choices.get('authoring') is not None or 'sources' in choices['task_changes'])
@@ -2138,6 +2196,8 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
             task_path=task_path, from_run=from_run, choices_path=choices_path, runtime_arguments=runtime_arguments)
     projected = production_target.project(choices, task, root, reader, out_dir,
         source=runtime_inputs.runtime if runtime_inputs is not None else None)
+    final_scope = (projected_scope(root, projected, reader, out_dir, basis=current_basis,
+        context=context, selected_stage='prepare') if 'authoring_stage' in choices else None)
     choices['target'] = copy.deepcopy(projected['choices']['target'])
     missing = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
         choices_path=choices_path)+file_gaps
@@ -2155,13 +2215,13 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
                 advance = production_authoring_state._action(root, 'inspect-inputs',
                     '--choices', choices_path, *production_authoring_state._arguments(runtime_arguments or {}),
                     reason='Resolve the named authored choices in their current stage before final input binding.')
-                instruction = ('Continue the named incomplete choices in their current stage with ' + advance['shown'] +
-                    '. Final input-binding guidance is still required after the content is complete.')
+                instruction = ('Run the returned next_action to continue the incomplete choices in their current stage. '
+                    'Complete final input guidance after resolving those choices.')
             else:
                 advance = next(item for item in reading_scope.actions(root, choices_path,
                     reading_scope.stage(choices, task), runtime_arguments) if item['stage'] == 'prepare')
-                instruction = ('Continue the completed authored content at prepare with ' + advance['shown'] +
-                    ', then read its current input-binding contract and select the issued reading key.')
+                instruction = ('Run the returned next_action to select the prepare stage. Follow its reading action '
+                    'to read the current input-binding contract and bind the issued key to these choices.')
             actions = [advance]
             for item in missing:
                 if item['field'].startswith('reading'):
@@ -2249,11 +2309,17 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
     if choices['external'] is not None:
         if delivery is None:
             delivery = reader.read(reader.select(copied_task['delivery']['path']))
+        prompt_source = locations.get('authoring.delivery')
+        if prompt_source is None and authored_delivery is not None:
+            prompt_source = {'file': choices_path, 'pointer': ['authoring', 'delivery', 'content']}
+        from production_external_inputs import request_source_location
+        request_source = request_source_location(choices['external'], reader,
+            {'file': choices_path, 'pointer': ['external', 'request']})
         external_derived_files = dict(encoded)
         with _staged_files(root, out_dir, target_files):
             external_files, external_context = adapters.build_external(
                 material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                derived_files=external_derived_files)
+                derived_files=external_derived_files, prompt_source=prompt_source, request_source=request_source)
         encoded.update(external_files)
         if 'image-input.json' in external_files:
             copied_task['image_input'] = (Path(out_dir) / 'image-input.json').as_posix()
@@ -2281,28 +2347,60 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
             with _staged_files(root, out_dir, target_files):
                 current_files, current_context = adapters.build_external(
                     material_choices['external'], copied_task, reader, root, out_dir, delivery,
-                    derived_files=external_derived_files)
+                    derived_files=external_derived_files, prompt_source=prompt_source, request_source=request_source)
             if current_files != external_files or current_context != external_context:
                 raise ValueError('selected external input changed during construction')
     if identity_gaps or (external_context is not None and external_context.get('unresolved')):
         # The canonical carriers are useful authored-work output. Their actual
         # upload is still missing, so publish them without an executable task.
         encoded['input-snapshots.json'] = c.encoded(reader.snapshots)
+        unresolved = copy.deepcopy((external_context or {}).get('unresolved', [])) + identity_gaps
+        next_actions = []
+        for issue in unresolved:
+            carrier = issue.get('carrier')
+            reference = issue.get('reference')
+            if carrier is not None and reference is not None:
+                from production_external_inputs import upload_actions
+                navigation = upload_actions(root, choices_path, reference, carrier['path'], carrier['sha256'])
+                if publish or choices['external'].get('reference_delivery') is None:
+                    issue['upload'] = navigation
+                    next_action = navigation['payload_action']
+                    required_action = (f"Follow next_action to acquire {json.dumps(carrier['path'])} for reference {json.dumps(reference)} "
+                        f"and complete {issue['field']}. Use its actual provider "
+                        'upload interface, save the unaltered response at upload.response_file, then run upload.record_action.')
+                else:
+                    from cli_invocation import python_argv, shown
+                    carrier_output = (Path(choices_path).parent / 'carrier-inputs').as_posix()
+                    argv = python_argv(ROOT / 'scripts/production_workflow.py', 'build-inputs',
+                        '--root', str(root), '--choices', choices_path, '--out-dir', carrier_output)
+                    next_action = {'operation': 'build-inputs', 'command': 'build-inputs',
+                        'argv': argv, 'shown': shown(argv), 'external_effect': False,
+                        'reason': 'Materialize the selected canonical carriers. The result gives their exact upload and response-recording actions.'}
+                    issue['upload'] = {'state': 'carrier-materialization-required', 'reference': reference}
+                    required_action = (f"Run next_action to materialize {json.dumps(carrier['path'])} for reference {json.dumps(reference)} "
+                        f"and complete {issue['field']}. Continue with "
+                        'the resulting exact payload and response-recording actions.')
+                issue.update(next_action=next_action, next_actions=[next_action],
+                             required_action=required_action)
+            for next_action in issue.get('next_actions', []):
+                if next_action not in next_actions:
+                    next_actions.append(next_action)
         result = {'state': 'draft', 'ok': False,
                   'inputs': {Path(name).stem: {'path': (Path(out_dir) / name).as_posix(),
                              'sha256': c.digest(raw)} for name, raw in encoded.items()},
-                  'unresolved': (external_context or {}).get('unresolved', []) + identity_gaps,
+                  'unresolved': unresolved,
                   'execution_ready': False,
                   'request_state': (external_context or {}).get('state', 'identity-choices-required'),
                   'derived_from': {'task': task_ref, 'choices': choices_ref,
                                    'source_run': saved, 'sources': sorted(reader.read_paths)},
                   'external_input': external_context,
                   **({'identity_coverage': identity} if identity is not None else {}),
-                  'next_actions': [{'operation': 'edit-choices', 'args': {'path': choices_path},
-                                    'external_effect': False}],
+                  'next_actions': next_actions or [{'operation': 'edit-choices', 'args': {'path': choices_path},
+                                                    'external_effect': False}],
                   'external_effect': False}
         encoded['input-report.json'] = c.encoded(result)
-        if publish:_publish(root, out_dir, encoded, reader=reader, before_publish=recheck)
+        if publish:
+            _publish(root, out_dir, encoded, reader=reader, before_publish=recheck, task_id=task['task_id'])
         return result
     from production_operations import validate_task
     if publish:
@@ -2343,7 +2441,7 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
                 'task_sha256': c.digest(encoded['production-task.json']),
                 'report': (Path(out_dir) / 'input-report.json').as_posix(),
                 'report_sha256': c.digest(encoded['input-report.json'])})
-        _publish(root, out_dir, encoded, reader=reader, before_publish=recheck)
+        _publish(root, out_dir, encoded, reader=reader, before_publish=recheck, task_id=copied_task['task_id'])
     else:
         recheck()
         result['_files']=encoded
@@ -2564,7 +2662,8 @@ def stage_inputs(root: Path, choices_path: str, stage: str, *,
                  runtime_arguments: dict | None = None) -> dict:
     """Select the current work without replacing its authored sources or results."""
     from production_authoring_state import registered_runtime_arguments
-    selected_runtime = registered_runtime_arguments(root, choices_path) or runtime_arguments
+    selected_runtime = (runtime_arguments if runtime_arguments is not None else
+                        registered_runtime_arguments(root, choices_path))
     with adapters.using_runtime(selected_runtime):
         # Validate the actual editable owner before recording its navigation choice.
         authoring_view(root, choices_path, register=False, runtime_arguments=selected_runtime)
@@ -2574,9 +2673,6 @@ def stage_inputs(root: Path, choices_path: str, stage: str, *,
 
 def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
     root = args.root.resolve(strict=True)
-    def inspection(result):
-        context = getattr(args, 'reading_context', None)
-        return route_reading.decorate_context(result, reading_context=context) if context is not None else result
     if args.command == 'explain-inputs':
         import production_input_guide
         return production_input_guide.explain(root, args.choices, field=args.field)
@@ -2588,12 +2684,12 @@ def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
         from pack_runtime_cli import has_pack_runtime_arguments
         if has_pack_runtime_arguments(args):
             from catalog_retrieval.runtime import selected_pack_settings, using_pack_runtime
-            # A registered producer keeps its own runtime. These CLI paths
-            # supply only drafts that have no recorded runtime selection.
+            # The named editable source uses this selection for inspection and
+            # its returned actions. Restore the surrounding caller afterwards.
             with using_pack_runtime(selected_pack_settings()):
                 runtime_arguments = adapters.configure_runtime(args, parser)
-                return inspection(inspect_inputs(root, choices_path=args.choices, runtime_arguments=runtime_arguments))
-        return inspection(inspect_inputs(root, choices_path=args.choices))
+                return inspect_inputs(root, choices_path=args.choices, runtime_arguments=runtime_arguments)
+        return inspect_inputs(root, choices_path=args.choices)
     runtime_arguments = adapters.configure_runtime(args, parser)
     if args.command == 'compare-inputs':
         return compare_inputs(root, args.choices, runtime_arguments=runtime_arguments)
@@ -2601,7 +2697,7 @@ def command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> dict:
         result = inspect_inputs(root, args.task, from_run=args.from_run, choices_path=args.choices)
         for action in result['craft_lookup']['next_actions']:
             action['args'].update(runtime_arguments or {})
-        return inspection(result)
+        return result
     if args.command == 'draft-inputs':
         from production_cli_arguments import change_scope_from_arguments
         return draft_inputs(root, args.task, args.out_dir, from_run=args.from_run,

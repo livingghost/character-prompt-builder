@@ -79,12 +79,22 @@ contributions. A source can supply a coherent complete presentation; preserve
 its related choices when that is the assigned use. Keep the actual adopted
 contributions in the existing direction and render intent.
 
-For a tag-based target, add a medium or rendering technique only when the actual user request or an applied adopted source supplies it. Keep complete selected-model recommendations in their assigned channels, including any rendering vocabulary they contain. A repeated style tag elsewhere still needs its own basis. When the same word has a material or tool sense, choose the searched definition actually used. Depiction, action, lighting, composition and visible materials still need to make the intended scene legible.
+The [tag rendition rule](prompt-writing-guide.md#interface-rendition) governs
+rendering terms at their exact positive occurrences. Use the operation-only
+declaration when a tag-based commission leaves the treatment to the model.
+A mood and a generic artifact type alone leave the rendering method open. Develop the requested effect through the depiction.
 
-For an authored tag treatment, record `selection.basis` with `kind: user-request` and a literal `quote`, or with `kind: adopted-source`, its applied `source` ID and a literal `quote`. Bind the treatment to its exact prompt span. The quote comes from the acquired request or selected applied source; the author judges whether it establishes the treatment at its stated scope.
+For an authored tag treatment, record `selection.basis` with `kind: user-request`
+and the literal `quote` that selects the treatment, or with `kind: adopted-source`,
+its applied `source` ID and a literal `quote` that supplies the treatment.
+Bind the treatment to its exact prompt span. The author evaluates the source
+instruction at its actual scope and chooses model-facing wording.
 
-An authored rendering declaration records who chose it (`user` or `agent`) and why.
-Ask about a material ambiguity; otherwise choose deliberately within the user's open creative space.
+An authored rendering declaration records who selected the treatment and why.
+Set `chosen_by: user` for a direct user selection of a tag treatment. An agent
+can apply an adopted treatment within its assigned scope. For a descriptive
+target, the author can also choose a treatment within delegated creative scope.
+Ask about a material ambiguity when it affects the commissioned result.
 The base axes record selected constraints on the shared treatment. Regional overrides assign
 different treatment to a named subject, part, layer or area, with its reason
 and visible expression. A scope may overlap another or sit within one subject;
@@ -93,7 +103,7 @@ affected property and how the scopes meet. Author a custom intent when a
 selected combination is the treatment itself.
 Each regional override names a nonempty subset of the same known axes. It can
 select a local constraint even when the corresponding base axis is absent.
-The agent may choose a mixed treatment within delegated creative space.
+For a tag-based target, the selected source also establishes any mixed treatment.
 An explicit fixed medium or protected source region remains authoritative.
 The registry is a discovery aid, not a closed list of media.
 
@@ -187,7 +197,7 @@ retain those requirements.
 
 An optional authored rendering declaration adds `preset`, `axes`,
 `presentation`, `selection`, `prompt_expression` and `regional_overrides`
-together. This synthetic custom example selects linework without a medium:
+together. This synthetic example for a descriptive target selects linework:
 
 ```json
 {
@@ -202,7 +212,8 @@ together. This synthetic custom example selects linework without a medium:
 }
 ```
 
-Selecting a named preset constructs its complete declaration:
+Selecting a named preset constructs its complete declaration. This descriptive
+example records an agent's choice:
 
 ```bash
 python scripts/render_contract.py intent --preset flat-graphic --mode text-to-image \
@@ -446,9 +457,48 @@ Parameter contracts keep their own immutable interface controls; preference chan
 
 ## Declare controls by operation
 
-Read any `authoring_policy` from the selected model card before composing. It lists the owner's default rating, control values, recommended ranges, primary resolution and exact-approval requirement. The stated ranges guide selection within the provider's actual supported control schemas. Inspect the final selected rating tag, complete positive and negative, dimensions, steps, guidance and output count together.
+Read any `authoring_policy` from the selected model card before composing. Use
+one standalone, unweighted positive rating tag from `content_rating.values`.
+`content_rating.recognized_terms` identifies additional forms for validation
+and conflict reporting. Use the exact model's rating spelling when a
+dictionary also lists a site metatag. For example, when the policy lists
+`general` as a value and detects `rating: general` as an alternate form, the
+positive prompt uses `general` for the general rating. If preparation flags a
+rating, edit the named positive prompt source, recheck vocabulary against the
+exact positive and negative text, and prepare the same draft again.
 
-For a policy that ties primary resolution to the user request, keep its default until the actual instruction selects a change. Record `resolution_request` on the render intent with the literal `quote` and its intended `width` and `height` in pixels. For external work, put that intent under `external.image_input.external_request.render_intent`. The builder checks the quote against the acquired current request. For exact approval, prepare and show the complete request before obtaining the actual principal instruction.
+The policy also lists the default rating, control values, recommended ranges,
+primary resolution and exact-approval requirement. The stated ranges guide
+selection within the provider's actual supported control schemas. Inspect the
+final rating tag, complete positive and negative, dimensions, steps, guidance
+and output count together.
+
+For a policy that ties primary resolution to the user request, keep its default
+until the actual instruction selects a change. Record `resolution_request` on
+the authored render intent with the literal `quote` and its intended `width`
+and `height` in pixels. When the user selects an aspect or delegates a supported
+size, choose suitable dimensions and identify them as the author's choice
+within that instruction. Keep the quotation unchanged; do not attribute the
+chosen numbers to the user. The builder checks the quote against the acquired
+current request. An amendment receiving a new instruction uses
+`draft-inputs --from-run RUN --operation amend --request-file REQUEST_FILE`.
+The request file preserves the original requirements and the new instruction.
+
+For dispatcher work, edit the existing generation intent or its selected
+Production Specification. For external work, author that intent as a document
+and acquire it as an applied `render-intent` source, or update the applied
+Production Specification that already owns it. Use the existing
+[`acquire-source` procedure](production-authoring.md#acquire-a-production-source)
+with the current choices and source descriptor. The compiler derives
+`external_request.render_intent` from these sources; that field is not an
+editable input. A resolution-only intent needs only `artifact_type`,
+`execution_mode` and `resolution_request`. It adds no `selection`, presentation,
+rendering axes or prompt expression. Keep an existing selected treatment when
+adding the resolution instruction. `schemas/render-intent.schema.json` supplies
+the complete public structure.
+
+For exact approval, prepare and show the complete request before obtaining the
+actual principal instruction.
 
 Every mode names its media semantics and its controls using exact request paths.
 Nested controls use dotted paths in the execution profile and nested JSON objects in authored parameters.

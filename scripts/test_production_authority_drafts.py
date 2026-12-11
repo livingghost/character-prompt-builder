@@ -457,6 +457,29 @@ class AuthorityDraftTests(unittest.TestCase):
                 send.assert_not_called()
                 self.assertEqual(store.event_rows(self.root, self.run), [])
 
+    def test_compact_authorization_retains_captured_instruction_after_live_source_disappears(self):
+        path = decisions(self.root, self.run)
+        held = self.authority()
+        selected = held.document['evidence']
+        captured = next(item for item in held.evidence
+                        if item['path'] == selected['path'] and item['locator'] == selected['locator'])
+        (self.root / selected['path']).unlink()
+        with patch.object(transport_synthetic, 'send') as send:
+            production_decisions.authorize(self.root, self.run, path, self.loaded.prepared,
+                                            self.loaded.artifacts['execution-plan.json'])
+        send.assert_not_called()
+        events = store.event_rows(self.root, self.run)
+        self.assertTrue(events)
+        self.assertTrue(all(row['event'] == 'authorization' for row in events))
+        submitted = next(row for row in events if row['data']['request']['operation'] == 'submit')
+        approval = submitted['data']['request']['request_decision']['principal_approval']
+        self.assertEqual(approval, {'request_sha256': self.loaded.artifacts['execution-plan.json']['request_sha256'],
+                                   'principal': held.document['issuer'],
+                                   'evidence': {**selected, 'sha256': captured['sha256']}})
+        evidence = next(item for item in submitted['data']['files'] if item['purpose'] == 'principal-approval')
+        self.assertEqual(store.verify_evidence(self.root, evidence), captured['raw'])
+        self.assertFalse((self.root / selected['path']).exists())
+
     def test_shared_judgments_expand_into_complete_independent_authorization_events(self):
         path, value = self.stopped_decisions()
         self.assertEqual([item['id'] for item in value['shared_stop_assessments']],
@@ -611,6 +634,217 @@ class AuthorityDraftTests(unittest.TestCase):
         self.assertEqual((uploaded.call_count, sent.call_count), (1, 1))
         with patch.object(transport_synthetic, 'send', side_effect=AssertionError('Recovery cannot resend')):
             execution.resume(self.root, run)
+
+
+class InitialAuthorityNavigationTests(unittest.TestCase):
+    """Actual public navigation with synthetic instructions and no model send."""
+
+    @staticmethod
+    def build(base):
+        case = fixtures.create(base / 'studio', base / 'runtime', with_authority=False)
+        return case, {'run': workflow.prepare(case['root'], 'task.json')['run']}
+
+    @classmethod
+    def setUpClass(cls):
+        cls._case_template = fixtures.CaseTemplate.for_class(cls, cls.build)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.case, metadata = fixtures.CaseTemplate.for_test(self, Path(temporary.name), self.build,
+                                                           self._case_template)
+        self.root, self.run = self.case['root'], metadata['run']
+        self.loaded = workflow.read_run(self.root, self.run)
+        self.task_id = self.loaded.prepared['task']['task_id']
+        self.prepared_bytes = (self.loaded.directory / 'prepared.json').read_bytes()
+        self.request_bytes = (self.loaded.directory / 'execution-plan.json').read_bytes()
+
+    def cli(self, *arguments, code=0):
+        argv = [sys.executable, str(Path(__file__).with_name('production_workflow.py')), *arguments]
+        return self.action({'argv': argv}, code=code)
+
+    def action(self, action, *, code=0):
+        result = subprocess.run(action['argv'], cwd=self.root.parent, capture_output=True,
+                                text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def open_authority_draft(self):
+        from test_production_report_view import resolved_action
+        workspace = self.cli('workspace', '--root', str(self.root), '--run', self.run,
+                             '--phase', 'decision', '--fresh-context')
+        action = workspace['next_action']
+        self.assertEqual(action['command'], 'draft-initial-authority')
+        self.assertEqual(action, resolved_action(workspace, workspace['authority']['update_action']))
+        self.assertIn('--reading-context', action['argv'])
+        report = self.action(action)
+        self.assertEqual(report['next_action']['command'], 'authority-import')
+        self.assertNotIn('--expected-event', report['next_action']['argv'])
+        self.assertIn('--reading-context', report['next_action']['argv'])
+        return report, action
+
+    def complete(self, report, evidence):
+        document = c.load(self.root / report['draft_file'])
+        document.update(issuer='EXPLICIT SYNTHETIC PRINCIPAL',
+            evidence={'path': evidence, 'locator': 'the literal synthetic instruction'},
+            stop_conditions=[{'id': 'synthetic-scope', 'text': 'The synthetic scope still applies.'}])
+        for grant in document['grants']:
+            grant.update(actor=ACTOR, mode='direct')
+            if 'submit' in grant['operations']:
+                grant['submission_validation_modes'] = [report['required_validation_mode']]
+        fixtures.write(self.root / report['draft_file'], document)
+        return document
+
+    def assert_prepared_and_execution_unchanged(self):
+        self.assertEqual((self.loaded.directory / 'prepared.json').read_bytes(), self.prepared_bytes)
+        self.assertEqual((self.loaded.directory / 'execution-plan.json').read_bytes(), self.request_bytes)
+        self.assertEqual(store.event_rows(self.root, self.run), [])
+
+    def test_public_initial_draft_preserves_partial_answers_then_imports_local_evidence(self):
+        from test_production_report_view import resolved_action
+        report, action = self.open_authority_draft()
+        status = self.cli('status', '--root', str(self.root), '--run', self.run)
+        self.assertEqual(resolved_action(status, status['runs'][0]['next_action'])['command'], 'draft-initial-authority')
+        self.assertEqual(report['required_validation_mode'], self.loaded.artifacts['execution-plan.json']['validation']['mode'])
+        self.assertIn('$.grants[1].submission_validation_modes', report['unanswered'])
+        initial = c.load(self.root / report['draft_file'])
+        self.assertIsNone(initial['issuer'])
+        self.assertTrue(all(row['actor'] is None and row['mode'] is None for row in initial['grants']))
+        initial['issuer'] = 'EXPLICIT SYNTHETIC PRINCIPAL'
+        fixtures.write(self.root / report['draft_file'], initial)
+        partial_bytes = (self.root / report['draft_file']).read_bytes()
+        reopened = self.action(action)
+        self.assertFalse(reopened['created'])
+        self.assertEqual((self.root / report['draft_file']).read_bytes(), partial_bytes)
+        self.assertNotIn('$.issuer', reopened['unanswered'])
+        refused = self.action(reopened['next_action'], code=2)
+        self.assertEqual(refused['next_action']['command'], 'authority-import')
+        self.assertIsNone(store.read_authority(self.root, self.task_id, required=False))
+        self.assert_prepared_and_execution_unchanged()
+        raw = b'Explicit synthetic authority for this fixture. Not actual user consent.\r\n'
+        (self.root / 'actual-instruction.txt').write_bytes(raw)
+        document = self.complete(reopened, 'actual-instruction.txt')
+        original = (self.root / report['draft_file']).read_bytes()
+        imported = self.action(reopened['next_action'])
+        self.assertEqual(imported['evidence_acquisition']['path'], 'actual-instruction.txt')
+        self.assertFalse(imported['evidence_acquisition']['reference_derived'])
+        self.assertEqual(store.read_authority(self.root, self.task_id).document, document)
+        self.assertEqual((self.root / report['draft_file']).read_bytes(), original)
+        self.assert_prepared_and_execution_unchanged()
+
+    def test_external_evidence_is_retained_verbatim_without_rewriting_authored_permission(self):
+        report, _ = self.open_authority_draft()
+        source = self.root.parent / 'explicit outside instruction.txt'
+        raw = '  Explicit synthetic instruction: mêmes limites.\r\nNot actual user consent.  \r\n'.encode('utf-8')
+        source.write_bytes(raw)
+        document = self.complete(report, str(source))
+        original = (self.root / report['draft_file']).read_bytes()
+        imported = self.action(report['next_action'])
+        acquired = imported['evidence_acquisition']
+        self.assertEqual(acquired['source'], str(source))
+        self.assertEqual(acquired['sha256'], c.digest(raw))
+        self.assertEqual(acquired['path'], 'production/objects/' + c.digest(raw))
+        self.assertEqual((self.root / acquired['path']).read_bytes(), raw)
+        self.assertEqual(source.read_bytes(), raw)
+        self.assertEqual((self.root / report['draft_file']).read_bytes(), original)
+        held = store.read_authority(self.root, self.task_id)
+        expected = copy.deepcopy(document)
+        expected['evidence']['path'] = acquired['path']
+        self.assertEqual(held.document, expected)
+        self.assertEqual(next(row['raw'] for row in held.evidence if row['purpose'] == 'authority-source'), original)
+        self.assertEqual(next(row['raw'] for row in held.evidence if row['purpose'] == 'authority-declaration'), raw)
+        source.unlink()
+        self.assertEqual(store.read_authority(self.root, self.task_id).document, expected)
+        self.assert_prepared_and_execution_unchanged()
+
+    def test_missing_and_empty_selected_evidence_resume_the_same_import(self):
+        report, _ = self.open_authority_draft()
+        source = self.root.parent / 'not-yet-available.txt'
+        self.complete(report, str(source))
+        original = (self.root / report['draft_file']).read_bytes()
+        failed = self.action(report['next_action'], code=2)
+        problem = failed['diagnostics'][0]
+        self.assertEqual((problem['file'], problem['pointer'], problem['source']),
+                         (report['draft_file'], '$.evidence.path', str(source)))
+        retry = failed['next_action']
+        self.assertEqual(retry['argv'], report['next_action']['argv'])
+        self.assertIsNone(store.read_authority(self.root, self.task_id, required=False))
+        source.write_bytes(b' \r\n')
+        empty = self.action(retry, code=3)
+        self.assertEqual(empty['diagnostics'][0]['code'], 'AUTHORIZATION_REQUIRED')
+        self.assertEqual(empty['next_action']['argv'], retry['argv'])
+        self.assertIsNone(store.read_authority(self.root, self.task_id, required=False))
+        raw = b'Explicit synthetic authority evidence now available. Not actual user consent.\n'
+        source.write_bytes(raw)
+        imported = self.action(empty['next_action'])
+        self.assertEqual(imported['evidence_acquisition']['sha256'], c.digest(raw))
+        self.assertEqual((self.root / report['draft_file']).read_bytes(), original)
+        self.assertEqual(len(store.read_history(self.root, 'authority:' + self.task_id).rows), 1)
+        self.assert_prepared_and_execution_unchanged()
+
+
+class CapturedInstructionSelectionTests(unittest.TestCase):
+    """Select synthetic retained readings without creating an authorization."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.payload = {'external_request_sha256': c.digest(b'Synthetic prepared request')}
+        self.issuer = 'SYNTHETIC TEST PRINCIPAL'
+
+    def authority(self, readings):
+        evidence = tuple({'path': path, 'sha256': c.digest(raw), 'locator': locator,
+                          'purpose': purpose, 'raw': raw}
+                         for path, locator, raw, purpose in readings)
+        return store.CurrentAuthority('synthetic-task',
+            {'data': {'authority': {'issuer': self.issuer}}}, evidence)
+
+    def select(self, authority, *, path='instruction.txt', locator='whole'):
+        from production_request import assessment_source
+        return assessment_source(self.root, self.payload, authority=authority, path=path, locator=locator)
+
+    def test_exact_captured_instruction_survives_missing_and_changed_live_file(self):
+        raw = 'Synthetic instruction: m\u00eames limites.\r\n'.encode('utf-8')
+        held = self.authority([('instruction.txt', 'whole', raw, 'authority-declaration')])
+        expected = {'request_sha256': self.payload['external_request_sha256'], 'principal': self.issuer,
+                    'evidence': {'path': 'instruction.txt', 'sha256': c.digest(raw), 'locator': 'whole'}}
+        self.assertEqual(self.select(held), expected)
+        self.assertFalse((self.root / 'instruction.txt').exists())
+        (self.root / 'instruction.txt').write_bytes(b'A changed live instruction.')
+        self.assertEqual(self.select(held), expected)
+
+    def test_locator_selects_one_saved_reading_and_duplicate_purposes_keep_its_identity(self):
+        raw = b'Explicit synthetic first instruction.'
+        held = self.authority([
+            ('instruction.txt', 'first-instruction', raw, 'authority-declaration'),
+            ('instruction.txt', 'first-instruction', raw, 'request-scope'),
+            ('instruction.txt', 'later-instruction', b'Different synthetic instruction.', 'authority-declaration')])
+        result = self.select(held, locator='first-instruction')
+        self.assertEqual(result['evidence'], {'path': 'instruction.txt', 'sha256': c.digest(raw),
+                                              'locator': 'first-instruction'})
+
+    def test_different_saved_bytes_for_the_same_selector_are_ambiguous_even_with_a_live_file(self):
+        first, second = b'First synthetic instruction.', b'Different synthetic instruction.'
+        held = self.authority([('instruction.txt', 'whole', first, 'authority-declaration'),
+                               ('instruction.txt', 'whole', second, 'request-scope')])
+        (self.root / 'instruction.txt').write_bytes(second)
+        with self.assertRaises(ProductionError) as caught:
+            self.select(held)
+        diagnostic = caught.exception.diagnostic
+        self.assertEqual(diagnostic.code, 'AUTHORIZATION_MISMATCH')
+        self.assertEqual(diagnostic.file, 'instruction.txt')
+        self.assertEqual(diagnostic.details['locator'], 'whole')
+        self.assertEqual(diagnostic.details['captured_sha256'], sorted([c.digest(first), c.digest(second)]))
+        self.assertIn('exact digest', diagnostic.required_action)
+
+    def test_new_uncaptured_instruction_uses_its_current_bytes(self):
+        raw = b'Explicit synthetic new individual approval.'
+        (self.root / 'new-instruction.txt').write_bytes(raw)
+        held = self.authority([('instruction.txt', 'whole', b'Other synthetic instruction.', 'authority-declaration')])
+        selected = self.select(held, path='new-instruction.txt', locator='selected approval')
+        self.assertEqual(selected['evidence'], {'path': 'new-instruction.txt', 'sha256': c.digest(raw),
+                                               'locator': 'selected approval'})
 
 
 if __name__ == '__main__':

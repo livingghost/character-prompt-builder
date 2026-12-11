@@ -280,11 +280,13 @@ def grant(root: Path, run: str, intent: dict, *, reason: str = 'Synthetic test o
     request['reason'] = reason
     if intent['operation'] == 'submit' and 'request_decision' in request:
         prepared = w.load_run(root, run)[1]
-        if prepared['task']['execution'] == 'dispatcher':
+        if prepared['task']['execution'] in {'dispatcher', 'external'}:
             from production_request import assessment_source
-            evidence = prepared['authority']['evidence']
+            from production_store import read_authority
+            authority = read_authority(root, prepared['task']['task_id'])
+            evidence = authority.document['evidence']
             request['request_decision']['principal_approval'] = assessment_source(root, intent['payload'],
-                principal=prepared['authority']['issuer'], path=evidence['path'], locator=evidence['locator'])
+                authority=authority, path=evidence['path'], locator=evidence['locator'])
         assess_rendition(request['request_decision']['rendition_review'])
 
     path = 'fixture-authorization-' + generate_uuid7() + '.json'

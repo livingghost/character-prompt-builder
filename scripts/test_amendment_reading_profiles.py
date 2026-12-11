@@ -83,6 +83,63 @@ class AmendmentProfileTests(unittest.TestCase):
         self.assertIn('choose-the-visual-treatment', self.sections(finishing, 'references/runtime/render-contract'))
         self.assertIn('references/finishing-layers-specification', finishing['section_owners'])
 
+    def test_execution_change_keeps_native_input_authority_and_reference_contracts(self):
+        scope = self.scope(['execution'], stage='prepare')
+        result = routes.resolve('generation', ['generation-package', 'prompt-dialect',
+            'reference-delivery', 'render-contract', 'studio'], execution='external', authoring_scope=scope)
+        paths = set(result['section_owners'])
+        self.assertTrue({'references/runtime/production-external-inputs',
+            'references/runtime/production-permissions', 'references/runtime/production-preparation',
+            'references/runtime/production-image-inputs', 'references/runtime/reference-delivery'} <= paths)
+        self.assertFalse({'references/runtime/prompt-writing-guide',
+                          'references/runtime/prompt-weighting'} & paths)
+        self.assertIn('declare-controls-by-operation',
+                      self.sections(result, 'references/runtime/render-contract'))
+        self.assertTrue({'bind-the-actual-transport', 'retain-source-and-carrier-evidence',
+            'bind-external-media', 'bind-a-hosted-carrier-url'} <=
+            self.sections(result, 'references/runtime/reference-delivery'))
+
+    def test_execution_procedures_follow_current_executor_and_selected_media(self):
+        features = ['generation-package', 'prompt-dialect', 'reference-delivery', 'render-contract', 'studio']
+        scope = self.scope(['execution'], stage='prepare')
+        scope['conditions'] = []
+        external = routes.resolve('generation', features, execution='external', authoring_scope=scope)
+        self.assertNotIn('references/runtime/generation-package', external['section_owners'])
+        self.assertNotIn('references/runtime/reference-delivery', external['section_owners'])
+        self.assertNotIn('model-facing-reference-transport',
+                         self.sections(external, 'references/runtime/image-generation'))
+        self.assertNotIn('compose-or-amend-actual-content',
+                         self.sections(external, 'references/runtime/authoring-work'))
+        authoring = self.sections(external, 'references/runtime/production-authoring')
+        self.assertIn('declare-a-retained-amendment', authoring)
+        self.assertNotIn('read-the-required-source-bodies', authoring)
+        self.assertNotIn('use-the-delivered-knowledge', authoring)
+        self.assertIn('read-the-current-stage',
+                      self.sections(external, 'references/runtime/production-workflow'))
+        dispatcher = routes.resolve('generation', features, execution='dispatcher', authoring_scope=scope)
+        self.assertIn('references/runtime/generation-package', dispatcher['section_owners'])
+        scope['conditions'] = ['unknown-sources']
+        unresolved = routes.resolve('generation', features, execution='external', authoring_scope=scope)
+        self.assertTrue({'bind-the-actual-transport', 'retain-source-and-carrier-evidence',
+            'bind-external-media', 'bind-a-hosted-carrier-url'} <=
+            self.sections(unresolved, 'references/runtime/reference-delivery'))
+
+    def test_changed_rendition_alongside_execution_restores_its_complete_procedures(self):
+        scope = self.scope(['execution', 'rendition'], stage='prepare')
+        result = routes.resolve('generation', ['generation-package', 'prompt-dialect'],
+            execution='external', authoring_scope=scope)
+        self.assertIn('compose-or-amend-actual-content',
+                      self.sections(result, 'references/runtime/authoring-work'))
+        for path, name in (
+            ('references/runtime/production-workflow', 'read-the-current-stage'),
+            ('references/runtime/production-authoring', 'use-the-delivered-knowledge'),
+            ('references/runtime/production-authoring', 'keep-the-reading-at-its-current-scope'),
+        ):
+            source = routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path)
+            selected = next(row for row in result['reads'] if row['document_id'] == path)
+            self.assertIn(source.section(name).metadata(), selected['sections'])
+        self.assertIn('references/runtime/prompt-writing-guide', result['section_owners'])
+
     def test_sparse_construction_and_explicit_finishing_keep_their_complete_scopes(self):
         path = 'references/finishing-layers-specification'
         amended = self.resolve(['depiction'], features=['sparse-retrieval'])
@@ -177,7 +234,7 @@ class AmendmentProfileTests(unittest.TestCase):
 
 
 class CompositionStageTests(unittest.TestCase):
-    """Definition retains its source knowledge before picture construction begins."""
+    """Initial proposals receive definition, framing and requirement ownership together."""
 
     features = ['unlisted-interface', 'vocabulary', 'sparse-retrieval',
                 'craft-consultation', 'body-plan', 'finishing', 'render-contract']
@@ -205,6 +262,10 @@ class CompositionStageTests(unittest.TestCase):
         self.assertIn('define-a-character-with-usable-wording', selected)
         selected = {row['section_id'] for row in result['section_owners']['references/runtime/authoring-work']}
         self.assertIn('apply-sources-to-this-candidate', selected)
+        direction = {row['section_id'] for row in result['section_owners']['references/runtime/production-direction']}
+        self.assertTrue({'form-a-prompt-from-an-idea', 'choose-framing-from-the-intended-effect',
+                         'record-the-production-direction'} <= direction)
+        self.assertNotIn('worked-depictions', direction)
 
     def test_depiction_delivers_every_original_finishing_byte(self):
         result = self.resolve('depiction')
@@ -255,8 +316,18 @@ class CompositionStageTests(unittest.TestCase):
             path = 'references/adapters/' + name
             with self.subTest(feature=feature):
                 self.assertNotIn(path, self.resolve('definition', features=[feature])['read_owners'])
-                for stage in ('depiction', 'rendition', 'prepare'):
+                for stage in ('depiction', 'rendition'):
                     self.assert_complete(self.resolve(stage, features=[feature]), path)
+                prepared = self.resolve('prepare', features=[feature])
+                if feature == 'sdxl':
+                    selected = {row['section_id'] for row in prepared['section_owners'][path]}
+                    self.assertTrue({'prompt-and-negative-rendition',
+                        'text-weights-and-conditioning-channels', 'reference-forwarding',
+                        'provider-backed-recommendations', 'implementation-evidence'} <= selected)
+                    self.assertNotIn('sampling-behavior', selected)
+                    self.assertNotIn('face-detailing-in-a-fixed-composition', selected)
+                else:
+                    self.assert_complete(prepared, path)
 
 
 if __name__ == '__main__':

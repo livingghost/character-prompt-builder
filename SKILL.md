@@ -25,13 +25,13 @@ Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> 
 
 [Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in every revision. For [saved wording](references/runtime/production-variation.md), open `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`, read, edit and run `preview_action`. Use `--replace-text OLD NEW` for one passage or `repeat` for unchanged input.
 
-[Plans](references/runtime/production-work-plan.md#choose-the-source): `python scripts/production_workflow.py plan --root STUDIO --request-file FILE --route generation --execution external --scope delivery-only --fresh-context` starts new images through the connected host; `FILE` is inside Studio. Select the actual route, execution and result for other work. `--from-run` (`amend|compose`) retains input; `--run` curates results. Check commission conditions; images alone carry no task contract. Follow [stage reads](references/runtime/production-workflow.md#read-the-current-stage), field actions, answer files and `advance`; these supply applicable originals without preloading linked documents. Add specialists for actual construction or wording questions. Reread after compaction; conversation reads applicable originals.
+For new images through the connected host, [plan](references/runtime/production-work-plan.md#choose-the-source) with `python scripts/production_workflow.py plan --root STUDIO --request-file FILE --route generation --execution external --scope delivery-only --fresh-context`. Keep `FILE` in Studio. Select the route, execution and scope for the request. Use `--from-run` (`amend|compose`) for retained inputs and `--run` to curate results. Read the commission and applicable originals. Follow the [stage read](references/runtime/production-workflow.md#read-the-current-stage) before authoring and after compaction, starting at `definition` before forming a first character proposal. Use field actions, answer files and `advance`. Select specialists as needed. Conversational work reads applicable originals directly.
 
 ## Core contract
 
-Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Compose actions, states, relationships and designs as meaningful wholes. Preserve exact requirements and purposeful detail. Judge chosen means against the commission.
+Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Keep full definitions at their owners. Default to a character that fills most of the image; choose its crop from the pose and action. Apply the framing procedure to the chosen attraction, scale and action in the input and image review.
 
-Develop [the character for this use](references/runtime/production-direction.md#establish-the-character-for-this-use) as needed: read existing definitions or propose concrete details, keeping other choices open. Ask only consequential questions. A task-local definition needs no registration or full Persona. Honor scoped supporting work and edits. Develop open choices through [conception](references/runtime/production-direction.md#form-a-prompt-from-an-idea) and craft knowledge. Construct, compare and revise actual input; ground model-dependent means in selected-target evidence.
+Develop [the character for this use](references/runtime/production-direction.md#establish-the-character-for-this-use) from existing definitions and open choices. Use [conception](references/runtime/production-direction.md#form-a-prompt-from-an-idea) and craft knowledge to offer a brief, concrete provisional direction. Ask only consequential questions. A task-local definition needs no registration or full Persona. Honor scoped supporting work and edits. Compare and revise actual input using selected-target evidence.
 
 Preserve anchors and adopted definitions. Resolve individual expression and permitted range before prompting; assess that definition, not an emotion label. Record changes and reasons at their owners within delegated scope. Distinguish creator intent, fact and psychology.
 
@@ -50,14 +50,14 @@ Use the optional [competing-realization test](references/runtime/prompt-composit
 ## Rendering and model controls
 
 Image work selects feature `render-contract`: [Rendering and controls](references/runtime/render-contract.md).
-Select the operation; declare authored rendering, leaving other choices to the model. Preserve selected constraints at their scopes.
-Keep presentation and subject identity separate. Use scoped overrides for mixed media; never invent body or age changes from a finish.
+Select the operation. Use [operation-only for tag targets](references/runtime/prompt-writing-guide.md#interface-rendition) when no treatment was requested or adopted.
+Apply scoped choices and mixed-media overrides. Keep body and age independent of finish.
 Read the selected model's complete `prompt_input`, use-case guidance and preferences through its route; unlisted targets use provider evidence.
 Bind authored rendering to its prompt span in `render_intent`, owned by the selected Production Specification or editable delivery.
 A Generation Package uses `generation-package` (automatic for dispatcher), with its exact interface profile and mode-valid controls. Record unlisted targets under [Image Generation](references/runtime/image-generation.md#choose-execution). `image_input` binds references and exact external requests; edits add [Semantic instruction editing](references/runtime/semantic-instruction-edit.md). [Model evidence](references/runtime/model-evidence.md) owns schemas, trials, profiles, suitability and failure diagnosis.
 Put execution values in declared controls, not prompt prose. Image shape and framing remain depiction choices. Resolve scalar recommendations with provenance; choose within ranges. Keep unavailable controls unsent.
 Preserve recommended text. User-authorized removals only.
-Show the rendering choice and complete verified request before submission to its named provider.
+Show the complete verified request and any selected rendering before submission to its named provider.
 
 ## Knowledge use and retrieval records
 
@@ -79,7 +79,7 @@ Before definition wording, prompt, reference, sheet, generation or visual-state 
 
 ## Artifact-bearing production gate
 
-Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`. Read the originals in one command. Use a byte limit for paged text. JSON pages use `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. Start `--fresh-context`, carry `--reading-context`, and reread after compaction. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
+Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`. Read the originals in one command. Use a byte limit for paged text. JSON pages use `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. Start or reread after compaction with `--fresh-context`. Follow `--reading-context` actions. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
 
 Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their owning operations; direct `save --choices FILE` saves text and `prepare --choices FILE` prepares images at stage `prepare`. `save --draft` retains unfinished text; `status` locates sources/actions and `build-inputs` exports.
 
@@ -117,13 +117,13 @@ Prompt work uses [Prompt-Only Core](references/runtime/prompt-only-core.md) with
 - public state or shot interchange: feature `protocol-exchange`;
 - absent pack state, custom packs, or a resource conflict between packs: feature `pack-runtime`.
 
-Select specialists for consequential construction questions: `geometry` for exact multi-subject geometry, crop, perspective, overlap, or contact; `body-plan` for the declared construction of non-human or unfamiliar bodies, transformations, or feature counts; `recurring-identity` for shared task-local or adopted identity; `performance-language` for subtle emotion, body language, appendage acting, physiological response, or mechanical performance; `garment-growth` for garment construction, growth, grooming and localized identity, including hair, fur, feathers, quills, fibers, nails, claws, hooves and digit plates; `production-spec` for scene artifacts; `finishing` for open treatment, design from source traits, type/logo or region relationships, named or implied media, photographic or 3D/toy presentation, environment-led composition, or wrong-finish results; `visual-evidence` for derived visual evidence, linked SVGs, or corpus ingestion.
+Select specialists for consequential construction questions: `geometry` for exact multi-subject geometry, crop, perspective, overlap, or contact; `body-plan` for the declared construction of non-human or unfamiliar bodies, transformations, or feature counts; `recurring-identity` for shared task-local or adopted identity; `performance-language` for subtle emotion, body language, appendage acting, physiological response, or mechanical performance; `garment-growth` for garment construction, growth, grooming and localized identity, including hair, fur, feathers, quills, fibers, nails, claws, hooves and digit plates; `production-spec` for scene artifacts; `finishing` for actual finish decisions involving media, source traits, type/logo, regional treatment, photography, 3D/toy presentation or environment-led design, or to correct a finish problem; `visual-evidence` for derived visual evidence, linked SVGs, or corpus ingestion.
 
 [Weighting grammar](references/runtime/prompt-weighting.md).
 
 ## Mandatory studio gate
 
-[Studio Runtime](references/runtime/studio.md) owns saved work. Run `python scripts/session_entry_points.py`; initialize with `studio.py init` if none exists, then open or resume its work task before drafting. Deliver conversational candidates directly.
+Use [Studio Runtime](references/runtime/studio.md) for saved work: `python scripts/session_entry_points.py`, `studio.py init` if needed, then `plan`. Direct `draft-inputs --new-task GOAL` opens work; `--task-id` selects work and `--task` selects authored input. Deliver conversational candidates directly.
 
 [Studio authentication](references/runtime/studio-authentication.md) owns dispatcher key selection, preparation, owner input, readiness and recovery. Key availability grants no submission authority.
 

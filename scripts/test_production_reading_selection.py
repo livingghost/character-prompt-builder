@@ -123,7 +123,7 @@ class ReadingSelectionTests(unittest.TestCase):
             'model': model, 'service': service, 'operation': operation,
             'route': self.task['route'], 'execution': self.task['execution']}}}}
 
-    def test_same_external_identity_is_not_a_target_change_but_native_operation_is(self):
+    def test_external_model_identity_is_compared_separately_from_native_operation(self):
         self.task['execution'] = 'external'
         self.choices['target'] = {'kind': 'external', 'model': {'requested': 'Fixture model',
             'target': {'model_identifier': 'fixture-model', 'service': 'fixture-service',
@@ -133,19 +133,24 @@ class ReadingSelectionTests(unittest.TestCase):
         self.assertNotIn('target-change', self.selected(context=previous)['conditions'])
         self.choices['target']['model']['target']['operation'] = 'imageEdit'
         changed = self.selected(context=previous)
+        self.assertNotIn('target-change', changed['conditions'])
+        self.choices['target']['model']['target']['model_identifier'] = 'another-model'
+        changed = self.selected(context=previous)
         self.assertIn('target-change', changed['conditions'])
         self.assertIn('select-and-change-the-target',
             self.sections(changed, 'references/runtime/production-authoring'))
 
-    def test_catalog_compares_explicit_native_operation_without_acquiring_a_runtime(self):
+    def test_catalog_compares_model_and_offering_without_acquiring_an_execution_runtime(self):
         self.choices['target'] = {'kind': 'catalog', 'model': 'fixture-model', 'service': 'fixture-service'}
         previous = self.previous()
         with patch('production_target._runtime', side_effect=AssertionError('Do not acquire a runtime')):
             self.assertNotIn('target-change', self.selected(context=previous)['conditions'])
             self.choices['target']['operation'] = 'imageEdit'
-            self.assertIn('target-change', self.selected(context=previous)['conditions'])
+            self.assertNotIn('target-change', self.selected(context=previous)['conditions'])
             self.choices['target']['operation'] = 'imageInference'
             self.task['execution'] = 'external'
+            self.assertNotIn('target-change', self.selected(context=previous)['conditions'])
+            self.choices['target']['service'] = 'another-service'
             self.assertIn('target-change', self.selected(context=previous)['conditions'])
 
     def test_acquired_target_compares_the_record_identity_not_its_file_path(self):
@@ -237,6 +242,57 @@ class ReadingSelectionTests(unittest.TestCase):
         self.assertEqual(selected, scope.selection(self.root, self.choices, current_task, context=context))
         self.assertTrue({'references', 'image-source', 'accepted-variation'} <= set(selected['conditions']))
         self.assertNotIn('target-change', selected['conditions'])
+
+    def test_finished_input_binding_does_not_reopen_authoring_procedures(self):
+        """A fresh preparation still reads its contracts, not earlier choices."""
+        from knowledge_documents import DocumentReader
+        import route_reading
+
+        self.task['execution'] = 'external'
+        self.choices['authoring_stage'] = 'prepare'
+        selected = self.selected()
+        features = ['sdxl', 'body-plan', 'garment-growth', 'performance-language',
+                    'prompt-dialect', 'vocabulary']
+        resolved = execution_routes.resolve('generation', features, execution='external',
+            operation='prepare', authoring_scope=selected)
+        sections = {path: {row['section_id'] for row in rows}
+                    for path, rows in resolved['section_owners'].items()}
+        self.assertNotIn('resume-input-authoring',
+                         sections['references/runtime/production-authoring'])
+        self.assertNotIn('select-wording-for-a-tag-based-model',
+                         sections['references/runtime/prompt-vocabulary'])
+        self.assertNotIn('sampling-behavior',
+                         sections['references/adapters/sdxl-comfyui'])
+        self.assertIn('prepare-one-complete-input',
+                      sections['references/runtime/production-preparation'])
+        self.assertIn('read-the-current-stage',
+                      sections['references/runtime/production-workflow'])
+        self.assertIn('model-and-negative-transport',
+                      sections['references/runtime/image-generation'])
+        self.assertIn('editable-selections-and-compiled-evidence',
+                      sections['references/runtime/model-evidence'])
+        self.assertIn('preserve-authored-authority',
+                      sections['references/runtime/production-authoring'])
+        self.assertEqual(route_reading._knowledge_requirements(
+            {'authoring_scope': selected}), {'writing': True, 'model': True})
+
+        # Reopening expression must restore its complete specialist originals.
+        self.choices['authoring_stage'] = 'rendition'
+        rendition = execution_routes.resolve('generation', features, execution='external',
+            authoring_scope=self.selected())
+        reader = DocumentReader(lambda path: (execution_routes.ROOT / path).read_bytes())
+        for path in ('references/adapters/sdxl-comfyui',
+                     'references/performance-language-specification'):
+            self.assertEqual({row['section_id'] for row in rendition['section_owners'][path]},
+                             {row.section_id for row in reader.acquire(path).sections})
+
+        # Actual media still expands final binding, even after context loss.
+        self.choices['authoring_stage'] = 'prepare'
+        self.choices['external'] = {'image_input': {'references': [
+            {'id': 'selected', 'file': 'reference.png'}]}}
+        image_scope = self.selected()
+        self.assertIn('bind-the-actual-transport',
+                      self.sections(image_scope, 'references/runtime/reference-delivery'))
 
 
 if __name__ == '__main__':

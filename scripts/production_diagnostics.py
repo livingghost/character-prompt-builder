@@ -70,6 +70,7 @@ PHASE_DOCUMENTS = {
     'authoring-context': 'references/runtime/production-authoring.md#resume-input-authoring',
     'delivery-content': 'references/runtime/production-authoring.md#use-the-delivered-knowledge',
     'route-reading': 'references/runtime/production-authoring.md#use-the-delivered-knowledge',
+    'report-read': 'references/runtime/production-workflow.md#continue-according-to-the-actual-result',
     'world-views': 'references/runtime/world-realization.md#local-realization-plan-and-cli',
     'moment-views': 'references/runtime/story-context.md#use-the-moment-in-production',
     'scene-materials': 'references/runtime/story-context.md#prepared-scene-persona-material',

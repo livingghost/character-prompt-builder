@@ -77,6 +77,11 @@ For a newly authored image request with no selected count, the application start
 
 The ordinary `prepare --choices` path publishes each child with its own request, run and approval boundary and returns the complete candidate set. The saved production plan carries each child through its own authorization, receipt, review and selection. Shared creative input remains at the original editable owner; the derived count is recorded beside each exact request. An interrupted preparation resumes its reserved children. A changed commission is new work; it cannot revise an already sent child or reuse its approval. Count splitting keeps an explicitly supplied seed unchanged unless the author selects a different input; independent calls do not guarantee unique pictures.
 
+For a child already published on disk, advance the saved plan to finish its
+registration. Advancing checks the child's saved choices and quantities
+against the reservation before registering the exact publication. Use the
+child run ID shown by status for [direct publication recovery](production-preparation.md#unpublished-staging-and-interrupted-publication).
+
 Independent prepared external requests can be handed to their host concurrently within provider limits. Authoring, shared catalog changes and Studio publications retain their own serialization. Report the number of calls and each call's candidate count before sending. Failed acquisition resumes the original response, never an automatic replacement generation.
 ## Authoring the job list
 

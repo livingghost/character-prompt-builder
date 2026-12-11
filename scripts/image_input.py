@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from model_contract import require_prompt_recommendations
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / 'schemas/authoring/image-input-plan.schema.json'
 DERIVED = {'plan_sha256', 'binding_sha256', 'status', 'prepared_reference_set',
-           'prepared_references_sha256'}
+           'prepared_references_sha256', 'external_transport'}
 PROMPT_CONSTRAINTS = ('max_positive_prompt_chars', 'max_negative_prompt_chars',
                       'supports_negative_prompt', 'recommended_positive_prompt',
                       'recommended_negative_prompt', 'negative_transport_mode')
@@ -118,7 +119,7 @@ def _reference_bindings(plan: dict, external: dict, *, prepared: dict | None = N
 
 
 def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: str | None = None,
-                         prepared: dict | None = None) -> tuple[Any, dict | None]:
+                         prepared: dict | None = None, prompt_source: Mapping | None = None) -> tuple[Any, dict | None]:
     """Resolve one editable request before inspecting its actual model text.
 
     A source request owns its literal prompt. A materialized plan retains the
@@ -145,7 +146,8 @@ def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: st
         record = resolve_reference_channels(sources, rows,
             reference_mode=mode, negative_transport='separate-field')
         actual = copy.deepcopy(request)
-        rc.put(actual, external['prompt_field'], _with_model_rating(external, actual, record['channels']['prompt']['text']))
+        rendered = _with_model_rating(external, actual, record['channels']['prompt']['text'], prompt_source)
+        rc.put(actual, external['prompt_field'], rendered)
         if external.get('negative_field') is not None:
             rc.put(actual, external['negative_field'], record['channels']['negative_prompt']['text'])
         return actual, record
@@ -157,7 +159,7 @@ def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: st
         path = external.get(field)
         expected = record['channels'][name]['text']
         if name == 'prompt':
-            expected = _with_model_rating(external, request, expected)
+            expected = _with_model_rating(external, request, expected, prompt_source)
         if path is None:
             if expected:
                 raise ValueError('external reference text declares an absent text field')
@@ -168,13 +170,13 @@ def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: st
     return copy.deepcopy(request), record
 
 
-def _with_model_rating(external: dict, request: Any, prompt: str) -> str:
+def _with_model_rating(external: dict, request: Any, prompt: str, prompt_source: Mapping | None) -> str:
     policy = external.get('authoring_policy')
     if policy is None:
         return prompt
     from model_authoring_policy import rating
     grammar = prompt_weighting.selected(request, external.get('prompt_syntax', {'default': 'literal', 'control': None}))
-    return rating(prompt, policy['policy'], syntax=grammar, add_default=True)[0]
+    return rating(prompt, policy['policy'], syntax=grammar, add_default=True, prompt_source=prompt_source)[0]
 
 
 def reference_bindings(plan: dict, *, base: Path | None = None) -> list[dict]:
@@ -352,7 +354,60 @@ def _inspect_prompt(prompt: str, negative: str, syntax: str, constraints: dict,
     return report
 
 
-def _prompt_check(external: dict, request: Any, model_record: dict, file, *, task: dict | None = None) -> dict:
+def vocabulary_input_sources(external: dict, *, prompt_source: Mapping | None = None,
+                             request_source: Mapping | None = None) -> dict:
+    """Locate text and grammar at their caller's input before any media relocation."""
+    native = request_source if request_source is not None else {'file': external['file'], 'pointer': []}
+
+    def field(path):
+        return {'file': native['file'], 'pointer': [*(native.get('pointer') or []), *path]}
+
+    result = {}
+    if external.get('prompt_field') is not None:
+        result['prompt_sha256'] = (copy.deepcopy(prompt_source) if prompt_source is not None
+                                   else field(external['prompt_field']))
+    if external.get('negative_field') is not None:
+        result['negative_sha256'] = field(external['negative_field'])
+    control = (external.get('prompt_syntax') or {}).get('control')
+    if control is not None:
+        result['syntax'] = field(control['field'])
+    return result
+
+
+def _vocabulary_problem(error, external: dict, *, sources: Mapping | None = None):
+    """Describe a failed exact comparison using editable or captured input owners."""
+    from production_diagnostics import ProductionError
+    sources = vocabulary_input_sources(external) if sources is None else sources
+    owners = {}
+    for key, source in sources.items():
+        parts = source.get('pointer')
+        owners[key] = {'file': source['file'], 'pointer': '/' + '/'.join(
+            str(part).replace('~', '~0').replace('/', '~1') for part in parts) if parts else None}
+    kinds = {'prompt_sha256': 'positive text', 'negative_sha256': 'negative text',
+             'model': 'model identity', 'prompt_input_sha256': 'model input contract',
+             'dialect': 'dialect identity', 'dictionary_sha256': 'dictionary bytes',
+             'dialect_sha256': 'dialect bytes', 'syntax': 'prompt grammar'}
+    differences = [{'field': key, 'kind': kinds.get(key, key), **values,
+                    **({'input': owners[key]} if key in owners else {})}
+                   for key, values in error.differences.items()]
+    selector = external.get('vocabulary_record') or {}
+    first = next((row['input'] for row in differences if 'input' in row),
+                 {'file': selector.get('path', external['file']),
+                  'pointer': '/vocabulary/context' if selector.get('path') else None})
+    locations = [owner['file'] + (owner['pointer'] or '') for key, owner in owners.items()
+                 if key in {'prompt_sha256', 'negative_sha256'}]
+    return ProductionError('INPUT_CONSISTENCY_ERROR', 'external vocabulary check: ' + str(error), phase='image-input',
+        file=first['file'], pointer=first['pointer'],
+        required_action='Search the exact positive and negative text from ' + ', '.join(locations) +
+            ' with prompt_retrieval.py --search-vocabulary using the current model and grammar. '
+            'Resolve its choices, follow its settle action and select that output at the existing '
+            'vocabulary record selector. Exact text includes whitespace and line endings.',
+        guidance={'document_path': 'references/runtime/production-external-inputs.md#exact-target-and-provider-schema'},
+        context_differences=differences, input_sources=owners, vocabulary_record=copy.deepcopy(selector))
+
+
+def _prompt_check(external: dict, request: Any, model_record: dict, file, *, task: dict | None = None,
+                  prompt_source: Mapping | None = None, vocabulary_sources: Mapping | None = None) -> dict:
     """Inspect actual external text; tag input also searches its vocabulary."""
     if resolve_prompt_input(model_record)['mode'] == 'none':
         return {'state': 'no-prompt', 'model': model_record['id'],
@@ -366,7 +421,7 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
     grammar = prompt_weighting.selected(request, declaration)
     selection = None
     if resolve_prompt_input(model_record)['mode'] == 'tag-based':
-        from prompt_vocabulary_selection import require_final_selection, require_for_model
+        from prompt_vocabulary_selection import VocabularyContextMismatch, require_final_selection, require_for_model
         from state_protocol import validate_against_schema
         selector = external['vocabulary_record']
         receipt = c.decode(file(selector['path'], selector['sha256']))
@@ -375,18 +430,23 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
             raise ValueError('external vocabulary record: ' + '; '.join(errors))
         source = external['reference_text']['channels']['prompt']['text'] if external.get('reference_text') else prompt
         context = (receipt.get('vocabulary') or {}).get('context', {})
-        if source == prompt or context.get('prompt_sha256') == c.digest(prompt.encode('utf-8')):
-            selection = require_for_model(receipt, prompt=prompt, negative=negative,
-                                          model_record=model_record, syntax=grammar)
-        else:
-            authored = require_for_model(receipt, prompt=source, negative=negative,
-                                         model_record=model_record, syntax=grammar)
-            selection = require_final_selection(authored, prompt=prompt, negative=negative,
-                                                model_record=model_record, syntax=grammar)
+        try:
+            if source == prompt or context.get('prompt_sha256') == c.digest(prompt.encode('utf-8')):
+                selection = require_for_model(receipt, prompt=prompt, negative=negative,
+                                              model_record=model_record, syntax=grammar)
+            else:
+                authored = require_for_model(receipt, prompt=source, negative=negative,
+                                             model_record=model_record, syntax=grammar)
+                selection = require_final_selection(authored, prompt=prompt, negative=negative,
+                                                    model_record=model_record, syntax=grammar)
+        except VocabularyContextMismatch as exc:
+            sources = (vocabulary_sources if vocabulary_sources is not None else
+                       vocabulary_input_sources(external, prompt_source=prompt_source))
+            raise _vocabulary_problem(exc, external, sources=sources) from exc
         intent = external.get('render_intent')
         from tag_rendering_policy import acquire_sources, require_style
         sources = acquire_sources(task, file, intent=intent) if task is not None else None
-        rating = _policy_rating(external, request, prompt, grammar, selection)
+        rating = _policy_rating(external, request, prompt, grammar, selection, prompt_source=prompt_source)
         require_style(model_record, prompt=prompt, negative=negative, vocabulary=selection, syntax=grammar,
                       intent=intent, sources=sources, rating=rating,
                       exclusions=external.get('recommendation_exclusions', ()))
@@ -400,14 +460,16 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
             **({'rendering_sources': sources} if selection is not None and sources is not None else {})}
 
 
-def _policy_rating(external: dict, request: Any, prompt: str, grammar: str, selection: dict) -> str | None:
+def _policy_rating(external: dict, request: Any, prompt: str, grammar: str, selection: dict, *,
+                   prompt_source: Mapping | None = None) -> str | None:
     policy = external.get('authoring_policy')
     if policy is None:
         return None
     from model_authoring_policy import bound_parameters, rating
     resolution = (external.get('render_intent') or {}).get('resolution_request')
     bound_parameters(policy, request, resolution=resolution, require_present=True)
-    return rating(prompt, policy['policy'], syntax=grammar, dialect=selection['dialect_guidance'])[1]
+    return rating(prompt, policy['policy'], syntax=grammar, dialect=selection['dialect_guidance'],
+                  prompt_source=prompt_source)[1]
 
 
 def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -> None:
@@ -451,8 +513,11 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
                     'prompt_sha256': c.digest(prompt.encode('utf-8')),
                     'negative_sha256': c.digest(negative.encode('utf-8')),
                     'syntax': grammar}
-        if (any(context[key] != value for key, value in expected.items())
-                or selection['vocabularies'] != contract['vocabularies']
+        if any(context[key] != value for key, value in expected.items()):
+            from prompt_vocabulary_selection import VocabularyContextMismatch
+            raise _vocabulary_problem(VocabularyContextMismatch(
+                {key: context[key] for key in expected}, expected), external)
+        if (selection['vocabularies'] != contract['vocabularies']
                 or selection['unresolved'] or any(row['choice'] is None for row in selection['entries'])):
             raise ValueError('external vocabulary check differs from its bound text, model or selections')
         from tag_rendering_policy import require_style
@@ -552,7 +617,10 @@ def _schema_media_metadata(request: Any, external: dict, image_metadata: dict) -
     return metadata
 
 
-def validate(plan: dict, base: Path, *, read=None, task: dict | None = None) -> dict:
+def validate(plan: dict, base: Path, *, read=None, task: dict | None = None,
+             render_intent: dict | None = None, prepare_host_call: bool = False,
+             delivery_file: str | None = None, prompt_source: Mapping | None = None,
+             vocabulary_sources: Mapping | None = None) -> dict:
     """Read each input once and pin prepared provenance and exact request bytes.
 
     A supplied reader owns acquisition, including staged generated bytes. Every
@@ -601,11 +669,35 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None) -> 
         result['prepared_references_sha256'] = c.digest(raw)
     external = result['external_request']
     if external is not None:
+        raw = file(external['file'], external.get('sha256'))
+        request = c.decode(raw)
+        request, reference_text = resolve_request_text(result, external, request, prompt_source=prompt_source)
+        adapter = None
+        if prepare_host_call:
+            from service_profile import active_service
+            from transport_contract import load, supports_host_call
+
+            profile = active_service(result['model']['target']['service'])
+            if profile is not None:
+                transport = load(profile['transport'])
+                if supports_host_call(transport):
+                    adapter = transport
+                    request = adapter.prepare_external_task(request)
+                    result['external_transport'] = profile['transport']
+        if reference_text is not None:
+            external['reference_text'] = reference_text
+        delivery = file(delivery_file).decode('utf-8') if delivery_file is not None else None
+        _request(result, external, request, prompt=delivery, delivery_file=delivery_file)
+        _offering_text_fields(external, request, offering)
+
         from model_authoring_policy import binding, request_source, resolve as resolve_authoring_policy
         from render_contract_lib import validate_intent
-        intent = external.get('render_intent')
+        if 'render_intent' in external:
+            raise ValueError('select rendering in the applied render-intent or Production Specification, not in the external request')
+        intent = render_intent if render_intent is not None else external_render_intent(task, file)
         if intent is not None:
             validate_intent(intent)
+            external['render_intent'] = intent
         policy = resolve_authoring_policy(model_record)
         if policy is not None:
             resolution = (intent or {}).get('resolution_request')
@@ -616,13 +708,6 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None) -> 
             external['authoring_policy'] = expected
         elif 'authoring_policy' in external:
             raise ValueError('external authoring policy must be selected by the model record')
-        raw = file(external['file'], external.get('sha256'))
-        request = c.decode(raw)
-        request, reference_text = resolve_request_text(result, external, request)
-        if reference_text is not None:
-            external['reference_text'] = reference_text
-        _request(result, external, request)
-        _offering_text_fields(external, request, offering)
         if external.get('model_identity') is not None:
             evidence(external['model_identity']['evidence'])
         from production_store import stable_bytes
@@ -655,12 +740,14 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None) -> 
             image_metadata = _request_image_metadata(result, image_metadata)
             metadata = _schema_media_metadata(request, external, image_metadata)
             from model_schema_numeric import validate_against_schema, unsupported_schema_keywords
-            errors = validate_against_schema(request, schema, media=metadata)
+            parameters = request if adapter is None else adapter.external_schema_parameters(request, schema)
+            errors = validate_against_schema(parameters, schema, media=metadata)
             if errors:
                 raise ValueError('external request violates acquired schema: ' + '; '.join(errors))
             validation = {'mode': 'target-schema',
-                          'unmeasured': unsupported_schema_keywords(schema, value=request, media=metadata)}
-        prompt_check = _prompt_check(external, request, model_record, file, task=task)
+                          'unmeasured': unsupported_schema_keywords(schema, value=parameters, media=metadata)}
+        prompt_check = _prompt_check(external, request, model_record, file, task=task,
+                                     prompt_source=prompt_source, vocabulary_sources=vocabulary_sources)
         external.update(sha256=c.digest(raw), request=request, request_sha256=c.content_id(request), schema_validation=validation,
                         prompt_check=prompt_check)
     result.update(artifact_type='image-input-binding', plan_sha256=c.content_id(plan), status='prepared-not-generated')
@@ -669,8 +756,8 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None) -> 
     return result
 
 
-def validate_binding(binding: Any) -> None:
-    """Validate an immutable input snapshot without consulting mutable sources."""
+def _binding_integrity(binding: Any) -> None:
+    """Verify the captured input identity without reinterpreting its authoring."""
     if not isinstance(binding, dict) or binding.get('artifact_type') != 'image-input-binding':
         raise ValueError('image input binding required')
     c.sha(binding.get('binding_sha256'))
@@ -679,6 +766,22 @@ def validate_binding(binding: Any) -> None:
     c.sha(binding.get('plan_sha256'))
     if binding.get('status') != 'prepared-not-generated':
         raise ValueError('an image input binding records preparation, not generation success')
+
+
+def _bound_reference_evidence(binding: dict) -> None:
+    """Check captured source hashes and their exact prepared reference uses."""
+    for row in binding['references']:
+        c.sha(row.get('sha256'))
+    if binding.get('prepared_references') is not None:
+        c.sha(binding.get('prepared_references_sha256'))
+        _reference_rows(binding, binding['prepared_reference_set'])
+    elif 'prepared_reference_set' in binding or 'prepared_references_sha256' in binding:
+        raise ValueError('prepared source evidence requires its declared input file')
+
+
+def validate_binding(binding: Any) -> None:
+    """Validate a captured input against the complete current request contract."""
+    _binding_integrity(binding)
     plan = {key: copy.deepcopy(value) for key, value in binding.items() if key not in DERIVED}
     plan['artifact_type'] = 'image-input-plan'
     external = plan.get('external_request')
@@ -687,13 +790,7 @@ def validate_binding(binding: Any) -> None:
     validation = external.pop('schema_validation', None) if external is not None else None
     prompt_check = external.pop('prompt_check', None) if external is not None else None
     _structure(plan)
-    for row in plan['references']:
-        c.sha(row.get('sha256'))
-    if plan.get('prepared_references') is not None:
-        c.sha(binding.get('prepared_references_sha256'))
-        _reference_rows(binding, binding['prepared_reference_set'])
-    elif 'prepared_reference_set' in binding or 'prepared_references_sha256' in binding:
-        raise ValueError('prepared source evidence requires its declared input file')
+    _bound_reference_evidence(binding)
     if external is not None:
         c.sha(external.get('sha256'))
         if request_sha256 != c.content_id(request):
@@ -702,27 +799,32 @@ def validate_binding(binding: Any) -> None:
             raise ValueError('external input binding requires its consumed reference text')
         resolve_request_text(binding, external, request)
         _request(binding, external, request)
+        external_recovery(binding)
         _bound_prompt_check(binding, external, request, prompt_check)
         c.exact(validation, {'mode', 'unmeasured'}, 'external schema validation')
         if validation['mode'] != ('target-schema' if external.get('schema') else 'bounded-probe'):
             raise ValueError('external schema validation mode differs from its evidence')
         if not isinstance(validation['unmeasured'], list) or any(not isinstance(x, str) or not x for x in validation['unmeasured']):
             raise ValueError('external schema limitations must be explicit strings')
+    elif 'external_transport' in binding:
+        raise ValueError('the saved host-call adapter requires an external request')
 
 
-def task_binding(root: Path, task: dict, add, *, task_file: str | None = None) -> dict | None:
+def task_binding(root: Path, task: dict, add, *, task_file: str | None = None,
+                 prepare_host_call: bool = False) -> dict | None:
     path = task.get('image_input')
     if path is None:
         return None
-    result = validate(c.decode(add(root, path)), root, read=lambda name: add(root, name), task=task)
+    external_task = task['execution'] == 'external'
+    result = validate(c.decode(add(root, path)), root, read=lambda name: add(root, name), task=task,
+                      prepare_host_call=prepare_host_call,
+                      delivery_file=task['delivery']['path'] if external_task else None)
     external = result['external_request']
-    if task['execution'] == 'external':
+    if external_task:
         if external is None:
             raise ValueError('external image input requires its exact request binding')
         from model_prompt_input import require_generation_model
         require_generation_model(task, result['model'], file=task_file)
-        prompt = add(root, task['delivery']['path']).decode('utf-8')
-        _request(result, external, external['request'], prompt=prompt, delivery_file=task['delivery']['path'])
     elif external is not None:
         raise ValueError('dispatcher image input uses its compiled request, not an external request')
     return result
@@ -746,7 +848,7 @@ def revision_scopes(before: Any, after: Any) -> dict | None:
 
     def projection(binding: dict) -> tuple[dict, dict, set[str]]:
         value = copy.deepcopy(binding)
-        for key in DERIVED - {'prepared_reference_set'}:
+        for key in DERIVED - {'prepared_reference_set', 'external_transport'}:
             value.pop(key, None)
         paths: set[str] = set()
 
@@ -776,6 +878,9 @@ def revision_scopes(before: Any, after: Any) -> dict | None:
             paths.add(vocabulary['path'])
         check = external.pop('prompt_check')
         external.pop('reference_text', None)
+        adapter = external_transport(binding)
+        if adapter is not None:
+            external['request'] = adapter.editable_external_request(external['request'])
         external['prompt_constraints'] = check['model_constraints']
         # A validated vocabulary selection and grammar report describe these
         # exact words. Changing words necessarily changes their derived record.
@@ -810,6 +915,26 @@ def external_document_sources(task: dict) -> list[dict]:
     if isinstance(generation, dict) and isinstance(generation.get('production_spec'), str):
         selected[generation['production_spec']] = 'production-spec'
     return [{'path': path, 'role': role} for path, role in selected.items()]
+
+
+def _choose_external_rendering(specifications: list[dict], intents: list[dict]) -> dict | None:
+    if specifications and any(value != specifications[0] for value in specifications[1:]):
+        raise ValueError('external image task has conflicting applied Production Specifications')
+    if intents and any(value != intents[0] for value in intents[1:]):
+        raise ValueError('external image task has conflicting applied render intents')
+    if specifications and any(value != specifications[0]['render_intent'] for value in intents):
+        raise ValueError('external render intent differs from the applied Production Specification')
+    return specifications[0]['render_intent'] if specifications else intents[0] if intents else None
+
+
+def external_render_intent(task: dict | None, read) -> dict | None:
+    """Select rendering from the same applied sources used for external validation."""
+    sources = external_document_sources(task) if task is not None else []
+    specs, intents = [], []
+    for source in sources:
+        value = c.decode(read(source['path']))
+        (specs if source['role'] == 'production-spec' else intents).append(value)
+    return _choose_external_rendering(specs, intents)
 
 
 def validate_external_document(value: Any, role: str, *, render_presets=None) -> None:
@@ -873,17 +998,13 @@ def external_documents(root: Path, task: dict, add, *, inputs: dict | None = Non
             specs.append(value)
         else:
             intents.append(value)
-    if specs and any(value != specs[0] for value in specs[1:]):
-        raise ValueError('external image task has conflicting applied Production Specifications')
-    if intents and any(value != intents[0] for value in intents[1:]):
-        raise ValueError('external image task has conflicting applied render intents')
-    if specs and any(value != specs[0]['render_intent'] for value in intents):
-        raise ValueError('external render intent differs from the applied Production Specification')
+    chosen_intent = _choose_external_rendering(specs, intents)
     if inputs is not None and any(row.get('subject_uses') for row in inputs['references']) and not specs:
         raise ValueError('subject-assigned external references require an applied Production Specification')
     if graphs is not None and not specs:
         raise ValueError('external state graphs require their Production Specification')
-    chosen_intent = specs[0]['render_intent'] if specs else intents[0] if intents else None
+    if inputs is not None and inputs['external_request'].get('render_intent') != chosen_intent:
+        raise ValueError('external request rendering differs from its applied source')
     if (inputs is not None and chosen_intent is not None
             and inputs['model']['catalog_status'] == 'defined'):
         record, offering = _model_contract(copy.deepcopy(inputs['model']))
@@ -914,11 +1035,6 @@ def require_external_authority(binding: dict, grant: dict) -> None:
             'The external request validation mode is outside this grant.', phase='authorization',
             grant=grant['id'], expected=grant['submission_validation_modes'], actual=mode,
             required_action='Use a grant covering this mode, based on the principal\'s actual authorization.')
-    if grant['request_scope'] is not None:
-        raise ProductionError('GRANT_SCOPE_EXCEEDED',
-            'A dispatcher request scope cannot authorize an external request.', phase='authorization',
-            grant=grant['id'],
-            required_action='Use exact-operation authority with request_scope null, based on the principal\'s actual authorization.')
 
 
 def require_prepared(binding: dict, prepared: dict, *, model_id: str, target: dict) -> None:
@@ -937,11 +1053,19 @@ def require_prepared(binding: dict, prepared: dict, *, model_id: str, target: di
 
 
 def request_context(binding: dict) -> dict:
-    validate_binding(binding)
+    """Project reference meaning from an acquired, sealed input publication.
+
+    A run reader verifies the publication and captured source bytes before review.
+    This view checks the binding seal and reference correspondence; it does not
+    admit authoring or authorize execution. Preparation and request-effect callers
+    own the complete validate_binding check before consuming this projection.
+    """
+    _binding_integrity(binding)
+    _bound_reference_evidence(binding)
     refs = [{**{key: copy.deepcopy(row[key]) for key in ('id', 'role', 'sha256', 'use_for', 'do_not_transfer')},
              'subject_uses': copy.deepcopy(row.get('subject_uses', []))} for row in binding['references']]
     if binding.get('prepared_reference_set') is not None:
-        for row, selected in zip(refs, binding['prepared_reference_set']['selected_references']):
+        for row, selected in zip(refs, binding['prepared_reference_set']['selected_references'], strict=True):
             row['source'] = copy.deepcopy(selected['source'])
             if 'subject_id' in selected:
                 row['subject_id'] = selected['subject_id']
@@ -949,20 +1073,124 @@ def request_context(binding: dict) -> dict:
             'references': refs}
 
 
+def external_scope_projection(binding: dict, *, recipient: str) -> dict:
+    """Expose the acquired external input to the ordinary request-scope owner.
+
+    Provider-generated management values stay with their adapter. All authored
+    request fields, supplied media and reference uses remain explicit scope
+    fields; an external contract does not pretend to have a local dispatcher.
+    """
+    validate_binding(binding)
+    c.text(recipient, 'external recipient')
+    external = binding['external_request']
+    if external is None:
+        raise ValueError('external request scope requires its prepared input')
+    adapter = external_transport(binding)
+    request = (copy.deepcopy(external['request']) if adapter is None
+               else adapter.editable_external_request(external['request']))
+    fields, paths = {}, []
+
+    def field(identifier, kind, path, value):
+        fields[identifier] = {'kind': kind, 'field': path, 'value': copy.deepcopy(value)}
+        if path is not None:
+            paths.append(path)
+
+    for identifier, name, kind in (
+            ('model', 'model_field', 'fixed'), ('operation', 'operation_field', 'fixed'),
+            ('prompt', 'prompt_field', 'content'), ('negative_prompt', 'negative_field', 'content'),
+            ('count', 'count_field', 'parameter')):
+        path = external.get(name)
+        if path is not None:
+            field(identifier, kind, path, rc.get(request, path))
+    if external['count_field'] is None:
+        field('count', 'fixed', None, external['count'])
+    media_paths = []
+    for declared, carrier in zip(external['reference_fields'], _delivery_carriers(binding), strict=True):
+        path = declared['field']
+        if path not in media_paths:
+            field('media:' + str(len(media_paths)), 'media', path, {'sha256': carrier['sha256']})
+            media_paths.append(path)
+
+    def remaining(value, path):
+        if any(path[:len(selected)] == selected for selected in paths):
+            return
+        if isinstance(value, dict) and value:
+            for key, item in value.items():
+                remaining(item, path + [key])
+        elif isinstance(value, list) and value:
+            for index, item in enumerate(value):
+                remaining(item, path + [index])
+        elif path:
+            field('parameter:' + c.encoded(path).decode('utf-8').strip(), 'parameter', path, value)
+
+    remaining(request, [])
+    references = request_context(binding)['references']
+    for reference in references:
+        reference.pop('sha256')
+    field('reference_bindings', 'fixed', None, references)
+    field('recipient', 'fixed', None, recipient)
+    schema = external.get('schema')
+    contract = {
+        'model': binding['model']['evidence']['sha256'],
+        'schema': None if schema is None else {'sha256': schema['sha256'], 'pointer': schema['pointer']},
+        'fields': {key: external.get(key) for key in (
+            'model_field', 'operation_field', 'prompt_field', 'negative_field', 'count_field', 'prompt_syntax')},
+        'media_fields': [row['field'] for row in external['reference_fields']],
+        'external_transport': binding.get('external_transport'),
+    }
+    return {'sealed': {'target': copy.deepcopy(binding['model']['target']),
+                       'execution': {'external_input_contract_sha256': c.content_id(contract)}},
+            'request_sha256': external['request_sha256'], 'fields': fields}
+
+
+def external_transport(binding: dict | None):
+    """Load the host-call adapter selected when this request was prepared."""
+    if (binding is None or binding.get('artifact_type') != 'image-input-binding'
+            or 'external_transport' not in binding):
+        return None
+    from transport_contract import load, supports_host_call
+
+    adapter = load(binding['external_transport'])
+    if not supports_host_call(adapter):
+        raise ValueError('the saved transport does not provide the host-call capability')
+    return adapter
+
+
+def external_recovery(binding: dict | None) -> dict | None:
+    """Project the applicable host lookup from the request captured before sending."""
+    from transport_contract import host_lookup
+
+    adapter = external_transport(binding)
+    return None if adapter is None else host_lookup(adapter, binding['external_request']['request'])
+
+
 def external_delivery(binding: dict, *, run_directory: Path, read_object) -> dict:
-    """Project an external call from saved bytes through explicitly typed media fields.
+    """Validate the current request contract before exposing an external call."""
+    validate_binding(binding)
+    return external_input_view(binding, run_directory=run_directory, read_object=read_object)
+
+
+def external_input_view(binding: dict, *, run_directory: Path, read_object) -> dict:
+    """Read a sealed external request and its captured media for interpretation.
 
     Provider values remain opaque even when they look like local paths. Only a
     field declared ``local_file: true`` receives a path to its saved carrier.
-    The saved authored request and binding remain the provenance of this call.
+    The binding seal, exact request hash and supplied media establish this view's
+    provenance. This read grants no authoring or execution admission; delivery
+    validates the complete current input contract before using the same view.
     """
     from production_evidence import inspect
+    from transport_contract import host_lookup
 
     run_directory = run_directory.resolve()
-    validate_binding(binding)
+    _binding_integrity(binding)
+    _bound_reference_evidence(binding)
     external = binding['external_request']
     if external is None:
-        raise ValueError('external delivery requires its prepared request binding')
+        raise ValueError('external input view requires its prepared request binding')
+    if external['request_sha256'] != c.content_id(external['request']):
+        raise ValueError('external request hash differs from the actual resolved request')
+    adapter = external_transport(binding)
     request = copy.deepcopy(external['request'])
     references, media, carriers = [], {}, _delivery_carriers(binding)
     metadata = {}
@@ -998,16 +1226,19 @@ def external_delivery(binding: dict, *, run_directory: Path, read_object) -> dic
         if isinstance(schema, str):
             schema = c.decode(schema.encode('utf-8'))
         from model_schema_numeric import validate_against_schema
-        errors = validate_against_schema(request, schema,
+        parameters = request if adapter is None else adapter.external_schema_parameters(request, schema)
+        errors = validate_against_schema(parameters, schema,
             media=_schema_media_metadata(request, external, metadata))
         if errors:
             raise ValueError('saved external delivery violates acquired schema: ' + '; '.join(errors))
     identity = copy.deepcopy(external.get('model_identity'))
     if identity is not None:
         identity['evidence']['path'], _ = saved(identity['evidence']['sha256'])
+    recovery = host_lookup(adapter, external['request']) if adapter is not None else None
     return {'target': copy.deepcopy(binding['model']['target']), 'request': request,
             'request_sha256': c.content_id(request), 'references': references, 'media': list(media.values()),
-            'reference_bindings': _reference_bindings(binding, external), 'model_identity': identity}
+            'reference_bindings': _reference_bindings(binding, external), 'model_identity': identity,
+            **({'recovery': recovery} if recovery is not None else {})}
 
 
 def submission_evidence(binding: dict | None, selector: dict | None, read, *, expected_request: Any = None) -> dict:

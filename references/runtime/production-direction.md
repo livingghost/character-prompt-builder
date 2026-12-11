@@ -98,13 +98,17 @@ When a continuing project needs fuller portrayal or registration, use
 [Cast Admission and Persona Depth](cast-and-persona-depth.md). Developing a
 working proposal does not silently adopt its details as permanent canon.
 
-Compose from this character's presence, form, activity and situation. The
-setting, other participants and visual treatment can be substantial parts of
-the result while contributing to that portrayal. Character focus is a
-relationship within the work, not a requirement for a large, central,
-front-facing or fully visible figure. Compare the proposed picture with the
-brief: what does its construction let the viewer encounter about this
-character? Token inclusion of a figure supplies no answer.
+The definition owns who the character is and the facts that remain true.
+The depiction selects what the viewer encounters in this picture: the appearance,
+performance, activity or relationship that makes the portrayal worth seeing.
+Choose that contribution at its intended degree, then construct the view and
+surrounding elements to realize it. When physique or facial individuality is
+the requested attraction, their visible scale, proportions and expressive detail
+need to carry the picture. When a place or interaction is central, organize the
+character's relationship to it. Retain complete identity and setting knowledge
+at their owners while selecting the portions that serve this encounter.
+Use [idea development](#form-a-prompt-from-an-idea) to make and revise those
+choices in the current proposal.
 
 An explicit request for a setting, background, prop, reference preparation or
 other supporting artifact keeps that scope and can contain no depicted
@@ -367,53 +371,71 @@ syntax, never the situation or meaning it is meant to communicate.
 
 ### Choose framing from the intended effect
 
-Determine whether the prompt needs to select a view. Requested or adopted
-framing remains fixed. Author a view when its spatial relationships or
-expressive effect are part of the proposed depiction; otherwise the model may
-compose the specified content. A complete first proposal need not name
-distance, crop, placement, scale or margins.
+When character distance is unspecified, make the character occupy most of
+the image. Build the picture from the face, defining body mass, expression
+and meaningful gesture, giving them substantial area and immediately readable
+forms. Place the main silhouette close to the image edges; use the space
+around and behind it for the setting. Choose the visible extent and lower
+crop from the pose and action. Chest, waist, thighs or a foreshortened whole
+figure are possible results of that choice, not a fixed default cut line.
+For another embodiment, give its corresponding expressive and defining forms
+that presence. Apply this character-first construction to tag and descriptive
+inputs from the first proposal. A requested distance or adopted view takes
+precedence within its stated scope.
 
-For a view the prompt establishes, decide what the viewer should experience
-or understand and choose framing that makes that experience work. Resolve its
-spatial choices together with the depicted activity or design. When selecting
-an open view, consider a materially different realization if it would change
-the effect, then select one for its contribution to this commission. Carry
-that chosen view into the first proposal; the user need not reject a stock
-frame before receiving a directed picture. Explain the determining reason
-briefly when presenting the direction. A fixed or already sufficient view
-needs no invented alternatives or additional approval.
+Construct the pose and action at that figure scale. Arrange the face, body
+mass, meaningful contact and useful part of an object into one readable
+encounter. The working end of a tool can enter beside a large forearm; a
+counter can cross the lower frame while the character remains dominant.
+Fit these relationships to the figure's natural proportions. Select an angle
+and pose that make the intended appeal and action clear within this area.
+Give background cues the space around and behind the character. Their extent
+supports the encounter; the completeness of the workplace does not choose
+the distance. Adjust distance when the user asks for a closer expression,
+more of a gesture, a whole-figure design, foot-dependent movement or a wider
+scene. An action invented by the author supplies no independent reason to
+pull back. Preserve the character's presence at the requested coverage.
 
-Give the frame the visible forms and relationships that carry this encounter,
-gesture, material detail, design inspection or relationship to a place. Describe
-their extent, contact, overlap and movement through the image. When a form
-continues across an edge, its visible continuation establishes the crop. The
-whole character remains defined in the sources; the frame selects an encounter
-with that character. An inspection may need a complete figure, while another
-use may need the space around it or a precise part of its activity. Select the
-scale and coverage for that use, including a required whole-figure design view.
+Picture the visible forms, their extent and their relation to the image edges.
+A close view can include more of a seated or foreshortened figure while the
+character still occupies much of the image. Conversely, a nominal upper-body
+or medium shot can leave the face and physique too small. Judge apparent
+proximity from the scale and readability of the character, including the
+face, body mass and meaningful action. A crop label alone establishes none
+of those results. Where the frame cuts a form, establish its visible
+continuation and implied construction.
 
-Derive visibility constraints from the depiction. Require coverage only where
-the commission, adopted framing or intended effect needs it. A face, garment
-or other identity feature can remain defined while partly covered by an object
-or by marks on the image surface. Readability and recognition have scopes and
-degrees; they do not reserve every component's entire contour. Use
+Keep the complete character definition separate from this visible selection.
+Clothing, limbs and equipment remain defined when they continue beyond the
+frame. Select the parts that serve this encounter. Fit the surroundings to
+the chosen character distance: architecture, light, color and a useful object
+can establish place within the available area. Rich background detail is
+compatible with a close character, provided the figure's significant forms
+remain the main encounter. Knowing the full outfit or place does not require
+a more distant view.
+
+An explicit request about a setting, reference sheet or relationship to a
+large place keeps its actual purpose and coverage. Adopted views also retain
+the scope in which the user chose them. When a later response asks for a
+stronger presence or changes the viewing distance, reopen that choice with
+the rest of its visual consequences. An author's earlier composition remains
+a means to serve the current request.
+
+Carry the figure's actual extent and edge relationships into the prompt
+and review criteria, not only a shot label or the lowest visible body part.
+Read the complete input as an image: identify where the head, body mass,
+hands and lower crop land, and how much area remains for the surroundings.
+Use supported emphasis to give the chosen character features and action
+their intended priority; give setting terms the subordinate role they have
+in that picture. Scope negative instructions to necessary exclusions. Intentional cropping
+and occlusion retain coherent connections; use
 [visibility and surface order](../finishing-layers-specification.md#visibility-and-surface-order)
-to construct meaningful crossings. Apply
-the same scope to negative text and review criteria. Terms such as `cropped`,
-`out of frame` and `cropped feet` can counter an intentional composition; they
-are not universal quality negatives. A crop, occlusion and broken construction
-are different conditions. Assess the connections and design the selected view
-implies, and keep only exclusions relevant to that view or an evidenced failure.
-Do not expose the whole body merely to make completeness easy to check.
-
-Revisit open framing when the purpose or scene changes. Retain a fixed view for
-an authorized local edit, an adopted sequence grammar or another applicable
-requirement. An earlier agent-selected frame remains a reusable candidate, not
-a new user constraint. Repeated framing can serve a coherent series; variation
-can serve distinct moments. Neither repetition, random rotation, a diversity
-quota nor always choosing the opposite of the previous frame establishes good
-direction. Judge each first proposal by its actual brief and retain successful
-choices where their reasons still apply.
+for meaningful crossings. Tie exclusions to an observed failure or actual
+requirement. Assess the returned image's apparent proximity and character
+presence first, then inspect the details needed within that view. If the
+result is more distant than requested or than the unspecified-distance
+default, revise the depiction and input before treating it as a finished
+character portrayal.
 
 ### Form a prompt from an image
 
@@ -597,225 +619,103 @@ for the requested result distinct from claims about how the source was made.
 
 ### Form a prompt from an idea
 
-Establish what the request asks to develop, the roles of its subjects and any
-stated use. [Establish the character for this use](#establish-the-character-for-this-use)
-as the character proposal and its picture develop together. A sparse
-character brief still asks for a depiction of that character. Develop what
-makes the character particular through the choices relevant to the request;
-character or form design can itself be the creative question. Alternatives
-may propose different character designs where those choices are open, with a
-concrete definition in each. A scene, object, explanation or other commission
-retains its own requested content and roles. Supplied and adopted material
-continues to govern at its assigned scope. Missing detail gives room to develop
-that work; an unstated use does not become an invented commission.
+Begin with what the person wants to encounter about the requested character,
+design or situation. Read supplied and adopted material in its assigned role;
+retain its requirements and distinguish the agent's open choices. A short
+character request calls for a particular portrayal. Develop the character and
+the picture together through [the character definition](#establish-the-character-for-this-use).
+An explicit setting, object or explanatory commission retains its own scope.
 
-An informal request can establish an experience or practical use without naming
-a visual technique. Understand what the person wants to recognize, feel, learn
-or use, and which supplied facts, words or design properties must remain true.
-Also distinguish an open invitation to invent from an attempt to recover an
-unstated visual preference. The same short request can fit many substantially
-different pictures. Its brevity supplies no evidence that the author prefers
-a familiar scene, gentle mood, realistic proportions or explanatory layout.
+Build a coherent working understanding before translating it into a prompt.
+Identity, physique, clothing, activity and circumstances can establish that
+understanding while only part appears in one image. Keep the complete relevant
+facts at their source. The depiction owns the selected moment, encounter and
+visible contribution; framing owns how much of that contribution the viewer
+can actually read. Make this selection in the current proposal and editable
+input, before a catalog of garments, props and scenery silently selects the view.
 
-Use the conversation to obtain consequential preference information when it is
-needed. Ask what the person likes about something they have seen, what they
-want to keep looking at, or what would make the result feel wrong to them.
-Accept an image, a comparison or ordinary words such as "the person looks tiny
-next to it" or "the writing and the person feel like one thing." The agent
-translates that observation into construction; the requester need not diagnose
-layout, perspective or typography. A question should admit answers that change
-the proposal. Asking only for a color or slogan after settling the picture
-does not discover its direction. Ask for a useful reference when the intended
-likeness cannot be resolved from the available description; do not pretend to
-infer a hidden image from a generic request.
+Choose the picture's main attraction and realize its intended degree. For a
+character whose appeal is a substantial build and expression, construct the
+relationship between the head, shoulders, chest, arms, garment openings and
+posture that makes that appeal visible. For a skilled action, choose the
+meaningful instant and the participant's engagement with the consequential
+object. For a relationship, construct the encounter between participants. A
+design or explanation can center on form, material or comparison. Develop the
+particular commission; these examples do not choose its subject or composition.
 
-Keep this exchange proportionate. Existing information and delegated creative
-scope can already be enough to proceed. For an open commission, develop real
-possibilities and make the chosen proposal concrete; do not require the user
-to complete a design questionnaire or approve routine choices. If the user
-is deciding between directions, describe or show the actual differences in
-ordinary language. Treat their response as new preference evidence, not as
-proof that the agent's prior interpretation was correct. Preserve the raw
-request and the information acquired through the exchange in the existing
-working records; do not rewrite the starting brief to include later discoveries.
+Set the first visual reading and the supporting reading together. Decide what
+should hold attention, at what visible scale, and how other elements help it.
+Apply the framing owner's [character-scale default](#choose-framing-from-the-intended-effect)
+when distance is unspecified, and adjust distance to the user's requested
+view. Build the selected pose and action at that scale. Facial character,
+torso mass or a hand gesture needs enough of the image to be encountered.
+An expressly requested whole-design or wider scene retains its purpose.
+The complete definition remains available when the image cuts through
+clothing, limbs or equipment.
 
-Choose the consequential question within this scope. A narrative event, an
-emotional premise or a graphic metaphor is one possible means, not a required
-starting point. The proposed result needs a particular visual construction;
-it need not make a separate thematic statement. The assistant's courteous
-interaction with its user supplies no emotional or moral register for the work.
+Construct the setting within this chosen hierarchy. Its shapes, scale, light
+and detail can reinforce the figure, situate the action or carry a relationship
+to a place. Select the contribution this picture needs. A richly defined
+environment can appear through a limited area or a few useful cues. A bright
+horizon or elaborate architecture can instead become a rival focal point if
+the input gives it that role. Decide the relationship in the actual picture,
+including an environment-led composition when that is the commission.
 
-For a short brief, deliver a complete first candidate at the requested depth.
-Identify the commission's main visual attraction and express it through
-mutually supporting concrete visible properties. If a character's build is
-central, develop its relative volumes and proportions, overall silhouette, and
-how clothing, posture and framing make that build legible. An adjective beside
-a disconnected inventory of clothes can leave the intended physique unclear.
-Choose enough mutually consistent information to make the commissioned
-character recognizable: who and how many appear, their distinctive form and
-proportions, an intelligible expression or activity, clothing or equipment
-that belongs to that activity, and framing, setting and light that support
-the encounter. The crop determines which selected details can be seen; head
-orientation, gaze and any occlusion also need to serve the chosen expression
-together. These are possibilities for completing the picture, not required
-fields or a fixed amount of detail. Preserve the user's selected coverage,
-physique, expression and view, including an explicitly lean build or a
-full-figure composition. Neither bulk nor a close-up is a default.
+Use knowledge to resolve the choice at hand. [Creative core](../creative-core.md)
+and [Visual construction](../finishing-layers-specification.md) connect effects
+to organization, shape, space, color, surface and material. [Discovery](sparse-discovery.md)
+can suggest an unfamiliar concept or a meaning worth investigating. Read
+selected material completely, apply its relevant scope, and continue when the
+question is resolved. A supplied design or familiar action can already provide
+a sufficient basis. Exact model evidence constrains a means; an available
+technique or catalog match does not choose the commission's visual purpose.
 
-Select the model's declared input mode before writing the final rendition.
-For a tag target, group the selected subject, physique, performance, clothing,
-framing and setting into coherent conditioning terms, retaining its complete
-applicable recommended text. Use the vocabulary procedure to inspect meanings
-and retain necessary authored distinctions. Quality labels can accompany a
-depiction but do not supply its missing relationships or prove image quality.
-Different finish terms can describe an intended blend; decide their combined
-treatment rather than assuming either conflict or an improvement.
-Read positive and negative channels together for unintended tensions at their
-actual scopes; repetition alone does not establish a defect. Choose weights
-only under supported parser guidance and for an intended purpose. Keep a
-meaningful authored phrase when dictionary terms would lose its distinction;
-dictionary absence does not prove it ineffective. Use the
-[writing guide](prompt-writing-guide.md#interface-rendition) for the target's
-form, channel and weighting evidence. For a descriptive target, write
-connected sentences with clear subjects, actions and modifier scope; describe
-who acts on whom when several characters share a frame. A descriptive model
-can be selected for the first image. Multiple candidates can explore seeds
-under one coherent prompt; they need not invent three incompatible designs.
-Changing the brief or a prompt starts its own attributable request.
+Develop alternatives when an unresolved consequential choice needs comparison.
+Make their actual depictions concrete enough to compare what each gives the
+viewer. For broad reconsideration, use [candidate comparison](authoring-work.md#compare-actual-candidates)
+to find shared authored choices narrowing the result. Reconstruct that governing
+choice and its consequences rather than varying only an accent or synonym in
+the same picture. Keep a sufficient directed construction and proceed. The
+amount of exploration follows the unresolved question.
 
-Determine which choices the prompt needs to settle and which can remain with
-the image model. A complete prompt can specify the requested content without
-selecting a medium, rendering style or incidental arrangement. Do not invent
-those choices to complete a taxonomy or add a finish sentence to satisfy a
-form. Preserve explicit and applicable adopted requirements; leaving other
-properties open does not remove them. Assess whether the actual input is
-sufficient for the requested work, rather than how many choices it fixes.
+Show a useful provisional direction in ordinary language as soon as it is
+concrete. Communicate what makes the character interesting and how the picture
+lets the viewer encounter it. Let the user respond in a short exchange: what
+feels right, what should be stronger, or what is missing. Interpret that response
+at its actual scope. More presence can reopen the chosen picture; a garment
+color can remain local. Retain liked characteristics and the original request
+while updating the current depiction. Preserve the raw starting brief and later
+preferences separately. Ask when unresolved meaning or authority prevents a
+consequential choice; ordinary delegated craft decisions remain with the author.
 
-Develop the choices that matter by working on the actual proposed picture.
-Use the following sequence as one author's ordinary production work. An already
-directed picture or bounded local edit can move directly to its realization.
-Keep working material at the existing owners: the conversation, source notes,
-editable prompt and, for saved work, task direction. The amount of exploration
-follows the unresolved choice and the consequence of getting it wrong.
+Select the target's declared input mode, then render this picture in its
+supported language. For a tag target, retain complete applicable model
+recommendations and assemble the selected concepts with their actual roles
+and priority. Use inspected vocabulary for the meanings it carries and supported
+weighting for the hierarchy that needs emphasis. The [writing guide](prompt-writing-guide.md#weighting-and-prompt-pressure)
+owns parser, channel and pressure decisions. A collection of relevant subject,
+clothing, pose and scenery terms is unfinished when it asks for a materially
+different hierarchy. A descriptive target uses connected sentences to carry
+the same priorities and relationships. It can be chosen for the first image,
+including a multi-character interaction. Unselected rendering remains open.
 
-1. **Read and investigate what could change the proposal.** Establish the
-   character and its present situation at the needed depth. Consult
-   [Creative core](../creative-core.md) and
-   [Visual construction](../finishing-layers-specification.md) for open picture
-   design, and investigate useful meanings through
-   [Discovery](sparse-discovery.md) and the definition vocabulary procedure.
-   Read selected records in full. Search by the intended effect and unresolved
-   relationship as well as by a familiar technique. Distinguish supplied facts,
-   source scope, learned craft and authored invention. Investigate enough to
-   make the consequential choice; an unsuitable or empty result is useful
-   information, and an authored expression can carry a meaning the dictionary
-   lacks. Carry an exact selected model and adopted style into the work, using
-   [rendering guidance](render-contract.md#read-the-models-guidance) and
-   [model evidence](model-evidence.md#keep-kinds-of-evidence-apart) for their
-   actual capabilities. Without a selected model, retain that realization limit.
-2. **Construct the depiction at the scale of the desired effect.** Develop
-   content, performance and presentation together. A request for greater force,
-   intimacy, strangeness or clarity can concern how the whole work addresses
-   its viewer: its organizing form, presentation, medium, surface, sequence or
-   relationship between image and text, as well as a physical action or view.
-   Consider those freedoms through their consequences for this particular
-   character and request. A proposed presentation is a creative means; a user
-   can choose a result without already knowing its technical name. When a real
-   uncertainty requires comparison, write sufficiently concrete alternative
-   constructions before selecting between them. For requested alternatives or
-   broad reconsideration, use [actual candidate comparison](authoring-work.md#compare-actual-candidates)
-   to read their complete inputs and shared source applications together.
-   Identify a shared authored choice that narrows the emerging constructions.
-   When that governing choice remains open, construct another actual resolution
-   and follow its implications before selecting between the inputs. A shared
-   planning note does not supply this comparison. Retain established requirements
-   and choose the consequential question from this work rather than a fixed
-   category or inventory of every open detail. When a direction already
-   has an adequate basis, develop it directly. The evidence is the actual
-   constructions and their fit, rather than a quota of alternatives or a list
-   of style labels. Preserve the commissioned character, roles and stated use
-   through any change in presentation.
-3. **Write, compare and revise the actual input.** Carry the chosen character
-   definition, expressive forms and organizing relationships into the prompt
-   and selected references. Read those complete inputs as the picture they ask
-   for, then compare that picture with the original request and applicable
-   sources. Check what the viewer encounters about this character and whether
-   the chosen means produce the intended effect at its required degree. A
-   convincing rationale cannot supply a relationship missing from the input.
-   Revise the responsible construction when it falls short; keep a sufficient
-   one and continue. Present the useful proposal and its determining reason.
-   An important unresolved preference can be offered as a concrete choice the
-   user can understand. Routine choices remain with the author.
+Read the complete input as the picture it asks the model to make. Compare its
+visible scale, emphasis, expression and relationships with the commission and
+proposed encounter. Revise the responsible construction when they differ. A
+model can resolve incidental details within this picture. Requested precision
+and adopted facts retain their owners even when the selected target cannot
+express them fully. Keep useful reasoning in the existing source or task
+direction; a separate planning artifact or approval gate is unnecessary.
 
-The agent chooses the amount of working detail. Its actual source consultation,
-constructed proposal, revised input and result can be inspected; a statement
-that the procedure was followed proves neither comparison nor artistic quality.
-The same process works for one author in conversation or saved production.
-An independent evaluator or user-role simulation belongs to a separately
-requested review or maintenance study. Repetition can serve an adopted series,
-a preference or a task; variation can serve a changed experience. Both are
-judged through the commissioned result.
-
-Develop content and visual construction together at the resolution this
-commission needs. Make the choices that give the requested subject or design
-its particular effect. Form itself can carry that work; a material process or
-visual rhythm can inform its conception. A medium's name alone does not
-resolve the treatment. Select consequential qualities rather than completing
-an axis inventory or appending a reusable finish paragraph. Carry their actual
-visual behavior into the prompt. Use
-[visual treatment](render-contract.md#choose-the-visual-treatment)
-for its construction and recording, within this same direction process.
-
-Keep the requested subjects and their roles intact when developing the whole
-construction. A setting can have substantial expressive force in a character
-depiction while serving the character being developed. A place, object or
-relationship can itself carry the work when the commission assigns it that
-role. Resolve the construction and visibility needed for the requested result;
-clarity for inspection alone does not establish what should matter most.
-
-Give the intended experience a concrete visual proposal. An idea such as
-"an inviting workshop" leaves useful choices: an open workbench prepared for
-a visitor, people sharing tools, or a warmly occupied room seen from its
-entrance. Choose a construction that serves the brief, then develop that
-picture. Listing every familiar sign of invitation would mix different
-solutions. A detailed brief may already select the construction and leave
-only its rendition to be authored.
-
-Use production knowledge during inquiry and candidate construction to connect
-possible effects to suitable means.
-An informal self-portrait relates the subject to the camera; an interrupted
-activity relates attention to unfinished work; a cutaway reveals concealed
-structure; transmitted light can make colored glass luminous; broad flat
-shapes can make a poster legible at a glance. These are usable visual
-relationships, not mandatory recipes. A cinematic scene can use deep focus
-when an event in the background matters. A precious object can be presented
-with bright quiet lighting or dramatic dark surroundings. Select the variant
-whose consequences fit this picture.
-
-Develop the selected construction through the qualities and relationships that
-carry its effect. A form's proportions, a material's appearance, a participant's
-response, the arrangement of a setting or the correspondence between pieces of
-information can organize the whole picture. Give those choices their intended
-degree and compose the surrounding parts so they sustain that reading. A
-smoke-bodied creature needs recognizable form and dissolution to coexist; an
-object advertisement needs its identifying design and material response to
-work together; an explanatory image needs its comparison or mechanism to be
-understood. Placement and presentation follow from what must be encountered
-together. Familiar concepts can carry ordinary construction while distinctive
-design, action or comparison receives the needed specificity. Detailed ornament,
-unusual anatomy, an exact inscription or a particular hand-object action can
-carry the whole commission. Keep that precision even when other parts remain
-open.
-
-Search by the effect or construction still open, as well as by a known term.
-Knowledge can supply a useful concept the author did not yet know to name.
-Read its meaning, scope and alternatives before closing the choice, then
-express the selected picture in the target's language. A concept's familiar
-associations help construction; they do not override an explicit design.
-No particular image source or catalog match is required. Use adequate subject
-and craft knowledge when the inspected records do not fit, retaining the
-actual inquiry, constructions and comparison in ordinary working
-notes rather than manufacturing a lookup or a new planning form.
+After generation, assess the image at its intended viewing size. First judge
+what holds attention and whether the character's requested appeal or action
+is present at the intended degree. Then inspect the relevant details and
+construction. Finding every named item establishes neither character presence
+nor a successful composition. Use all candidates and the user's response to
+choose, revise or finish. Preserve the inputs and observations so the next
+iteration changes the failing choice and keeps what worked. Multiple seeds
+explore one coherent input; different depictions are separate attributable
+requests. This sequence is the author's ordinary work throughout the dialogue.
 
 ### Worked depictions
 

@@ -59,9 +59,6 @@ def intent(package: dict, rendered: dict, *, seed: int | None, count: int,
         'validation_inputs': input_hashes(package['input_snapshots']),
         'external_effects': external_effects(rendered, count, transport_contract.load(service['transport'])),
     }
-    authoring = package.get('render_contract', {}).get('authoring_policy')
-    if authoring is not None and authoring['policy']['require_principal_approval']:
-        payload['require_principal_approval'] = True
     validate_payload(payload, snapshots=package['input_snapshots'])
     return {'operation': 'submit', 'targets': ['delivery'], 'payload': payload}
 
@@ -73,10 +70,7 @@ def validate_payload(payload: Any, *, snapshots: dict | None = None) -> None:
     the bytes in the package, so it verifies them when it writes the intent and
     again when it claims the authorization, before any upload or send.
     """
-    extra = {'require_principal_approval'} if isinstance(payload, dict) and 'require_principal_approval' in payload else set()
-    c.exact(payload, PAYLOAD_FIELDS | extra, 'model submission payload')
-    if extra and payload['require_principal_approval'] is not True:
-        raise ValueError('a selected model principal approval requirement must be true')
+    c.exact(payload, PAYLOAD_FIELDS, 'model submission payload')
     for field in ('package_sha256', 'offering_sha256', 'service_sha256', 'request_sha256'):
         c.sha(payload[field])
     if type(payload['count']) is not int or payload['count'] < 1:
@@ -148,16 +142,24 @@ def draft_decision(rendered: dict, *, actor: str | None) -> dict:
     return {'case': None, 'assessments': [], 'principal_approval': None, 'rendition_review': review}
 
 
-def delegation_template(prepared: dict, operations: list[dict], authority: dict | None) -> dict | None:
+def delegation_template(prepared: dict, operations: list[dict], authority: dict | None,
+                        *, consumer: dict | None = None) -> dict | None:
     """Expose the exact scope shape; its source and permission are still unanswered."""
-    if prepared['task']['execution'] != 'dispatcher':
-        return None
     intent = next((item for item in operations if item['operation'] == 'submit'), None)
     if intent is None:
         return None
-    rendered = intent['payload']['request_contract']
-    case = request_scope.build_case(rendered, identifier='exact-request',
-        productions=[prepared['task']['production_id']], variations={}, review_criteria=[])
+    arguments = {'identifier': 'exact-request', 'productions': [prepared['task']['production_id']],
+                 'variations': {}, 'review_criteria': []}
+    if prepared['task']['execution'] == 'dispatcher':
+        case = request_scope.build_case(intent['payload']['request_contract'], **arguments)
+        request_sha256 = intent['payload']['request_sha256']
+    elif (prepared['task']['execution'] == 'external' and prepared['task']['artifact'] == 'image'
+          and consumer is not None):
+        case = request_scope.build_external_case(consumer['image_input'],
+            recipient=intent['payload']['recipient'], **arguments)
+        request_sha256 = intent['payload']['external_request_sha256']
+    else:
+        return None
     sources = []
     if authority is not None:
         sources.append({**copy.deepcopy(authority['evidence']), 'role': 'current-authority-evidence'})
@@ -165,7 +167,7 @@ def delegation_template(prepared: dict, operations: list[dict], authority: dict 
             if grant['request_scope'] is not None:
                 sources.append({**copy.deepcopy(grant['request_scope']['plan']),
                                 'role': 'current-delegation-source', 'grant': grant['id']})
-    return {'state': 'unapproved', 'request_sha256': rendered['request_sha256'],
+    return {'state': 'unapproved', 'request_sha256': request_sha256,
         'schema': str(Path(__file__).resolve().parents[1] / 'schemas/authoring/request-scope.schema.json'),
         'scope': {'plan': {'path': None, 'locator': None}, 'cases': [case]},
         'source_candidates': sources,
@@ -180,15 +182,7 @@ def draft_external_decision(binding: dict, *, actor: str | None) -> dict:
         raise ValueError('external image review requires the exact request binding')
     review = model_rendition.draft_review(binding['binding_sha256'], actor=actor,
         binding_ids=['reference:' + str(index) for index in range(1, len(binding['references']) + 1)])
-    decision = {'rendition_review': review}
-    if _external_principal_required(binding):
-        decision['principal_approval'] = None
-    return decision
-
-
-def _external_principal_required(binding: dict) -> bool:
-    return (binding['external_request'].get('authoring_policy') or {}).get('policy', {}).get(
-        'require_principal_approval', False)
+    return {'case': None, 'assessments': [], 'principal_approval': None, 'rendition_review': review}
 
 
 def external_intent(consumer: dict, recipient: str) -> dict:
@@ -225,21 +219,14 @@ def check_external_authorization(consumer: dict, request: dict, grant: dict, *, 
         raise ValueError('external image authorization differs from the prepared complete model input')
     c.text(payload['recipient'], 'external recipient')
     decision = request.get('request_decision')
-    required = _external_principal_required(binding)
-    c.exact(decision, {'rendition_review'} | ({'principal_approval'} if required else set()),
-            'external image request decision')
+    c.exact(decision, DECISION_FIELDS, 'external image request decision')
     model_rendition.validate_review(decision['rendition_review'], input_sha256=binding['binding_sha256'],
         actor=request['actor'], binding_ids=['reference:' + str(index) for index in range(1, len(binding['references']) + 1)])
-    if not required:
-        return []
     if root is None or prepared is None or authority is None:
-        raise ValueError('selected model requires a prepared request and its actual principal approval')
-    principal = decision['principal_approval']
-    reader = EvidenceWitnesses(root, list(recorded or []), live=recorded is None, run=prepared['run'],
-                               authorization=authorization)
-    source = _require_principal(principal, prepared, payload, authority.document['issuer'], reader,
-                                required=True, consumer=consumer)
-    return [source]
+        raise ValueError('external request review requires its prepared input and current authority')
+    _, sources = _check_request_scope(root, prepared, payload, decision, grant, authority,
+        recorded=recorded, authorization=authorization, consumer=consumer)
+    return sources
 
 
 # The repair when a recorded authorization cites a reading that no saved bytes hold.
@@ -301,10 +288,10 @@ def _require_principal(principal, prepared, payload, issuer, reader, *, required
     from production_diagnostics import ProductionError
     if principal is None and not required:
         return None
-    problem = ('Select a completed draft-principal-approval containing the actual user instruction '
-               'for this exact model request.')
+    problem = ('Apply an actual delegated request scope, or select the actual principal instruction '
+               'covering this exact request. draft-principal-approval retains a structured individual approval.')
     if principal is None:
-        raise ProductionError('AUTHORIZATION_REQUIRED', 'The selected model requires exact principal approval.',
+        raise ProductionError('AUTHORIZATION_REQUIRED', 'This authority has no delegated request scope or exact principal approval.',
                               phase='authorization', required_action=problem)
     c.exact(principal, {'request_sha256', 'principal', 'evidence'}, 'exact request approval')
     expected_hash = payload.get('external_request_sha256', payload.get('request_sha256'))
@@ -313,9 +300,6 @@ def _require_principal(principal, prepared, payload, issuer, reader, *, required
     evidence = principal['evidence']
     raw = reader.basis(evidence)
     document = principal_document(raw)
-    if document is None and required:
-        raise ProductionError('AUTHORIZATION_REQUIRED', 'The selected model requires structured exact principal approval.',
-                              phase='authorization', file=evidence['path'], required_action=problem)
     if document is not None:
         validate_principal_approval(document, prepared, payload, issuer, file=evidence['path'], consumer=consumer)
     return {**evidence, 'purpose': 'principal-approval', 'raw': raw}
@@ -342,6 +326,16 @@ def check_authorization(root: Path, prepared: dict, request: dict, grant: dict, 
     rendered = payload['request_contract']
     model_rendition.validate_review(decision['rendition_review'], input_sha256=rendered['request_sha256'],
                                    actor=request['actor'], binding_ids=_binding_ids(rendered))
+    scoped, sources = _check_request_scope(root, prepared, payload, decision, grant, authority,
+        recorded=recorded, authorization=authorization)
+    return {'scope': scoped}, sources
+
+
+def _check_request_scope(root: Path, prepared: dict, payload: dict, decision: dict, grant: dict,
+                         authority: CurrentAuthority, *, recorded, authorization, consumer=None):
+    """Keep exact approval and scoped delegation with the same current authority."""
+    if authority.task_id != prepared['task']['task_id']:
+        raise ValueError('current authority belongs to another work task')
     principal = decision['principal_approval']
     import production_store
     items = [(item['path'], item['raw']) for item in production_store.captured_authority_inputs(authority)]
@@ -349,36 +343,59 @@ def check_authorization(root: Path, prepared: dict, request: dict, grant: dict, 
                                authorization=authorization)
     request_scope.verify_sources(grant['request_scope'], None, reader)
     _require_principal(principal, prepared, payload, authority.document['issuer'], reader,
-                       required=payload.get('require_principal_approval', False))
-    scoped = request_scope.assess(
-        grant['request_scope'],
-        case_id=decision['case'],
-        rendered=rendered,
-        production=prepared['task']['production_id'],
-        mode=payload['request_validation']['mode'],
-        modes=grant['submission_validation_modes'],
-        assessments=decision['assessments'],
-        principal_approval=principal,
-    )
+                       required=grant['request_scope'] is None, consumer=consumer)
+    arguments = {'case_id': decision['case'], 'production': prepared['task']['production_id'],
+                 'modes': grant['submission_validation_modes'], 'assessments': decision['assessments'],
+                 'principal_approval': principal}
+    if consumer is None:
+        scoped = request_scope.assess(grant['request_scope'], rendered=payload['request_contract'],
+            mode=payload['request_validation']['mode'], **arguments)
+    else:
+        scoped = request_scope.assess_external(grant['request_scope'], binding=consumer['image_input'],
+            recipient=payload['recipient'], **arguments)
     if scoped['state'] != 'delegated-ready':
+        from production_diagnostics import ProductionError
         blockers = scoped['scope_blockers'] or scoped['assessment_required']
-        raise ValueError('model request authority: ' + scoped['state'] + '; ' + str(blockers))
+        raise ProductionError('GRANT_SCOPE_EXCEEDED' if scoped['scope_blockers'] else 'AUTHORIZATION_REQUIRED',
+            'model request authority: ' + scoped['state'] + '; ' + str(blockers), phase='authorization',
+            grant=grant['id'], required_action='Inspect the actual instruction and current request scope. '
+            'Complete its required assessments or obtain authority for the uncovered change; a model setting supplies no grant.')
     approval = (principal['evidence']['path'], principal['evidence']['sha256']) if principal is not None else None
     sources = [{'path': path, 'sha256': key, 'locator': locator,
                 'purpose': 'principal-approval' if (path, key) == approval else 'request-scope',
                 'raw': reader.items[(path, key)]}
                for (path, key), locator in sorted(reader.read.items())]
-    return {'scope': scoped}, sources
+    return scoped, sources
 
 
-def assessment_source(root: Path, payload: dict, *, principal: str, path: str, locator: str) -> dict:
-    """Resolve an explicitly selected approval source without writing an authorization."""
+def assessment_source(root: Path, payload: dict, *, authority: CurrentAuthority,
+                      path: str, locator: str) -> dict:
+    """Select exact captured instruction evidence or acquire a new selected source.
+
+    CurrentAuthority owns its checked evidence bytes. An exact path and locator
+    selects that retained reading even when its former live file moved or
+    changed. Different captured versions of the same selector remain ambiguous.
+    """
+    import production_store
+    from production_diagnostics import ProductionError
     if 'external_request_sha256' in payload:
         request_sha256 = c.sha(payload['external_request_sha256'])
     else:
         validate_payload(payload)
         request_sha256 = payload['request_sha256']
-    c.text(principal, 'principal')
+    principal = c.text(authority.document['issuer'], 'principal')
     reader = InputEvidence(root)
-    evidence = {**reader.select(path), 'locator': c.text(locator, 'approval locator')}
+    path = reader.qualify(path)
+    locator = c.text(locator, 'approval locator')
+    captured = {item['sha256'] for item in production_store.captured_authority_inputs(authority)
+                if item['path'] == path and item['locator'] == locator}
+    if len(captured) > 1:
+        raise ProductionError('AUTHORIZATION_MISMATCH',
+            'The selected instruction path and locator name different captured readings.',
+            phase='authorization', file=path, locator=locator, captured_sha256=sorted(captured),
+            required_action='Inspect the current authority evidence and select an unambiguous path and locator. '
+                'To use one of these saved versions, cite its exact digest in the full authorization; '
+                'do not replace the retained evidence with the current live file.')
+    selected = {'path': path, 'sha256': next(iter(captured))} if captured else reader.select(path)
+    evidence = {**selected, 'locator': locator}
     return {'request_sha256': request_sha256, 'principal': principal, 'evidence': evidence}

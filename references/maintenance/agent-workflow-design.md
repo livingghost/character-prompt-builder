@@ -362,6 +362,19 @@ The external-effect boundary uses the acquired publication and fixed runtime
 with current authority before committing its one durable start. It does not
 reacquire mutable authoring files or current Studio placement.
 
+An image-reference context view checks the captured binding seal, source hashes
+and correspondence with prepared reference uses. It projects the retained source,
+role, subject and influence without applying the current authoring schema to
+unrelated captured metadata. This display grants no authoring or execution
+admission. Preparation and request-effect boundaries retain the complete current
+input validation before consuming that projection.
+
+The saved external-input view also verifies the exact request hash and captured
+media while exposing provider text, parameters and typed attachment fields.
+Workspace input and review use this view without interpreting unrelated saved
+authoring metadata under current rules. External delivery retains the complete
+current request validation before passing the same content to a host.
+
 Candidate navigation owns a separate read contract. It checks the registered
 manifest, `prepared.json` and `consumer.json`, their sealed input bindings, and
 the complete current event chain with its evidence and selection meaning.

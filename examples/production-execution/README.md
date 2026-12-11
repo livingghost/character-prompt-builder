@@ -14,7 +14,10 @@ task. It does not create an external-generation candidate or a human
 acknowledgement. The second sends an exact input to a local synthetic raster host under an
 external execution claim and records its actual call, PNG and response. After a failed located
 image check it chooses a specific repair, authorizes the exact revised preparation, receives a
-new PNG from that host, reviews and selects it, and finishes the linked work task. The third
+new PNG from that host, reviews and selects it, and finishes the linked work task. One explicit
+synthetic delegation covers both exact prompts while fixing the production, model, input
+contract, recipient, one-output count and absence of supplied images. Both requests retain
+their separate whole-input rendition reviews. The third
 retains the bounded story-moment query and its private/public distinction, and records
 an actual captured output-stream presentation of its saved text before review.
 Each output includes `commands.json`, its actual authored or execution records, the retained

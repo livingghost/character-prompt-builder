@@ -6,19 +6,19 @@
     "operation": "generate"
   },
   "service_execution_sha256": "80141596a08241f1de783942b4249b52594e4320348dcb309487907d8490d14d",
-  "offering_contract_sha256": "6a3d734a241950535eccb2e3e1405ecf012a11ffe16d2237a9f83050be6fdf78",
-  "transport_sha256": "de856367c01edf79f12533529495949697addce3e01327f8ba3e75bd660a3a92",
+  "offering_contract_sha256": "a097046a268e0c88d30fe5b101d5a6921fee5ae1fda1ab2250ca1b32d733a58b",
+  "transport_sha256": "4efcf2de768b79cd89bd574427a9919faf107166ee358b373d38b2eea0534a4a",
   "contract": {
-    "path": "synthetic-validation/9adc0924e06df688/contract.json",
+    "path": "synthetic-validation/2e7b2e6a89a41286/contract.json",
     "sha256": "cdd7df03e86e1987057c723ddd339a0cf6e6399f23d1a4e09c0b82f66e07c2b4"
   },
   "evidence": {
-    "path": "synthetic-validation/9adc0924e06df688/acquisition.json",
-    "sha256": "6c59b53988c4643b3dd4469633be14d4eb52e86f4f7a5f771f977b476b8aebfb"
+    "path": "synthetic-validation/2e7b2e6a89a41286/acquisition.json",
+    "sha256": "1dba9c4c9ba886978fbcab6a49c5c1cb04ef8a3329c6216a5a0adb687dafa3bf"
   },
   "execution_policy": {
-    "path": "synthetic-validation/9adc0924e06df688/policy.json",
-    "sha256": "cd5bfddd95340bc648ab21df69b7cb24e46a88855c6b4589eaf91779b71384e5"
+    "path": "synthetic-validation/2e7b2e6a89a41286/policy.json",
+    "sha256": "c7714f157f8d94e5d13cbdfc725a4c1a699879db7dfaba8fad731276c5e20c8b"
   },
   "unmeasured": []
 }

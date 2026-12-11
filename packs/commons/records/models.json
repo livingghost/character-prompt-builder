@@ -2626,7 +2626,7 @@
             "inputs_envelope": "media keys sit inside an inputs object (inputs.referenceImages, inputs.maskImage)",
             "output": "outputType URL; outputFormat JPG/PNG/WEBP; outputQuality 20 to 99; ttl from 60; includeCost boolean"
           },
-          "observed_at": "2026-10-06",
+          "observed_at": "2026-12-09",
           "schema_snapshot": "resources/observed-schemas/gpt-image-2-5-sunburst.runware.json",
           "execution_profile": {
             "id": "runware-gpt-image-2-5-sunburst-interface",
@@ -2634,7 +2634,7 @@
               "kind": "provider-documentation",
               "source": "resources/observed-schemas/gpt-image-2-5-sunburst.runware.json",
               "limitations": [
-                "The supported schema derives from interface evidence observed live from the service schema endpoint on 2026-10-06. It is not a quality benchmark or a current network verification.",
+                "The supported schema derives from the exact Sunburst model_schema response observed live on 2026-12-09. This interface observation is not a quality benchmark or a guarantee about later service changes.",
                 "This profile declares geometry, settings, output, count and media controls. Sampling controls (steps, guidance, scheduler, seed) are backend-managed: the schema exposes none of them."
               ]
             },

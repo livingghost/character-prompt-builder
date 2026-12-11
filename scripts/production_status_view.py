@@ -49,7 +49,8 @@ def _blockers(report: dict) -> list[dict]:
     return result
 
 
-def summary(root: Path, report: dict, *, run: str | None = None) -> dict:
+def summary(root: Path, report: dict, *, run: str | None = None,
+            context_options: dict | None = None) -> dict:
     """Show current states and continuations with bounded historical alternatives.
 
     This presentation performs no new reads and does not alter the acquired status.
@@ -90,7 +91,8 @@ def summary(root: Path, report: dict, *, run: str | None = None) -> dict:
         item = fields(original, ('run', 'task_id', 'integrity', 'preparation', 'readiness',
             'submission', 'send_started', 'effects', 'capture', 'registration', 'review',
             'task_disposition', 'candidates', 'selection_ready', 'settlement_open',
-            'execution', 'journal', 'authentication', 'recording'))
+            'execution', 'journal', 'authentication', 'recording', 'host_lookup', 'output_counts',
+            'provider_output_ids', 'output_seed_records', 'unresolved_response_identities'))
         item['next_action'] = action_view(original.get('next_action'), pointer='/runs/' + str(number) + '/next_action')
         identifier = item['run']
         detail = action(root, 'status', ['--run', identifier, '--view', 'full'],
@@ -149,7 +151,8 @@ def summary(root: Path, report: dict, *, run: str | None = None) -> dict:
     if (run is None and not (result.get('current_task') or {}).get('production_plan')
             and ((result.get('current_task') or {}).get('authoring') or {}).get('selection_required')):
         result['next_action'] = {**action(root, 'inspect-inputs', [],
-            'Choose an explicitly named editable branch; no branch was selected by this summary.'),
+            'Choose an explicitly named editable branch; no branch was selected by this summary.',
+            context_options=context_options),
             'requires_author_input': True}
         collection(result['next_action'], 'alternatives', continuations, pointer='/current_task/next_actions',
             project=lambda row: action_view(row, pointer='/current_task/next_actions'))

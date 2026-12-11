@@ -8,11 +8,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import threading
+from types import SimpleNamespace
 import unittest
 import uuid
 from unittest.mock import patch
 
 import transport_runware as transport
+import transport_contract as contract
 from transport_contract import Indeterminate, Refused, TIMEOUT
 
 
@@ -37,7 +39,49 @@ def accepted(request, *, cost='0.0125'):
 
 
 class ExternalHostFieldTests(unittest.TestCase):
-    def test_image_inference_binds_task_type_only_when_schema_allows_it(self):
+    def test_external_task_has_a_distinct_uuid_and_matches_a_saved_host_lookup(self):
+        authored = {'model': 'synthetic-model', 'numberResults': 2}
+        first = transport.prepare_external_task(authored)
+        second = transport.prepare_external_task(authored)
+        task_uuid = first['taskUUID']
+        self.assertEqual(uuid.UUID(task_uuid).version, 4)
+        self.assertNotEqual(second['taskUUID'], task_uuid)
+        self.assertNotIn('taskUUID', authored)
+        lookup = transport.external_recovery(first)
+        self.assertEqual(lookup, {'tool': 'get_task_details', 'arguments': {'taskUUID': task_uuid}})
+        self.assertEqual(transport.external_schema_parameters(first, {'properties': {}}), authored)
+        self.assertEqual(transport.external_schema_parameters(first, {'properties': {'taskUUID': {}}}), first)
+        self.assertEqual(transport.editable_external_request(first), authored)
+        for invalid in (authored, {**authored, 'taskUUID': 'synthetic-invalid-uuid'},
+                        {**authored, 'taskUUID': '00000000-0000-1000-8000-000000000001'}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'canonical UUID v4'):
+                transport.external_recovery(invalid)
+        found = {'taskType': 'getTaskDetails', 'taskUUID': task_uuid, 'request': [first],
+                 'response': {'data': [{'taskUUID': task_uuid, 'imageUUID': 'first-image'}]}}
+        reply = {'content': [{'type': 'text', 'text': 'Task details:\n\n' + json.dumps(found)}]}
+        self.assertEqual(transport.external_response(reply, request=first), found)
+        with self.assertRaisesRegex(ValueError, 'another prepared request'):
+            transport.external_response(reply, request=second)
+        with self.assertRaisesRegex(ValueError, 'recover the same taskUUID'):
+            transport.external_response({'isError': True}, request=first)
+
+    def test_transport_checks_the_complete_optional_host_call_capability(self):
+        required = {name: getattr(transport, name) for name in contract.NAMES}
+        mapping = {'external_host_fields': transport.external_host_fields}
+        manual = contract.check(SimpleNamespace(**required, **mapping))
+        self.assertFalse(contract.supports_host_call(manual))
+        self.assertTrue(contract.supports_host_call(contract.check(transport)))
+        for name in contract.HOST_CALL:
+            with self.subTest(name=name):
+                methods = {method: getattr(transport, method) for method in contract.HOST_CALL if method != name}
+                incomplete = SimpleNamespace(**required, **methods)
+                self.assertFalse(contract.supports_host_call(incomplete))
+                with self.assertRaisesRegex(ValueError, f'{name} is missing from the host-call capability'):
+                    contract.check(incomplete)
+                with self.assertRaisesRegex(ValueError, f'{name} is not a function'):
+                    contract.check(SimpleNamespace(**required, **methods, **{name: None}))
+
+    def test_image_inference_maps_task_type_from_its_object_declaration(self):
         model = {'operation_kind': 'generation'}
         offering = {'request_keys': {'prompt': ['positivePrompt']}}
         cases = [
@@ -50,6 +94,9 @@ class ExternalHostFieldTests(unittest.TestCase):
             ({'schema': {'type': 'object', 'properties': {'taskType': {'const': 'anotherOperation'}},
                          'additionalProperties': False}}, None),
             ({'schema': {'type': 'object', 'not': {'required': ['taskType']}}}, None),
+            ({'schema': {'$ref': '#/$defs/parameters', '$defs': {'parameters': {
+                'type': 'object', 'properties': {'model': {'type': 'string'}},
+                'additionalProperties': False}}}}, None),
         ]
         for schema, expected in cases:
             with self.subTest(schema=schema):
@@ -60,6 +107,133 @@ class ExternalHostFieldTests(unittest.TestCase):
         upscale = transport.external_host_fields({'operation_kind': 'upscale', 'supports_guidance_prompt': False},
             {'request_keys': {'input image': ['inputs.image']}}, None)
         self.assertIsNone(upscale['operation_field'])
+
+    def test_operation_mapping_preserves_complete_request_conditions(self):
+        from model_schema_numeric import validate_against_schema
+
+        # A service-wide image schema declares the operation and also couples
+        # dimensions and edit inputs. Those independent conditions still apply
+        # to the complete request after its operation field has been located.
+        schema = {
+            'type': 'object', 'additionalProperties': False,
+            'properties': {
+                'taskType': {'const': 'imageInference'},
+                'positivePrompt': {'type': 'string'},
+                'width': {'type': 'integer'}, 'height': {'type': 'integer'},
+                'strength': {'type': 'number'}, 'seedImage': {'type': 'string'},
+            },
+            'required': ['positivePrompt'],
+            'allOf': [
+                {'dependentRequired': {'width': ['height'], 'height': ['width']}},
+                {'if': {'required': ['strength']}, 'then': {'required': ['seedImage']}},
+            ],
+        }
+        offering = {'request_keys': {'prompt': ['positivePrompt']}}
+        mapping = transport.external_host_fields({'operation_kind': 'generation'}, offering, {'schema': schema})
+        self.assertEqual(mapping['operation_field'], ['taskType'])
+        request = {'taskType': 'imageInference', 'positivePrompt': 'A copper lighthouse.',
+                   'width': 1024, 'height': 1024}
+        self.assertFalse(validate_against_schema(request, schema))
+        missing_height = {key: value for key, value in request.items() if key != 'height'}
+        self.assertTrue(validate_against_schema(missing_height, schema))
+        self.assertTrue(validate_against_schema({**request, 'strength': 0.5}, schema))
+        self.assertFalse(validate_against_schema({**request, 'strength': 0.5, 'seedImage': 'source'}, schema))
+
+        prohibited = {**schema, 'not': {'required': ['taskType']}}
+        self.assertEqual(transport.external_host_fields({'operation_kind': 'generation'}, offering,
+                         {'schema': prohibited})['operation_field'], ['taskType'])
+        self.assertTrue(validate_against_schema(request, prohibited))
+
+
+def mcp_image_reply(rows):
+    """The recorded host result layout with caller-supplied synthetic row values."""
+    texts = []
+    for index, row in enumerate(rows, 1):
+        if index > 1:
+            texts.append(f'\n--- Result {index} ---')
+        texts.extend([f'Image URL: {row["imageURL"]}', json.dumps(row, indent=2)])
+    return {'content': [{'type': 'text', 'text': value} for value in texts],
+            'structuredContent': None, 'isError': False}
+
+
+class ExternalHostResponseTests(unittest.TestCase):
+    def setUp(self):
+        self.request = transport.prepare_external_task({'model': 'synthetic-model', 'numberResults': 3})
+        self.task_uuid = self.request['taskUUID']
+        self.rows = [{'imageUUID': f'output-{index}', 'imageURL': f'https://images.example.test/{index}.png',
+                      'seed': index, 'cost': 0.003, 'taskUUID': self.task_uuid} for index in range(3)]
+
+    def test_mcp_image_results_preserve_native_fields_and_report_only_observed_rows(self):
+        from request_contract import get
+
+        upscale = {key: value for key, value in self.rows[0].items() if key != 'seed'}
+        for rows in (self.rows, [upscale]):
+            with self.subTest(returned=len(rows)):
+                actual = mcp_image_reply(rows)
+                before = copy.deepcopy(actual)
+                response = transport.external_response(actual, request=self.request)
+                self.assertEqual(get(response, ['data']), rows)
+                for index, row in enumerate(rows):
+                    for key, expected in row.items():
+                        self.assertEqual(get(response, ['data', index, key]), expected)
+                self.assertEqual(actual, before)
+
+    def test_mcp_results_check_the_identity_of_every_row(self):
+        for task_uuid in (None, str(uuid.uuid4())):
+            with self.subTest(missing=task_uuid is None):
+                rows = copy.deepcopy(self.rows)
+                if task_uuid is None:
+                    del rows[-1]['taskUUID']
+                else:
+                    rows[-1]['taskUUID'] = task_uuid
+                with self.assertRaisesRegex(ValueError, 'missing a taskUUID|another prepared taskUUID'):
+                    transport.external_response(mcp_image_reply(rows), request=self.request)
+
+    def test_unrecognized_or_incomplete_mcp_result_blocks_cannot_silently_drop_rows(self):
+        reply = mcp_image_reply(self.rows)
+        tampered = copy.deepcopy(reply)
+        tampered['content'][-1]['text'] = json.dumps({'unrelated': True, 'taskUUID': self.task_uuid})
+        mismatch = copy.deepcopy(reply)
+        mismatch['content'][-2]['text'] = 'Image URL: https://images.example.test/another.png'
+        duplicate = copy.deepcopy(reply)
+        duplicate['content'][-1]['text'] = duplicate['content'][-1]['text'].replace('{', '{"taskUUID":"other",', 1)
+        for label, bad in (
+            ('arbitrary JSON', tampered), ('conflicting URLs', mismatch), ('duplicate key', duplicate),
+            ('truncated', {**reply, 'content': reply['content'][:-1]}),
+            ('unrelated JSON block', {**reply, 'content': [reply['content'][1]]}),
+        ):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                transport.external_response(bad, request=self.request)
+
+    def test_native_and_structured_provider_fields_preserve_pending_and_error_rows(self):
+        pending = {'data': [{'status': 'processing', 'taskUUID': self.task_uuid}]}
+        refusal = {'errors': [{'code': 'synthetic-refusal', 'taskUUID': self.task_uuid}]}
+        for document in ({'data': self.rows}, pending, refusal):
+            with self.subTest(document=document):
+                self.assertEqual(transport.external_response(document, request=self.request), document)
+                structured = {'structuredContent': document, 'content': [], 'isError': False}
+                self.assertEqual(transport.external_response(structured, request=self.request), document)
+        for document in ({'data': [{}]}, {'data': []}, {'content': []},
+                         {'taskUUID': self.task_uuid, 'images': [{'imageUUID': 'unbound'}]},
+                         {'isError': True, 'structuredContent': pending}):
+            with self.subTest(document=document), self.assertRaises(ValueError):
+                transport.external_response(document, request=self.request)
+
+    def test_task_details_require_recorded_response_and_bind_the_nested_task_records(self):
+        document = {'taskType': 'getTaskDetails', 'taskUUID': self.task_uuid,
+                    'request': [self.request], 'response': {'data': self.rows}}
+        self.assertEqual(transport.external_response(document, request=self.request), document)
+        other = str(uuid.uuid4())
+        for key, payload in (
+            ('request', [{'taskUUID': other}]),
+            ('response', {'data': [*self.rows, {'imageUUID': 'unbound'}]}),
+            ('response', {'data': self.rows, 'errors': [{'taskUUID': other}]}),
+            ('response', {'taskUUID': other, 'data': self.rows}),
+            ('response', {'images': self.rows}),
+            ('response', None),
+        ):
+            with self.subTest(key=key, payload=payload), self.assertRaises(ValueError):
+                transport.external_response({**document, key: payload}, request=self.request)
 
 
 class StorageHTTPTests(unittest.TestCase):

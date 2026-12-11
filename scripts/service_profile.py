@@ -54,19 +54,48 @@ def load_service(service: str, path: Path) -> dict[str, Any]:
     return select_service(service, data, label=path)
 
 
-def select_service(service: str, data: Any, *, label: Any = 'service-profiles') -> dict[str, Any]:
+def select_service(service: str, data: Any, *, label: Any = 'service-profiles',
+                   required: bool = True) -> dict[str, Any] | None:
     """Select one service from an acquired document without reading a path."""
     services = data.get("services") if isinstance(data, dict) else None
     if not isinstance(services, dict):
         raise PackError(f"{label}: not a service-profiles record")
     record = services.get(service)
     if record is None:
+        if not required:
+            return None
         raise PackError(f"{label}: no service {service!r}; it records {sorted(services)}")
     transport = record.get("transport") if isinstance(record, dict) else None
     if not isinstance(transport, str) or not NAME.fullmatch(transport):
         raise PackError(f"{label}: the service {service!r} gives the transport {transport!r}; a transport is the "
                         "<name> of scripts/transport_<name>.py, in lowercase letters, digits and underscores")
     return record
+
+
+def active_service(service: str) -> dict[str, Any] | None:
+    """Read the selected service from acquired pack bytes, when it is registered."""
+    from catalog_retrieval.runtime import load_pack_catalog, selected_pack_settings
+    from execution_contract import decode
+    from pack_cache import resource_warning
+    from runtime_snapshot import CompileRuntime
+
+    catalog = load_pack_catalog()
+    problem = resource_warning(catalog, RESOURCE)
+    if problem:
+        raise ValueError(problem)
+    if RESOURCE not in catalog.resources:
+        return None
+    read_resource = catalog.resource_reader
+    if read_resource is None:
+        read_resource = CompileRuntime.from_catalog(catalog, selected_pack_settings()).read_guidance
+    selected = read_resource(RESOURCE)
+    if selected is None:
+        return None
+    origin, raw = selected
+    try:
+        return select_service(service, decode(raw), label=origin['path'], required=False)
+    except PackError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 def _watch_schedule(delivery: dict[str, Any]) -> str:

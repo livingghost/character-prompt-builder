@@ -357,7 +357,7 @@ class OutcomeStatementCliTests(unittest.TestCase):
             fixtures.write(root/'provider-export.txt', 'Synthetic provider export without this task.\n')
             issuer = store.authority(root, workflow.load_run(root, run)[1]['task']['task_id'])['issuer']
             drafted.update(actor=issuer, reason='The provider export lists no task for this request.',
-                           evidence={'path': 'provider-export.txt', 'sha256': c.sha256_file(root/'provider-export.txt'), 'locator': 'whole export'})
+                           evidence=[{'path': 'provider-export.txt', 'locator': 'whole export'}])
             fixtures.write(root/action['draft'], drafted)
             code, report = self.cli(root, 'resume', '--run', run, '--outcome-file', action['draft'])
             self.assertEqual(code, 0)

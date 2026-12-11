@@ -173,6 +173,7 @@ class InputGuideTests(unittest.TestCase):
         references = self.field('external.image_input.references')
         self.assertEqual(references['selected_source_owner'], 'external.image_input.references')
         self.assertIn({'local_file': True}, references['transport_choices'])
+        self.assertEqual(references['transport_contract'], external.transport_contract())
         self.choices['external']['reference_delivery'] = {'choices': {'synthetic': 'selected canonical owner'}}
         self.save()
         self.assertEqual(self.field('external.image_input.references')['selected_source_owner'],
@@ -183,6 +184,45 @@ class InputGuideTests(unittest.TestCase):
         self.choices['external']['reference_delivery'] = None
         self.save()
         self.assertEqual((self.root / self.path).read_bytes(), before)
+
+    def test_selected_direct_reference_derives_local_upload_actions_without_editing_meaning(self):
+        from PIL import Image
+        Image.new('RGB', (13, 9), 'blue').save(self.root / 'selected.png')
+        self.choices['external'] = external.template()
+        reference = {'id': 'chosen-image', 'file': 'selected.png', 'role': 'reference',
+                     'use_for': ['appearance'], 'do_not_transfer': ['pose'], 'transport': None}
+        self.choices['external']['image_input'] = {'references': [reference], 'external_request': None}
+        self.save()
+        before = (self.root / self.path).read_bytes()
+        group = self.field('external.image_input.references')['transport_action_groups'][0]
+        self.assertEqual(group['reference'], 'chosen-image')
+        self.assertEqual(group['carrier_sha256'], c.sha256_file(self.root / 'selected.png'))
+        self.assertEqual(group['payload_action']['argv'][2], 'external-upload-payload')
+        self.assertEqual(group['record_action']['argv'][2], 'record-external-upload')
+        self.assertFalse(group['payload_action']['external_effect'])
+        self.assertFalse(group['record_action']['external_effect'])
+        self.assertEqual((self.root / self.path).read_bytes(), before)
+        self.assertFalse((self.root / group['response_file']).exists())
+
+        self.choices['external']['image_input']['references'][0]['file'] = 'missing.png'
+        self.save()
+        missing = self.field('external.image_input.references')['transport_action_groups'][0]
+        self.assertEqual(missing['state'], 'source-unavailable')
+        self.assertEqual(missing['choices_pointer'], '/external/image_input/references/0/file')
+        self.assertNotIn('payload_action', missing)
+
+    def test_logical_contract_pointer_error_returns_an_executable_owner_action(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = contracts.main(['explain', 'external_choices', '--pointer',
+                '/properties/image_input/properties/references/items/properties/transport'])
+        self.assertEqual(status, 2)
+        failure = json.loads(output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = contracts.main(failure['next_action']['argv'][2:])
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(output.getvalue())['reference_transport'], external.transport_contract())
 
     def test_public_reference_children_reach_exact_schemas_and_source_operations(self):
         self.choices['authoring']['task']['execution'] = 'dispatcher'
@@ -240,7 +280,8 @@ class InputGuideTests(unittest.TestCase):
         for part in scope['schema_pointers'][-1][1:].split('/'):
             fragment = fragment[int(part)] if isinstance(fragment, list) else fragment[part]
         self.assertFalse(fragment['additionalProperties'])
-        self.assertEqual(sorted(fragment['properties']), scope['permitted_generation_documents'])
+        self.assertEqual(sorted(fragment['properties']), scope['permitted_generation_fields'])
+        self.assertIn('continuity', scope['permitted_generation_fields'])
         explanation = guide.explain(self.root, self.path, field='authoring.documents.retrieval_record')
         self.assertFalse(explanation['execution_input']['permitted_as_generation_document'])
         self.assertEqual(explanation['source'], selected)
@@ -251,7 +292,8 @@ class InputGuideTests(unittest.TestCase):
         self.assertTrue(explanation['execution_input']['permitted_as_generation_document'])
 
     def test_public_generation_guide_distinguishes_inline_fields_and_derived_document_owners(self):
-        self.choices['authoring']['generation'] = {'brief': 'Retain this authored text.'}
+        self.choices['authoring']['generation'] = {
+            'brief': 'Retain this authored text.', 'continuity': {'lead': 'one-off'}}
         self.choices['authoring']['documents'] = {'production_spec': {'file': 'spec.json'}}
         self.save()
         before = (self.root / self.path).read_bytes()
@@ -259,9 +301,12 @@ class InputGuideTests(unittest.TestCase):
         response = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
         row = json.loads(response.stdout)['fields'][0]
-        self.assertEqual(row['declaration']['permitted_keys'], [])
+        self.assertEqual(row['declaration']['permitted_keys'], ['continuity'])
         self.assertFalse(row['declaration']['additionalProperties'])
-        self.assertEqual(row['execution_inputs']['permitted_generation_fields'], ['negative_provenance', 'production_spec', 'state_graphs'])
+        self.assertEqual(row['declaration']['fields']['continuity']['additionalProperties'],
+                         {'enum': ['one-off', 'recurring', 'undecided']})
+        self.assertEqual(row['execution_inputs']['permitted_generation_fields'],
+                         ['continuity', 'negative_provenance', 'production_spec', 'state_graphs'])
         self.assertEqual(set(row['derived_owners']), {'negative_provenance', 'production_spec', 'state_graphs'})
         owner = row['derived_owners']['production_spec']
         self.assertEqual(owner['choices_pointer'], '/authoring/documents/production_spec')
@@ -272,6 +317,25 @@ class InputGuideTests(unittest.TestCase):
         self.assertTrue(json.loads(response.stdout)['execution_input']['permitted_as_generation_document'])
         self.assertEqual((self.root / self.path).read_bytes(), before)
         self.assertIsNone(c.load(self.root / self.path)['target'])
+
+        # The same inline declaration is not a document selector. Its repair
+        # must reach the existing documents guide instead of a nonexistent child.
+        from production_input_preflight import generation_fields
+        self.choices['authoring']['documents']['continuity'] = {'file': 'continuity.json'}
+        self.save()
+        misplaced = (self.root / self.path).read_bytes()
+        issues = generation_fields(self.root, self.choices, self.choices['authoring']['task'],
+                                   choices_path=self.path)
+        [issue] = [row for row in issues if row['cause'] == 'generation-document-not-permitted']
+        self.assertEqual(issue['pointer'], '/authoring/documents/continuity')
+        self.assertEqual(issue['expected']['permitted_keys'],
+                         ['negative_provenance', 'production_spec', 'state_graphs'])
+        response = subprocess.run(issue['next_action']['argv'], capture_output=True,
+                                  text=True, encoding='utf-8')
+        self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+        self.assertEqual(json.loads(response.stdout)['fields'][0]['field'], 'authoring.documents')
+        self.assertEqual((self.root / self.path).read_bytes(), misplaced)
+        del self.choices['authoring']['documents']['continuity']
         self.choices['authoring']['task']['execution'] = 'dispatcher'
         self.save()
         row = self.field('authoring.generation')
@@ -382,6 +446,7 @@ class PublicExternalAuthoringTests(unittest.TestCase):
                 path = draft['choices_file']
                 choices = c.load(root / path)
                 choices['authoring']['generation']['brief'] = 'A separate inline copy that this execution forbids.'
+                choices['authoring']['generation']['continuity'] = {'lead': 'one-off'}
                 (root / path).write_bytes(c.encoded(choices))
                 before = {name: (root / name).read_bytes() for name in (path, 'request.txt', 'draft/work-basis.json')}
                 for command, code in (('inspect-inputs', 0), ('check', 2)):
@@ -396,7 +461,8 @@ class PublicExternalAuthoringTests(unittest.TestCase):
                     self.assertEqual((issue['code'], issue['file'], issue['pointer']),
                                      ('INPUT_SCHEMA_INVALID', path, '/authoring/generation/brief'))
                     self.assertEqual(issue['repair_owner'], {'file': path, 'pointer': '/authoring/generation/brief'})
-                    self.assertEqual(issue['expected']['permitted_keys'], ['negative_provenance', 'production_spec', 'state_graphs'])
+                    self.assertEqual(issue['expected']['permitted_keys'],
+                                     ['continuity', 'negative_provenance', 'production_spec', 'state_graphs'])
                     self.assertEqual(resolved_action(report, issue['next_action'])['argv'][-2:],
                                      ['--field', 'authoring.generation'])
                     self.assertNotIn('authoring.documents.production_task', json.dumps(diagnostics))
@@ -557,6 +623,90 @@ class PublicExternalAuthoringTests(unittest.TestCase):
                 self.assertFalse(any(item.get('cause', '').startswith('native-media-')
                     for item in json.loads(response.stdout)['diagnostics']))
                 self.assertEqual(c.load(root / path), choices)
+
+    def test_late_catalog_selection_shows_the_host_mapping_and_keeps_an_explicit_native_count(self):
+        import os
+        import production_inputs
+        import production_target
+        import route_reading
+        import work_ledger
+        from catalog_retrieval.runtime import configure_pack_runtime, selected_pack_settings
+        from input_evidence import InputEvidence
+        from production_input_adapters import runtime_arguments
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root = base / 'studio'
+            root.mkdir()
+            with fixtures.scratch_home(base / 'home'):
+                configure_pack_runtime(None)
+                self.addCleanup(configure_pack_runtime, None)
+                work_ledger.begin(root, 'Synthetic late catalog selection.', ['Author one scene'])
+                (root / 'request.txt').write_text('Illustrate a quiet bookshop at dusk.\n', encoding='utf-8')
+                draft = production_inputs.draft_inputs(root, None, 'draft', operation='compose',
+                    request_file='request.txt', route='generation', execution='external', artifact='image',
+                    runtime_arguments=runtime_arguments(selected_pack_settings()))
+                path = draft['choices_file']
+                choices = c.load(root / path)
+                self.assertIsNone(choices['target'])
+                self.assertIsNone(choices['external']['image_input'])
+                choices['target'] = {'kind': 'catalog', 'model': 'grok-imagine-image-2.0', 'service': 'runware'}
+                choices['external']['request'] = {'width': 1024, 'height': 1024, 'includeCost': False}
+
+                def public_field(field):
+                    command = guide.action(root, path, field=field)['argv']
+                    result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
+                                            env={**os.environ, 'CPB_HOME': str(base / 'different-home')})
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    return json.loads(result.stdout)['fields'][0]
+
+                def save():
+                    (root / path).write_bytes(c.encoded(choices))
+
+                save()
+                parent = public_field('external')
+                self.assertEqual(parent['registered_host']['operation'], 'imageInference')
+                self.assertEqual(parent['registered_host']['request_fields']['model_field'], ['model'])
+                self.assertEqual(parent['registered_host']['request_fields']['prompt_field'], ['positivePrompt'])
+                self.assertEqual(parent['registered_host']['quantity'], {'requested_outputs': 3,
+                    'source': 'new-generation-default', 'native_count_pointer': '/external/request/numberResults'})
+                self.assertIn('3 candidates of the same depiction', parent['required_action'])
+                self.assertIsNone(parent['template']['image_input'])
+                self.assertNotIn('template', public_field('external.image_input.external_request'))
+                schema = public_field('external.request')['native_schema']['schema']
+                self.assertEqual(schema['properties']['numberResults']['default'], 1)
+                scope = {'stage': 'rendition', 'composition': 'compose', 'source_formats': ['text'],
+                         'documents': [], 'render_operation': 'generation', 'conditions': []}
+                _, bodies = route_reading.capture('generation', execution='external', root=guide.ROOT,
+                    authoring_scope=scope, model=choices['target']['model'], service=choices['target']['service'])
+                [quantity_guide] = [raw.decode() for meta, raw in bodies
+                    if meta.get('document_id') == 'references/runtime/production-external-inputs'
+                    and meta['section_id'] == 'select-the-external-request-and-quantity']
+                self.assertIn('three\ncandidates of the same depiction', quantity_guide)
+
+                for selected, expected in ((None, 3), (1, 1), (7, 7)):
+                    with self.subTest(selected=selected):
+                        if selected is not None:
+                            choices['external']['request']['numberResults'] = selected
+                        save()
+                        if selected is not None:
+                            quantity = public_field('external.request')['registered_host']['quantity']
+                            self.assertEqual((quantity['requested_outputs'], quantity['source']),
+                                             (expected, 'native-request'))
+                        reader = InputEvidence(root)
+                        projected = production_target.project(choices, choices['authoring']['task'], root, reader, 'built')
+                        self.assertEqual(projected['unresolved'], [])
+                        prose = b'A quiet bookshop with lit windows at dusk.'
+                        files, trace = external.build(projected['choices']['external'], projected['task'], reader,
+                            root, 'built', prose, derived_files=projected['files'])
+                        self.assertEqual(trace['request'], {'model': 'xai:grok-imagine@image-2.0',
+                            'positivePrompt': prose.decode(), 'numberResults': expected,
+                            'width': 1024, 'height': 1024, 'includeCost': False})
+                        self.assertEqual(c.decode(files['image-input.json'])['external_request']['count'], expected)
+                        self.assertEqual(c.load(root / path), choices)
+                retained = external.draft(c.decode(files['image-input.json']), trace['request'])
+                self.assertEqual(retained['image_input']['external_request']['count'], 7)
+                self.assertIsNone(retained['request']['numberResults'])
 
     def test_public_field_output_completes_a_new_draft_and_materializes_the_evidenced_native_request(self):
         import production_inputs

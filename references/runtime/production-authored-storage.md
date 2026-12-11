@@ -89,6 +89,29 @@ These selectors describe the current source; the compiler captures the actual
 bytes. A portable authored document without a selected target omits
 `authored.target`.
 
+A finished tag-based prompt keeps the selected model's complete recommended text
+in each applicable channel. Keep explicit user removals in
+`authoring.task.authored.recommendation_exclusions`. Each row names the
+recommendation `field` (`recommended_positive_prompt` or
+`recommended_negative_prompt`), the recommendation `text` to remove and the
+literal user instruction in `quote`. Compilation derives the source binding.
+
+For a commissioned medium or technique, `authoring.task.authored.rendering`
+binds the literal instruction to the exact positive prompt span. This synthetic
+example uses a request for an oil painting. Use its actual wording and the
+expression used by the selected model:
+
+```json
+{
+  "selection": {"basis": {"kind": "user-request", "quote": "Use oil paint."}},
+  "prompt_expression": "oil paint"
+}
+```
+
+An applied adopted source uses `kind: adopted-source` with its `source` ID and
+literal `quote`. Leave rendering absent when it stays with the model. Saved
+text can have a rendering selection without choosing an image operation.
+
 ## Deliver the saved artifact
 
 For a local delivery, choose the requested Studio-relative destination:

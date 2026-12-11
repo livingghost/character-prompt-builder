@@ -16,7 +16,7 @@ instruction for an image request while retaining the original claim event.
 
 External non-image work uses `handoff-intent`, `draft-authorization`, `authorize` and `handoff` for its actual handoff, followed by its separately authorized `external-intent` and `claim-external` boundary. Locally authored text uses the saved-revision operation described in [Authored storage](production-authored-storage.md).
 
-External image work uses the shared `draft-execution` and `execute` flow above. Set the task's `image_input`; existing-scene edits also activate `semantic-instruction-edit` and declare `semantic_edit`. Preparation exposes the complete exact request. The submit grant must allow the binding's validation mode and have `request_scope: null`; dispatcher scope cases use their own request contract. Existing explicit authority may supply that grant without another confirmation. The claim commits execution ownership and the external-send boundary before returning the request to the host. Reading a claim again does not permit a second call.
+External image work uses the shared `draft-execution` and `execute` flow above. Set the task's `image_input`; existing-scene edits also activate `semantic-instruction-edit` and declare `semantic_edit`. Preparation exposes the complete exact request. The submit grant must allow the binding's validation mode. Its `request_scope` and `request_decision` follow [Production permissions](production-permissions.md#authorization-and-execution-records) for either a scoped delegation or an individual request covered by the actual instruction. External and dispatcher image requests use the same authority owner; existing instructions may authorize the next operation without another confirmation. The claim commits execution ownership and the external-send boundary before returning the request to the host. Reading a claim again does not permit a second call.
 
 A host exposing a media-storage tool and the code-mode APIs can upload a local
 carrier without printing or manually splitting its encoded bytes. Set `studio`
@@ -103,7 +103,11 @@ Optional `--call`, `--request-pointer` and `--model-identity-pointer` select rea
 For a further external trial, use `draft-inputs --from-run RUN --operation compose|amend`, supply a changed request with `--request-file FILE`, edit the relevant source files, then `prepare --choices FILE`. The source run and its earlier candidates remain intact. A changed target requires its explicit model/interface evidence and applicable route reading; a changed depiction still requires its own input review. For a changed target, `retarget --from RUN --choices FILE --reason REASON --prepare` uses the same compiler and records the previous exact request as lineage. Dispatcher `variant` and `repeat` retain their declared same-target purposes. `production_direction_smoke_test.py` exercises external decisions and reception with synthetic local files and no provider call.
 
 
-`receive-external` keeps the requested, returned, acquired and final counts separate in its receipt. `--returned-outputs-pointer` selects the complete provider output array, including results whose local download failed; their IDs and acquisition failures remain recorded. Use `--output-id-pointer` and `--output-seed-pointer` to select exact IDs and seeds from the saved response. `--acquired-output-id-pointer` aligns those IDs to each supplied artifact and inline image. A final short or excess result is retained as a terminal outcome; excess images remain candidates, and receiving never sends the host request again.
+`receive-external` keeps each actual response and its own returned-output count in a receipt. The run report folds those receipts into `output_counts`: requested total, distinct returned outputs, acquired candidates and provider finality. Select actual provider IDs with `--output-id-pointer` from the first reception; partial responses can arrive in any order, and the same ID is counted once. Different IDs remain distinct even when image bytes match. `response_output_counts` describes only the response received by the current command.
+
+`--returned-outputs-pointer` selects the response output array, including outputs whose local download failed. `--acquired-output-id-pointer` aligns IDs to supplied artifacts followed by inline images, including partial or reordered acquisition. `--output-seed-pointer` records only actual seed fields, aligned to that response's outputs; `output_seed_records` associates known seeds with provider IDs. An output without seed evidence stays without it.
+
+A final provider response does not finish missing downloads. The existing execution remains open until its reported output inventory is acquired; receive the saved response and recovered files on the same run without another host call or approval. A terminal short or excess inventory remains explicit, all excess images remain candidates, and acquisition never creates a replacement generation. If different response bodies have no stable IDs, their distinct returned total is unknown (`null`), not an inferred sum; `unresolved_response_identities` identifies those saved responses. Retain that limitation instead of claiming complete receipt.
 
 The saved work-plan `external-result` answer uses the matching fields `returned_outputs_pointer`, `output_id_pointers`, `acquired_output_id_pointers` and `output_seed_pointers`. It records the same receipt counts and failure details beside the run evidence.
 ## Prepared JSON and recorded host-call evidence
@@ -137,3 +141,71 @@ remain immutable evidence. A mismatch fails comparison without deleting already
 captured results. A matching actor-attested record does not establish provider
 execution, visual reference influence, artistic success or acceptance. Those
 claims need their own response and image review evidence.
+
+A registered host-call adapter binds the provider task identity to the exact
+request before the host invokes it. If the reply is lost, run `resume --run RUN`
+and invoke its saved `host_lookup` with the connected host's tool. Save the
+lookup reply unchanged and receive its files on that run. A lookup without
+evidence of the result leaves the outcome unknown. The lookup can recover the
+original response without permission for an additional generation.
+
+For the `run` host interface with `get_task_details` lookup, save the complete
+immediate tool result, including its text blocks. The receiver checks the saved
+`taskUUID` against each returned record and exposes the JSON image records at
+`["data"]`. For example, `--output-id-pointer '["data",0,"imageUUID"]'` selects
+the first image's ID. Use the same row's `seed` field when it exists. The
+lookup result exposes the original provider rows at `["response","data"]`.
+Preserve the raw reply in both cases and use its saved call record when available.
+
+### Record a claimed call that did not execute
+
+Use the actual executor's observations to distinguish an unknown outcome from a
+call that did not execute. A claimed host handoff does not establish that the
+host tool was invoked. A recorded executor or issuer can state that they stopped
+before invocation, or that the exact call did not execute, when actual evidence
+supports that conclusion. An error, timeout, absent local image or inconclusive
+lookup alone does not establish non-execution. Preserve the unknown state while
+that question remains unresolved.
+
+The `draft-outcome` alternative in status writes a statement bound to the saved
+run and claim:
+
+```sh
+python scripts/production_workflow.py draft-outcome --root STUDIO --run RUN --out work/not-executed.json
+```
+
+Keep its derived `run`, `claim` and `outcome` fields. Fill `actor` with the actual
+statement author from the execution's recorded `outcome_actors`, explain the
+conclusion in `reason`, and select the actual files and relevant scopes in
+`evidence`. This synthetic excerpt shows only the authored fields:
+
+```json
+{
+  "actor": "recorded-executor",
+  "reason": "The executor stopped this claimed call before invoking the host tool; the retained operation note identifies that call.",
+  "evidence": [
+    {"path": "work/host-operation-note.txt", "locator": "The entry identifying this claimed call and the stop before invocation"}
+  ]
+}
+```
+
+For a host rejection, retain the complete immediate reply and any same-task
+lookup reply as separate evidence entries, and explain how those observations
+establish the claimed call's outcome. Select paths and locators once; hashes and
+immutable copies are derived from the bytes the runtime acquires. The runtime
+checks the actor, claim and recorded results. It does not interpret response
+wording or authenticate the actor's assertion independently of the local record.
+
+```sh
+python scripts/production_workflow.py resume --root STUDIO --run RUN --outcome-file work/not-executed.json
+```
+
+This records `submission: not_executed`, keeps every prior event and the statement's
+actual evidence, and closes the external result wait without inventing an image,
+a successful generation or a charge. It makes no host call and needs no new
+execution approval. A saved accepted or partial response, candidate, answer or
+different effect receipt prevents a contradictory statement. Result reception
+cannot later replace the recorded non-execution. Reapplying the same statement
+and evidence is idempotent; changed evidence cannot replace the first receipt.
+Another intentional call uses a newly prepared run under applicable authority;
+the old claim is never invoked again.

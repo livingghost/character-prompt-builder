@@ -21,9 +21,10 @@
       ]
     },
     "requested_content_rating": {
-      "activation": "the request fixes a content rating and the target family carries rating terms",
+      "activation": "the target's documented rating mechanism uses a negative term for the selected rating, or a specific content boundary required by the commission, an applicable adopted source or a reviewed drift needs a scoped exclusion in this depiction",
+      "guidance": "Express the selected rating through the model's documented term or control. Keep age in the subject definition and clothing in the adopted depiction. A selected rating or adult subject does not by itself supply extra negative terms or require more clothing coverage. The author selects an additional negative for a necessary, specific boundary supported by the commission, applicable model evidence or a reviewed result. Preserve the selected model's recommended text.",
       "guards_against": [
-        "a content tier above the requested one"
+        "the specific content drift identified for the selected depiction"
       ]
     },
     "visible_limb_integrity": {

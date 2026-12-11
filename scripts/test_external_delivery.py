@@ -264,6 +264,222 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         workflow.claim_external(self.root, run, count, token)
         return run
 
+    def _outcome_statement(self, run):
+        import production_execution as execution
+        import production_operations as workflow
+        import execution_lifecycle as lifecycle
+
+        loaded = workflow.read_run(self.root, run)
+        state = next(iter(lifecycle.derive(loaded.rows, loaded.prepared, run).values()))
+        statement = execution.draft_outcome(self.root, run)
+        write(self.root, 'host-observation.json', {'synthetic': True, 'isError': True,
+            'observation': 'The synthetic host did not invoke the provider.'})
+        write(self.root, 'operator-observation.txt',
+              'Synthetic executor observation: this claimed host call was never invoked.\n')
+        statement.update(actor=state['actor'],
+            reason='The synthetic executor witnessed stopping before the host invocation.',
+            evidence=[{'path': 'host-observation.json', 'locator': 'complete synthetic observation'},
+                      {'path': 'operator-observation.txt', 'locator': 'complete synthetic executor statement'}])
+        write(self.root, 'outcome.json', statement)
+        return statement
+
+    def test_external_outcome_cli_retains_evidence_and_repeats_without_a_new_effect(self):
+        import production_execution as execution
+        import production_operations as workflow
+        from production_diagnostics import ProductionError
+
+        run = self._claimed_run(1)
+        before = workflow.read_run(self.root, run)
+        prepared = before.prepared
+        statement = self._outcome_statement(run)
+        action = execution.resume(self.root, run)['runs'][0]['next_action']
+        self.assertEqual(action['command'], 'receive-external')
+        draft_action = action['alternatives'][0]
+        self.assertEqual(draft_action['command'], 'draft-outcome')
+        drafted = fixtures.run_entrypoint(draft_action['argv'], cwd=self.root)
+        self.assertEqual(drafted.returncode, 0, drafted.stdout + drafted.stderr)
+        draft = json.loads(drafted.stdout)
+        self.assertEqual((draft['run'], draft['claim'], draft['outcome']),
+                         (statement['run'], statement['claim'], 'not_executed'))
+        self.assertEqual(draft['evidence'], [{'path': '', 'locator': ''}])
+        write(self.root, draft_action['draft'], statement)
+        continuation = execution.status(self.root, run)['runs'][0]['next_action']['alternatives'][0]
+        self.assertEqual(continuation['argv'][-2:], ['--outcome-file', draft_action['draft']])
+        result = fixtures.run_entrypoint(continuation['argv'], cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report['execution_completed'])
+        item = execution.status(self.root, run)['runs'][0]
+        self.assertEqual((item['submission'], item['settlement_open'], item['capture']),
+                         ('not_executed', False, 'none'))
+        self.assertEqual(item['next_action']['command'], 'repeat')
+        self.assertEqual(item['effects'], [{'step': 'external-send', 'operation': 'send', 'result': 'not_executed'}])
+        saved = workflow.read_run(self.root, run)
+        self.assertEqual(saved.prepared, prepared)
+        self.assertFalse(execution.external_settlement_open(saved))
+        effect = next(row for row in saved.rows if row['event'] == 'external-effect-result')
+        self.assertEqual(len(effect['data']['evidence']), 3)
+        for evidence in effect['data']['evidence']:
+            self.assertEqual(saved.evidence.read(evidence['sha256']), (self.root / evidence['path']).read_bytes())
+        self.assertEqual(sum(row['event'] == 'external-claim' for row in saved.rows), 1)
+        self.assertFalse(any(row['event'] in {'candidate', 'execution-result'} for row in saved.rows))
+        again = fixtures.run_entrypoint(continuation['argv'], cwd=self.root)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertEqual(workflow.read_run(self.root, run).rows, saved.rows)
+        with self.assertRaises(ProductionError) as caught:
+            execution.execute(self.root, run)
+        self.assertEqual(caught.exception.diagnostic.code, 'DISPATCH_ALREADY_CLAIMED')
+        # Edited evidence cannot replace the first statement. Ordinary resume
+        # still reads its captured bytes after the editable originals disappear.
+        write(self.root, 'operator-observation.txt', 'A different later statement.\n')
+        with self.assertRaises(ProductionError) as changed:
+            execution.resume(self.root, run, outcome_file=draft_action['draft'])
+        self.assertEqual(changed.exception.diagnostic.code, 'SETTLEMENT_CONFLICT')
+        (self.root / 'operator-observation.txt').unlink()
+        self.assertEqual(execution.resume(self.root, run)['runs'][0]['submission'], 'not_executed')
+        self.assertEqual(workflow.read_run(self.root, run).rows, saved.rows)
+
+    def test_external_outcome_requires_its_claim_actor_and_actual_evidence(self):
+        import production_execution as execution
+        import production_operations as workflow
+        from production_diagnostics import ProductionError
+
+        run = self._claimed_run(1)
+        statement = self._outcome_statement(run)
+        other = self._claimed_run(1)
+        before = workflow.read_run(self.root, run).rows
+        for name, replacement in (('claim', execution.draft_outcome(self.root, other)['claim']),
+                                  ('actor', 'unrelated-synthetic-actor'), ('evidence', [])):
+            with self.subTest(field=name):
+                write(self.root, 'outcome.json', {**statement, name: replacement})
+                with self.assertRaises(ValueError) as caught:
+                    execution.resume(self.root, run, outcome_file='outcome.json')
+                if name == 'actor':
+                    self.assertIsInstance(caught.exception, ProductionError)
+                    self.assertEqual(caught.exception.diagnostic.code, 'AUTHORIZATION_MISMATCH')
+                self.assertEqual(workflow.read_run(self.root, run).rows, before)
+                self.assertEqual(execution.resume(self.root, run)['runs'][0]['submission'], 'outcome_unknown')
+
+    def test_external_outcome_cannot_erase_saved_partial_responses_or_candidates(self):
+        import production_execution as execution
+        import production_operations as workflow
+        from production_diagnostics import ProductionError
+
+        for observed in ('response', 'candidate'):
+            with self.subTest(observed=observed):
+                run = self._claimed_run(1)
+                self._outcome_statement(run)
+                if observed == 'response':
+                    write(self.root, 'pending-response.json', {'synthetic': True, 'status': 'pending'})
+                    workflow.receive_external(self.root, run, response_file='pending-response.json',
+                        final=False, reason='Synthetic saved provider acceptance with no acquired image yet.')
+                else:
+                    write(self.root, 'received.png', png((20, 40, 60)))
+                    workflow.capture(self.root, run, 'received.png', 'Synthetic returned result.')
+                before = workflow.read_run(self.root, run).rows
+                with self.assertRaises(ProductionError) as caught:
+                    execution.resume(self.root, run, outcome_file='outcome.json')
+                self.assertEqual(caught.exception.diagnostic.code, 'OUTCOME_STATEMENT_CONFLICT')
+                self.assertEqual(workflow.read_run(self.root, run).rows, before)
+
+    def test_external_result_cannot_replace_a_recorded_non_execution(self):
+        import production_execution as execution
+        import production_operations as workflow
+        from production_diagnostics import ProductionError
+
+        run = self._claimed_run(1)
+        self._outcome_statement(run)
+        execution.resume(self.root, run, outcome_file='outcome.json')
+        before = workflow.read_run(self.root, run).rows
+        write(self.root, 'received.png', png((20, 40, 60)))
+        write(self.root, 'received.json', {'synthetic': True, 'status': 'complete'})
+        for operation in (lambda: workflow.capture(self.root, run, 'received.png', 'Contradictory synthetic result.'),
+                          lambda: workflow.receive_external(self.root, run, response_file='received.json',
+                              artifacts=['received.png'], final=True, reason='Contradictory synthetic response.')):
+            with self.assertRaises(ProductionError) as caught:
+                operation()
+            self.assertEqual(caught.exception.diagnostic.code, 'SETTLEMENT_CONFLICT')
+            self.assertEqual(workflow.read_run(self.root, run).rows, before)
+
+    def test_runware_host_recovers_its_saved_uuid_and_rejects_another_task(self):
+        import uuid
+        import production_execution as execution
+        import production_operations as workflow
+        import transport_runware
+        from test_runware_transport import mcp_image_reply
+
+        target = {**self.plan['model']['target'], 'service': 'runware', 'operation': 'imageInference'}
+        self.plan['model']['target'] = target
+        write(self.root, 'model-evidence.json', {'synthetic': True, 'offered_target': target})
+        self.plan['model']['evidence']['sha256'] = c.sha256_file(self.root / 'model-evidence.json')
+        request = c.load(self.root / 'request.json')
+        request['operation'] = target['operation']
+        write(self.root, 'request.json', request)
+        write(self.root, 'image-input.json', self.plan)
+        prepared = workflow.prepare(self.root, 'task.json')
+        run = prepared['run']
+        task_uuid = prepared['execution_plan']['request']['taskUUID']
+        self.assertEqual(uuid.UUID(task_uuid).version, 4)
+        self.assertNotIn('taskUUID', c.load(self.root / 'request.json'))
+        binding = workflow.read_run(self.root, run).consumer['image_input']
+        self.assertEqual(binding['external_transport'], 'runware')
+        self.enterContext(patch('service_profile.active_service',
+                                side_effect=AssertionError('A prepared host call uses its saved adapter')))
+        with patch.object(transport_runware, 'external_recovery', return_value=None):
+            with self.assertRaisesRegex(ValueError, 'external host lookup'):
+                image_input.validate_binding(binding)
+        editable = authored.draft(binding, binding['external_request']['request'], root=self.root)
+        self.assertNotIn('taskUUID', editable['request'])
+        with patch.object(transport_runware, 'send', side_effect=AssertionError('Local preparation and recovery must not send')):
+            decisions = cases.fill_decisions(self.root, run, 'synthetic-runware-decisions.json')
+            instruction = execution.execute(self.root, run, decisions_file=decisions)
+            self.assertEqual(instruction['host_request']['request']['taskUUID'], task_uuid)
+            self.assertEqual(instruction['host_request']['recovery']['arguments'], {'taskUUID': task_uuid})
+            pending = execution.resume(self.root, run)
+            workflow.schema_check(pending, 'status')
+            from production_status_view import summary
+            workflow.schema_check(summary(self.root, pending, run=run), 'status-summary')
+            [status] = pending['runs']
+        self.assertEqual(status['submission'], 'outcome_unknown')
+        self.assertEqual(status['next_action']['host_lookup'], instruction['host_request']['recovery'])
+        before = list(workflow.read_run(self.root, run).rows)
+        write(self.root, 'received.png', png((20, 40, 60)))
+        response = {'taskType': 'getTaskDetails', 'taskUUID': str(uuid.uuid4()),
+                    'response': {'data': [{'taskUUID': task_uuid, 'imageUUID': 'synthetic-output'}]}}
+        write(self.root, 'received.json', response)
+        with self.assertRaisesRegex(ValueError, 'another prepared request') as wrong_task:
+            workflow.receive_external(self.root, run, response_file='received.json', artifacts=['received.png'],
+                                       final=True, reason='Synthetic wrong-task response.')
+        self.assertIn('saved host_lookup', wrong_task.exception.diagnostic.required_action)
+        self.assertEqual(workflow.read_run(self.root, run).rows, before)
+
+        result_row = {'taskUUID': task_uuid, 'imageUUID': 'synthetic-output', 'seed': 12, 'cost': 0.003,
+                      'imageURL': 'https://images.example.test/result.png'}
+        write(self.root, 'immediate.json', mcp_image_reply([result_row]))
+        observed = workflow.receive_external(self.root, run, response_file='immediate.json', artifacts=[], final=False,
+            reason='Synthetic immediate response arrived before the image was acquired.',
+            returned_outputs_pointer=['data'], output_id_pointers=[['data', 0, 'imageUUID']],
+            output_seed_pointers=[['data', 0, 'seed']])
+        self.assertEqual(observed['output_counts'], {'requested_outputs': 1, 'returned_outputs': 1,
+                                                    'acquired_outputs': 0, 'final': False})
+        immediate = (self.root / 'immediate.json').read_bytes()
+        saved = workflow.read_run(self.root, run)
+        self.assertEqual(saved.evidence.read(c.digest(immediate)), immediate)
+
+        response['taskUUID'] = task_uuid
+        response['response']['data'] = [result_row]
+        write(self.root, 'received.json', {'content': [{'type': 'text',
+            'text': 'Task details:\n\n' + c.encoded(response).decode()}]})
+        received = workflow.receive_external(self.root, run, response_file='received.json', artifacts=['received.png'],
+            final=True, reason='Synthetic lookup for the saved task.',
+            returned_outputs_pointer=['response', 'data'],
+            output_id_pointers=[['response', 'data', 0, 'imageUUID']])
+        self.assertTrue(received['execution_completed'])
+        rows = workflow.read_run(self.root, run).rows
+        self.assertEqual(sum(row['event'] == 'external-claim' for row in rows), 1)
+        [candidate] = [row for row in rows if row['event'] == 'candidate']
+        self.assertEqual(candidate['data']['output_identity']['value'], 'synthetic-output')
+
     def test_same_pixels_with_distinct_provider_ids_remain_distinct_and_partial_retry_recovers(self):
         import base64
         import execution_lifecycle as lifecycle
@@ -352,6 +568,117 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         self.assertEqual(replay['candidates'], result['candidates'])
         self.assertEqual(workflow.read_run(self.root, run).rows, before)
         self.assertEqual(lifecycle.summary(self.root, run=run)['submissions'], 1)
+
+    def test_separate_partial_responses_accumulate_ids_and_actual_seeds(self):
+        import production_execution as execution
+        import production_operations as workflow
+
+        run = self._claimed_run(2)
+        for index, name in enumerate(('first', 'second')):
+            write(self.root, name + '.png', png((10 + index, 30, 70)))
+            write(self.root, name + '.json', {'outputs': [{'id': name, 'seed': 81 + index}]})
+            result = workflow.receive_external(self.root, run, response_file=name + '.json',
+                artifacts=[name + '.png'], returned_outputs_pointer=['outputs'],
+                output_id_pointers=[['outputs', 0, 'id']],
+                output_seed_pointers=[['outputs', 0, 'seed']], final=index == 1,
+                reason='Synthetic separate partial response; no provider was called.')
+        self.assertEqual(result['output_counts'], {'requested_outputs': 2, 'returned_outputs': 2,
+                                                   'acquired_outputs': 2, 'final': True})
+        self.assertEqual(result['response_output_counts'], {'returned_outputs': 1, 'final': True})
+        self.assertEqual(result['provider_output_ids'], ['first', 'second'])
+        self.assertEqual(result['output_seed_records'], [
+            {'provider_output_id': 'first', 'seed': 81}, {'provider_output_id': 'second', 'seed': 82}])
+        self.assertTrue(result['execution_completed'])
+        status_report = execution.status(self.root, run)
+        workflow.schema_check(status_report, 'status')
+        from production_status_view import summary
+        workflow.schema_check(summary(self.root, status_report, run=run), 'status-summary')
+        [status] = status_report['runs']
+        self.assertEqual(status['output_counts'], result['output_counts'])
+        self.assertEqual(status['capture'], 'complete')
+        self.assertFalse(status['settlement_open'])
+        before = workflow.read_run(self.root, run).rows
+        replay = workflow.receive_external(self.root, run, response_file='second.json',
+            artifacts=['second.png'], returned_outputs_pointer=['outputs'],
+            output_id_pointers=[['outputs', 0, 'id']],
+            output_seed_pointers=[['outputs', 0, 'seed']], final=True,
+            reason='The same output was received again with a new explanatory note.')
+        self.assertTrue(replay['execution_completed'])
+        self.assertEqual(workflow.read_run(self.root, run).rows, before)
+
+    def test_final_provider_response_keeps_missing_download_recoverable(self):
+        import execution_lifecycle as lifecycle
+        import production_execution as execution
+        import production_operations as workflow
+
+        run = self._claimed_run(2)
+        write(self.root, 'first.png', png((5, 25, 45)))
+        write(self.root, 'final-response.json', {'outputs': [{'id': 'one'}, {'id': 'two'}]})
+        first = workflow.receive_external(self.root, run, response_file='final-response.json',
+            artifacts=['first.png', 'missing.png'], returned_outputs_pointer=['outputs'],
+            output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id']],
+            final=True, reason='The provider is done but one image download is missing.')
+        self.assertFalse(first['execution_completed'])
+        [pending] = execution.status(self.root, run)['runs']
+        self.assertTrue(pending['settlement_open'])
+        self.assertEqual(pending['capture'], 'partial')
+        self.assertTrue(pending['output_counts']['final'])
+        write(self.root, 'missing.png', png((15, 35, 55)))
+        recovered = workflow.receive_external(self.root, run, response_file='final-response.json',
+            artifacts=['missing.png'], returned_outputs_pointer=['outputs'],
+            output_id_pointers=[['outputs', 0, 'id'], ['outputs', 1, 'id']],
+            acquired_output_id_pointers=[['outputs', 1, 'id']],
+            final=True, reason='Downloaded the already returned second output; no new host call.')
+        self.assertTrue(recovered['execution_completed'])
+        self.assertEqual(recovered['output_counts'], {'requested_outputs': 2, 'returned_outputs': 2,
+                                                     'acquired_outputs': 2, 'final': True})
+        self.assertEqual(recovered['output_seeds'], [])
+        self.assertEqual(recovered['output_seed_records'], [])
+        rows = workflow.read_run(self.root, run).rows
+        self.assertEqual(sum(row['event'] == 'external-claim' for row in rows), 1)
+        self.assertEqual(sum(row['event'] == 'external-effect-result' for row in rows), 1)
+        self.assertEqual(lifecycle.summary(self.root, run=run)['submissions'], 1)
+        [complete] = execution.status(self.root, run)['runs']
+        self.assertFalse(complete['settlement_open'])
+        self.assertEqual(complete['capture'], 'complete')
+
+    def test_seed_inventory_does_not_invent_values_for_an_earlier_output(self):
+        import production_operations as workflow
+
+        run = self._claimed_run(2)
+        write(self.root, 'one.png', png((20, 50, 80)))
+        write(self.root, 'one.json', {'outputs': [{'id': 'no-seed'}]})
+        workflow.receive_external(self.root, run, response_file='one.json', artifacts=['one.png'],
+            returned_outputs_pointer=['outputs'], output_id_pointers=[['outputs', 0, 'id']],
+            final=False, reason='The first synthetic output has no seed evidence.')
+        write(self.root, 'two.png', png((30, 60, 90)))
+        write(self.root, 'two.json', {'outputs': [{'id': 'has-seed', 'seed': 0}]})
+        result = workflow.receive_external(self.root, run, response_file='two.json', artifacts=['two.png'],
+            returned_outputs_pointer=['outputs'], output_id_pointers=[['outputs', 0, 'id']],
+            output_seed_pointers=[['outputs', 0, 'seed']],
+            final=True, reason='The second synthetic output reports its exact seed.')
+        self.assertTrue(result['execution_completed'])
+        self.assertEqual(result['output_seeds'], [0])
+        self.assertEqual(result['output_seed_records'], [{'provider_output_id': 'has-seed', 'seed': 0}])
+
+    def test_different_anonymous_responses_do_not_claim_a_unique_returned_total(self):
+        import production_execution as execution
+        import production_operations as workflow
+
+        run = self._claimed_run(2)
+        for index in range(2):
+            name = f'anonymous-{index}'
+            write(self.root, name + '.png', png((20 + index, 50, 80)))
+            write(self.root, name + '.json', {'outputs': [{'download': name + '.png'}]})
+            result = workflow.receive_external(self.root, run, response_file=name + '.json',
+                artifacts=[name + '.png'], returned_outputs_pointer=['outputs'], final=index == 1,
+                reason='Synthetic output evidence without a stable provider ID.')
+        self.assertIsNone(result['output_counts']['returned_outputs'])
+        self.assertEqual(result['output_counts']['acquired_outputs'], 2)
+        self.assertFalse(result['execution_completed'])
+        [status] = execution.status(self.root, run)['runs']
+        self.assertTrue(status['settlement_open'])
+        self.assertEqual(len(status['unresolved_response_identities']), 2)
 
     def test_excess_returns_and_missing_local_file_are_retained_in_receipt(self):
         import execution_lifecycle as lifecycle

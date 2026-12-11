@@ -64,27 +64,45 @@
                   "additionalProperties": false
                 },
                 "execution": {
-                  "type": "object",
-                  "properties": {
-                    "service_execution_sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
+                  "description": "The acquired execution contract. External host requests identify their own input interface without inventing a dispatcher transport.",
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "service_execution_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "offering_contract_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "transport_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "service_execution_sha256",
+                        "offering_contract_sha256",
+                        "transport_sha256"
+                      ],
+                      "additionalProperties": false
                     },
-                    "offering_contract_sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    },
-                    "transport_sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "external_input_contract_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "external_input_contract_sha256"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "service_execution_sha256",
-                    "offering_contract_sha256",
-                    "transport_sha256"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "required": [

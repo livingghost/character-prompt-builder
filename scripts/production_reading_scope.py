@@ -206,30 +206,9 @@ def _reference_conditions(root: Path, authored: dict, external: dict, task: dict
 
 
 def _selected_target_identity(root: Path, target: dict, task: dict, external: dict, *, read_source=None) -> dict:
-    """Compare explicit target identity without acquiring a different model runtime."""
-    result = {'route': task.get('route'), 'execution': task.get('execution')}
-    kind = target.get('kind')
-    if kind == 'catalog':
-        result.update(model=target.get('model'), service=target.get('service'))
-        # A dispatcher chooses its native operation from the current model
-        # guidance. Only an explicitly selected operation is comparable here.
-        if target.get('operation') is not None:
-            result['operation'] = target['operation']
-    elif kind == 'acquired':
-        path = target.get('model_file')
-        model = c.decode(read_source(path)) if read_source is not None else c.load(c.local(root, path))
-        result.update(model=model.get('id'), service=target.get('service'))
-    else:
-        model = target.get('model') if kind == 'external' else None
-        if model is None and not target and external.get('image_input') is not None:
-            plan = external['image_input']
-            if isinstance(plan, str) and read_source is not None:
-                plan = c.decode(read_source(plan))
-            model = _image_plan(root, plan).get('model')
-        actual = (model or {}).get('target') or {}
-        result.update(model=actual.get('model_identifier'), service=actual.get('service'),
-                      operation=actual.get('operation'))
-    return result
+    """Compare model/input selection separately from execution and operation."""
+    from production_target import amendment_identity
+    return amendment_identity(root, target, task, external, read_source=read_source)
 
 
 def _baseline_target_identity(root: Path, basis: dict, *, read_source=None) -> dict | None:
@@ -361,7 +340,14 @@ def from_choices(root: Path, path: str, *, selected_stage: str | None = None,
     context = c.load(c.local(root, (Path(path).parent / 'context.json').as_posix()))
     import production_inputs
     task = production_inputs._chosen_task(context['task_content'], choices)
-    result = (selection(root, choices, task, context=context, selected_stage=selected_stage), task)
+    from input_evidence import InputEvidence
+    import production_target
+    reader = InputEvidence(root, named_roots={'@skill': production_inputs.ROOT})
+    out_dir = (Path(path).parent / 'view').as_posix()
+    projected = production_target.project(choices, task, root, reader, out_dir)
+    scope = production_inputs.projected_scope(root, projected, reader, out_dir,
+        context=context, selected_stage=selected_stage)
+    result = (scope, projected['task'])
     return (*result, choices) if include_choices else result
 
 
@@ -416,15 +402,41 @@ def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool =
         authored['upscale'] = c.decode(read_source(task['delivery']['path']))
     external = {'image_input': plan} if task.get('execution') == 'external' else None
     if compare_amend and task.get('execution') == 'external' and plan is not None:
+        import image_input
         import production_external_inputs
         binding = plan.get('external_request') or {}
         native = binding.get('request')
         if native is None and binding.get('file'):
             native = c.decode(read_source(binding['file']))
+        comparison_request = copy.deepcopy(native)
+        if binding.get('reference_text') is not None:
+            # Recompute the captured source/expansion relationship against the
+            # actual request and references before comparing authored channels.
+            # A valid placeholder expansion is a derived representation; a
+            # mismatched native prompt or transformation still fails here.
+            import request_contract
+            _, reference_text = image_input.resolve_request_text(plan, binding, native, prepared=prepared)
+            for channel, field in (('prompt', 'prompt_field'), ('negative_prompt', 'negative_field')):
+                if binding.get(field) is not None:
+                    request_contract.put(comparison_request, binding[field],
+                                         reference_text['channels'][channel]['source_text'])
         external = production_external_inputs.draft(plan, native, prepared=prepared, root=root,
             package_root=c.local(root, prepared_path, exists=False).parent if prepared_path else None)
+        # Drafting clears fields whose values the target and delivery owners
+        # will generate. This finished-input view compares the actual bound
+        # values instead, excluding only the adapter's transient request ID.
+        adapter = image_input.external_transport(plan)
+        external['request'] = (adapter.editable_external_request(comparison_request)
+                               if adapter is not None else comparison_request)
         authored['references'] = None
+    # Editable extraction moves the model selector out of the image plan. The
+    # final-input comparison still needs that plan's acquired contract to prove
+    # equivalence with a registered dispatcher input. Preserve it only in this
+    # derived read view; editable drafts retain their single target owner.
+    acquired_model = copy.deepcopy(((external or {}).get('image_input') or {}).get('model')) if compare_amend else None
     target = extract(task, authored, external)
+    if acquired_model is not None:
+        external['image_input']['model'] = acquired_model
     return {'authoring_stage': 'prepare', 'authoring': authored, 'target': target,
             'external': external, 'task_changes': {}}
 

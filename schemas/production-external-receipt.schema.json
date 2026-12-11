@@ -39,7 +39,7 @@
     "returned_outputs": {
       "type": "integer",
       "minimum": 0,
-      "description": "Number of outputs described by the provider response, whether or not each was acquired locally."
+      "description": "Number of output entries described by this saved response, whether or not each was acquired locally. Run status combines receipts by provider output ID."
     },
     "acquired_outputs": {
       "type": "integer",
@@ -54,7 +54,7 @@
           {"type": "integer"}
         ]
       },
-      "description": "Actual provider identifiers selected from the saved response, retained verbatim."
+      "description": "Actual provider identifiers selected from this saved response, retained verbatim in response order."
     },
     "acquired_provider_output_ids": {
       "type": "array",
@@ -143,7 +143,8 @@
       ]
     },
     "final": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "The provider has returned its terminal outcome. Missing local downloads keep the execution open for acquisition."
     },
     "response": {
       "type": "object",

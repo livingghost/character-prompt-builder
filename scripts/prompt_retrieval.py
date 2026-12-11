@@ -23,7 +23,8 @@ OUTCOMES = ("adopted", "composed", "unused")
 
 
 MARK_HINT = ("mark it with --adopted ID (repeat for each selected record), "
-             "--composed TEXT and --reason TEXT, or --unused REASON")
+             "--composed TEXT and --reason TEXT, or --unused REASON; "
+             "use --marks-json or --marks-file to record several authored decisions together")
 
 
 def _string_list(value: Any, label: str, field: str, errors: list[str], *, required: bool) -> list[str]:
@@ -268,10 +269,20 @@ def mark_outcome(value: Any, element: str, *, adopted: str | Sequence[str] = (),
     A mark states the element's whole decision, so it replaces an earlier mark."""
     if not isinstance(value, dict) or value.get("settled"):
         raise ValueError("mark outcomes on an unsettled retrieval record")
-    entry = next((item for item in value.get("elements", []) if item.get("element") == element), None)
+    if not isinstance(element, str) or not element.strip():
+        raise ValueError("element must be a non-empty string")
+    if isinstance(adopted, str):
+        adopted = [adopted]
+    if not isinstance(adopted, (list, tuple)) or any(
+            not isinstance(record, str) or not record.strip() for record in adopted):
+        raise ValueError("adopted must contain only non-empty inspected record IDs")
+    entries = value.get("elements")
+    if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
+        raise ValueError("retrieval record elements must be an array of objects")
+    entry = next((item for item in entries if item.get("element") == element), None)
     if entry is None:
         raise ValueError(f"no recorded lookup for element {element!r}")
-    records = list(dict.fromkeys([adopted] if isinstance(adopted, str) else adopted))
+    records = list(dict.fromkeys(adopted))
     if records and composed is None and reason is None and unused is None:
         missing = [record for record in records if record not in entry.get("inspected_records", [])]
         if missing:
@@ -280,7 +291,8 @@ def mark_outcome(value: Any, element: str, *, adopted: str | Sequence[str] = (),
         entry.pop("composed_wording", None)
         entry.pop("reason", None)
         entry.update(outcome="adopted", adopted_records=records)
-    elif not records and composed and reason and unused is None:
+    elif (not records and isinstance(composed, str) and composed.strip()
+          and isinstance(reason, str) and reason.strip() and unused is None):
         entry.pop("adopted_records", None)
         entry.update(outcome="composed", composed_wording=composed, reason=reason)
     elif not records and composed is None and reason is None and isinstance(unused, str) and unused.strip():
@@ -426,26 +438,10 @@ def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None 
                           'entry': {'argv': [*python_argv(__file__, saved['path'], '--view', 'full', '--entry-id'), 'ENTRY_ID'],
                                     'reason': 'Replace ENTRY_ID with an exact id above to read that entry and all its candidates.'}}}
     if view == 'selected':
-        # Keep complete selected definitions and category metadata once per category.
-        category_rows: list[dict] = []
-        selected_rows = []
-        for row in entries:
-            choice = row.get('choice')
-            if not isinstance(choice, dict) or choice.get('kind') != 'dictionary':
-                selected_rows.append({'id': row['id'], 'choice': choice})
-                continue
-            compact = {key: val for key, val in choice.items() if key != 'definitions'}
-            compact['definitions'] = []
-            for definition in choice.get('definitions', []):
-                category = {key: definition[key] for key in ('vocabulary', 'category', 'category_definition')}
-                if category not in category_rows:
-                    category_rows.append(category)
-                compact['definitions'].append({'category_index': category_rows.index(category),
-                    'definition': {key: val for key, val in definition.items()
-                                   if key not in ('vocabulary', 'category', 'category_definition')}})
-            selected_rows.append({'id': row['id'], 'choice': compact})
+        from prompt_vocabulary_selection import selected_vocabulary_entries
+        category_rows, selected = selected_vocabulary_entries(entries)
         result['category_definitions'] = category_rows
-        result['selected_choices'] = selected_rows
+        result['selected_choices'] = [{'id': row['id'], 'choice': row.get('choice')} for row in selected]
     elif view == 'full' and entry_id is not None:
         result['entry'] = entries[0]
     return result
@@ -472,7 +468,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--view', choices=['summary', 'selected', 'full'], default='summary',
                         help='Search output defaults to summary. Inspect saved selected definitions or the complete record with selected or full.')
     parser.add_argument('--entry-id', help='With --view selected or full, inspect one exact vocabulary entry ID; full includes its candidate searches.')
-    parser.add_argument("--element", help="Mark this investigated question's outcome in the record, in place")
+    marks = parser.add_mutually_exclusive_group()
+    marks.add_argument("--element", help="Mark this investigated question's outcome in the record, in place")
+    marks.add_argument("--marks-json", help="JSON array of authored decisions; each object has element and either "
+        "adopted (array of inspected IDs), composed with reason, or unused (reason). "
+        "All are validated before one atomic update; each element may appear once.")
+    marks.add_argument("--marks-file", type=Path,
+        help="UTF-8 JSON file containing the same array accepted by --marks-json.")
     parser.add_argument("--adopted", metavar="ID", action="append", default=[],
                         help="An inspected record whose knowledge or wording the prompt uses; repeat for each selected record")
     parser.add_argument("--composed", metavar="TEXT", help="Authored wording that resolves the question, including adaptations of inspected knowledge")
@@ -486,7 +488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_pack_runtime(runtime.settings)
     try:
         if args.init:
-            if (args.settle or args.element is not None or args.adopted
+            if (args.settle or args.element is not None or args.marks_json is not None or args.marks_file is not None or args.adopted
                     or any(item is not None for item in
                            (args.prompt_file, args.plot_file, args.out, args.composed, args.reason, args.unused,
                             args.model, args.model_file, args.negative_file)) or args.search_vocabulary or args.query or args.retain_wording or args.select_sense):
@@ -499,7 +501,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         source_raw = args.record.read_bytes()
         value = json.loads(source_raw.decode("utf-8"))
-        if not (args.search_vocabulary or args.retain_wording or args.select_sense or args.settle or args.element is not None) and (args.view != 'summary' or args.entry_id):
+        if not (args.search_vocabulary or args.retain_wording or args.select_sense or args.settle or args.element is not None or args.marks_json is not None or args.marks_file is not None) and (args.view != 'summary' or args.entry_id):
             if any((args.model, args.model_file, args.prompt_file, args.negative_file, args.plot_file,
                     args.out, args.adopted, args.composed, args.reason, args.unused, args.query)):
                 raise ValueError('a saved-record view is read-only; use a separate command for search or edits')
@@ -516,7 +518,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError('a saved-record view is read-only; use a separate command for edits')
         if args.search_vocabulary or args.retain_wording or args.select_sense:
             if (not (args.model or args.model_file) or not args.prompt_file or args.settle
-                    or args.element or args.adopted or args.composed or args.unused or args.plot_file):
+                    or args.element or args.marks_json is not None or args.marks_file is not None
+                    or args.adopted or args.composed or args.unused or args.plot_file):
                 raise ValueError('vocabulary search requires a selected model and --prompt-file, separately from construction marking or settlement')
             if value.get('settled'):
                 raise ValueError('search vocabulary on a draft record; settled inputs are immutable')
@@ -569,17 +572,49 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.query:
             raise ValueError('--query requires --retain-wording')
-        if args.element is not None:
-            if args.settle or any((args.prompt_file, args.plot_file, args.out)):
+        if args.element is not None or args.marks_json is not None or args.marks_file is not None:
+            if args.settle or any((args.prompt_file, args.plot_file, args.out, args.model,
+                                   args.model_file, args.negative_file)):
                 raise ValueError("mark outcomes before settling, in a separate command")
-            mark_outcome(value, args.element, adopted=args.adopted, composed=args.composed,
-                         reason=args.reason, unused=args.unused)
+            if args.element is not None:
+                decisions = [{"element": args.element, "adopted": args.adopted,
+                              "composed": args.composed, "reason": args.reason, "unused": args.unused}]
+            else:
+                if args.adopted or args.composed is not None or args.reason is not None or args.unused is not None:
+                    raise ValueError("--adopted, --composed, --reason and --unused require --element; put each decision in the marks array")
+                from execution_contract import decode
+                raw = args.marks_json.encode('utf-8') if args.marks_json is not None else args.marks_file.read_bytes()
+                decisions = decode(raw)
+                if not isinstance(decisions, list) or not decisions:
+                    raise ValueError("marks must be a non-empty array of authored decision objects")
+            seen = set()
+            marked = []
+            for index, decision in enumerate(decisions):
+                if not isinstance(decision, dict):
+                    raise ValueError(f"marks[{index}] must be an object")
+                unknown = set(decision) - {"element", "adopted", "composed", "reason", "unused"}
+                if unknown:
+                    raise ValueError(f"marks[{index}] has unknown fields: {sorted(unknown)}")
+                element = decision.get("element")
+                if not isinstance(element, str) or not element.strip():
+                    raise ValueError(f"marks[{index}].element must be a non-empty string")
+                if element in seen:
+                    raise ValueError(f"marks[{index}] repeats element {element!r}; submit one whole decision per element")
+                seen.add(element)
+                adopted = decision.get("adopted", [])
+                if not isinstance(adopted, list):
+                    raise ValueError(f"marks[{index}].adopted must be an array of inspected IDs")
+                try:
+                    mark_outcome(value, element, adopted=adopted, composed=decision.get("composed"),
+                                 reason=decision.get("reason"), unused=decision.get("unused"))
+                except ValueError as exc:
+                    raise ValueError(f"marks[{index}] for {element!r}: {exc}") from exc
+                entry = next(item for item in value["elements"] if item.get("element") == element)
+                marked.append({key: entry[key] for key in ("element", "outcome", "adopted_records", "composed_wording", "reason")
+                               if key in entry})
+            remaining = validate_prompt_retrieval_record(value)["errors"]
             from pack_manager import atomic_write_json
             atomic_write_json(args.record, value)
-            entry = next(item for item in value["elements"] if item.get("element") == args.element)
-            marked = {key: entry[key] for key in ("element", "outcome", "adopted_records", "composed_wording", "reason")
-                      if key in entry}
-            remaining = validate_prompt_retrieval_record(value)["errors"]
             print(json.dumps({"ok": True, "marked": marked, "remaining": remaining},
                              ensure_ascii=False, indent=2))
             return 0

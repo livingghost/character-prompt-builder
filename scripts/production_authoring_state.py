@@ -307,11 +307,16 @@ def _input_registration(root: Path, task_id: str, out_dir: str) -> dict | None:
 
 
 def _input_recovery(root: Path, task_id: str, out_dir: str, code: str,
-                    registration: dict | None) -> dict:
+                    registration: dict | None, *, publication: bool = False) -> dict:
     """Derive a recovery command only from the owning registration, never the failed context."""
     inspect = _action(root, 'inspect-inputs',
         reason='Locate the registered authoring source and continue its owning work task.')
     if registration is None or active_task_id(root) != task_id:
+        return inspect
+    if publication and c.local(root, out_dir, exists=False).exists():
+        # A failure can be reported after the directory was already renamed,
+        # or another writer can occupy it. Inspection verifies the saved owner
+        # before choosing a continuation; publication recovery creates no branch.
         return inspect
     details = registration['details']
     source = _source_arguments(details, initial_task=details.get('initial_task'))
@@ -341,12 +346,13 @@ def input_context_error(root: Path, task_id: str, out_dir: str, *, code: str,
                         message: str, file: str | None = None,
                         pointer: str | None = 'authoring.task.sources',
                         phase: str = 'authoring-context', registration: dict | None = None,
+                        publication: bool = False,
                         **details: Any):
     """Report the failed evidence boundary with an executable source-owned recovery."""
     from production_diagnostics import ProductionError
     try:
         registration = registration or _input_registration(root, task_id, out_dir)
-        action = _input_recovery(root, task_id, out_dir, code, registration)
+        action = _input_recovery(root, task_id, out_dir, code, registration, publication=publication)
     except READ_ERRORS:
         action = _action(root, 'inspect-inputs',
             reason='Inspect the work task and repair its registered authoring source before continuing.')
@@ -354,6 +360,24 @@ def input_context_error(root: Path, task_id: str, out_dir: str, *, code: str,
         file=file or (Path(out_dir) / 'context.json').as_posix(), pointer=pointer,
         required_action=action['reason'], task_id=task_id, draft_directory=out_dir,
         next_action=action, next_actions=[action], **details)
+
+
+def input_publication_error(root: Path, task_id: str, out_dir: str, error: BaseException):
+    """Keep the publication failure and continue through its registered input owner."""
+    from production_diagnostics import DIAGNOSTIC_FIELDS, ProductionError, from_exception
+    original = from_exception(error, phase='publication', file=out_dir)
+    recovery = input_context_error(root, task_id, out_dir,
+        code=original['code'], message=original['message'], publication=True)
+    details = {key: value for key, value in original.items() if key not in DIAGNOSTIC_FIELDS}
+    details.update(recovery.diagnostic.details)
+    details.update(original_diagnostic=original, repair_action=details['next_action'])
+    failure = ProductionError(original['code'], original['message'], phase=original['phase'],
+        file=original['file'], pointer=original['pointer'], guidance=original.get('guidance'),
+        required_action=original['required_action'] + ' Continue through next_action, which resumes '
+            'the registered work or inspects an existing publication.', **details)
+    failure.diagnostic.severity = original['severity']
+    failure.diagnostic.blocked_checks = original['blocked_checks']
+    return failure
 
 
 def identity_repairable(error) -> bool:
@@ -382,7 +406,7 @@ def attach_identity_repair(root: Path, choices_path: str, error, *,
     folder = Path(choices_path).parent
     task_id = c.load(c.local(root, choices_path))['authoring']['task']['task_id']
     registration = _input_registration(root, task_id, folder.as_posix()) if task_id else None
-    runtime = (registration or {}).get('details', {}).get('runtime_arguments') or {}
+    runtime = (_producer_runtime(root, registration) or {}) if registration is not None else {}
     stem = (folder.name or 'draft') + '-compose'
     destination = folder.parent / stem
     number = 2
@@ -451,15 +475,28 @@ def require_input_context(root: Path, task_id: str, out_dir: str, raw: bytes, *,
     return registration
 
 
-def registered_runtime_arguments(root: Path, choices_path: str) -> dict | None:
+def _producer_runtime(root: Path, registration: dict) -> dict | None:
+    details = registration['details']
+    choices = ((Path(details['directory']) / 'choices.json').as_posix()
+               if registration['kind'] == 'draft-inputs' else details.get('choices'))
+    registered = details['runtime_arguments']
+    if choices is not None:
+        from production_work_plan import input_runtime_arguments
+        selected = input_runtime_arguments(root, registration['task_id'], choices)
+        if selected is not None:
+            return selected
+    return registered
+
+
+def registered_runtime_arguments(root: Path, choices_path: str, *, required: bool = True) -> dict | None:
     """Resolve a named draft's producer runtime without loading its catalog."""
     choices = c.load(c.local(root, choices_path))
     task_id = ((choices.get('authoring') or {}).get('task') or {}).get('task_id') or active_task_id(root)
     folder = Path(choices_path).parent
     context = c.local(root, (folder / 'context.json').as_posix(), exists=False)
     registration = require_input_context(root, task_id, folder.as_posix(),
-        c.read(context) if context.is_file() else b'')
-    return registration['details']['runtime_arguments']
+        c.read(context) if context.is_file() else b'', required=required)
+    return _producer_runtime(root, registration) if registration is not None else None
 
 
 def remember_reading(root: Path | None, ledger: Path, snapshot_id: str, snapshot: dict,
@@ -509,7 +546,7 @@ def _runtime_basis(values: dict | None) -> dict | None:
     for name, value in values.items():
         if name in {'state-file', 'cache-dir', 'managed-root'}:
             value = str(Path(value).resolve())
-        elif name == 'pack-root':
+        elif name in {'pack-root', 'discovery-root'}:
             value = [str(Path(item).resolve()) for item in value]
         result[name] = value
     return result
@@ -654,7 +691,9 @@ def _input(root: Path, row: dict, *, include_working: bool = True, read_run=None
                 source_basis['choices'] != result['assembly_basis']['choices'])
             task_changed = (working.get('source_available') and source_basis is not None and
                 source_basis['task'] != result['assembly_basis']['task'])
-            if choices_changed or task_changed:
+            runtime_changed = (source_basis is not None and
+                source_basis['runtime_arguments'] != result['assembly_basis']['runtime_arguments'])
+            if choices_changed or task_changed or runtime_changed:
                 result.update(working_copy=working, unresolved=working['unresolved'],
                               next_actions=working['next_actions'])
                 if working.get('route_scope') is not None:
@@ -667,9 +706,8 @@ def _input(root: Path, row: dict, *, include_working: bool = True, read_run=None
 def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: dict | None = None,
                     runtime_sources: dict | None = None) -> dict:
     details = row['details']
-    if details['runtime_arguments'] is not None:
-        runtime_arguments = details['runtime_arguments']
     directory, result = _input_location(root, row)
+    result['runtime_arguments'] = runtime_arguments
     choices = directory / 'choices.json' if row['kind'] == 'draft-inputs' else (
         c.local(root, details['choices'], exists=False) if details['choices'] else None)
     context_path = (choices.parent if choices is not None else directory) / 'context.json'
@@ -731,6 +769,7 @@ def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: 
                 task_path=details['source_task'], from_run=details['source_run'], read_run=read_run,
                 runtime_arguments=runtime_arguments, runtime_sources=runtime_sources)
             runtime_arguments = view['runtime_arguments']
+            result['runtime_arguments'] = runtime_arguments
             selected = view['resolved_choices']
             chosen = view['task']
             result['unresolved'] = view['unresolved']
@@ -744,7 +783,7 @@ def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: 
                     authoring_scope=view['authoring_scope'])
                 result['fresh_context_action'] = production_inputs._reading_action(
                     root, chosen, selected, runtime_arguments, choices_path=result['choices'],
-                    authoring_scope=view['authoring_scope'])
+                    authoring_scope=view['authoring_scope'], fresh_context=True)
                 result['fresh_context_action']['reason'] = (
                     'Before continuing this editable stage in a new context, read its complete current contract. Earlier delivery records '
                     'retain provenance and do not establish current knowledge.')
@@ -791,7 +830,8 @@ def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: 
     return result
 
 
-def _reading(root: Path, row: dict, records: list[dict]) -> dict:
+def _reading(root: Path, row: dict, records: list[dict], *,
+             runtime_arguments: dict | None = None) -> dict:
     import route_reading
     details = row['details']
     ledger = Path(details['ledger'])
@@ -803,23 +843,35 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
             'authoring_scope': details.get('authoring_scope'), 'choices': details.get('choices'),
             'execution': details['execution'], 'model': details['model'],
             'features': details['features'], 'next_actions': []}
-    saved_runtime = details.get('runtime')
-    if saved_runtime is not None:
-        base['runtime_arguments'] = _runtime_basis({
-            'state-file': saved_runtime['state_file'], 'cache-dir': saved_runtime['cache_dir'],
-            'managed-root': saved_runtime['managed_root'], 'pack-root': saved_runtime['extra_roots']})
-
-    def restart(reason, *, cursor=None):
+    def restart(reason, *, cursor=None, current_runtime_required=False):
+        current_runtime = runtime_arguments
+        reading_ledger = details['ledger']
         if details.get('choices'):
             selected = ['--choices', details['choices']]
-        elif details.get('authoring_scope') is not None:
-            if cursor is None:
-                action = _action(root, 'inspect-inputs', reason=(
-                    'Locate the current editable choices and read their selected stage. '
-                    'This unpublished stage reading has no choices location or page to restart.'))
+            reading_ledger = str(route_reading.ledger_candidates(studio=root)[0])
+            try:
+                owned = registered_runtime_arguments(root, details['choices'], required=False)
+                if current_runtime is None and owned is not None:
+                    current_runtime = owned
+            except READ_ERRORS:
+                action = _action(root, 'inspect-inputs', '--choices', details['choices'],
+                    reason='Inspect the current editable input and resolve its owning source before reading its selected stage.')
                 return {**base, 'state': 'unpublished', 'publication_diagnostic': reason,
                         'next_actions': [action], 'actions': {'restart': action}}
+        elif current_runtime_required and current_runtime is None:
+            action = _action(root, 'inspect-inputs', reason=(
+                'Select the current editable input or an explicit pack runtime before starting a new reading. '
+                'The saved pages remain available as reading history.'))
+            return {**base, 'state': 'unpublished', 'publication_diagnostic': reason,
+                    'next_actions': [action], 'actions': {'restart': action}}
+        elif cursor is not None:
             selected = ['--restart', cursor]
+        elif details.get('authoring_scope') is not None:
+            action = _action(root, 'inspect-inputs', reason=(
+                'Locate the current editable choices and read their selected stage. '
+                'This unpublished stage reading has no choices location or page to restart.'))
+            return {**base, 'state': 'unpublished', 'publication_diagnostic': reason,
+                    'next_actions': [action], 'actions': {'restart': action}}
         else:
             selected = [details['route'], '--operation', details['operation'],
                         '--execution', details['execution']]
@@ -835,15 +887,11 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
                     selected.extend(('--service', details['model']['service']))
             elif details['dialect'] is not None:
                 selected.extend(('--dialect', details['dialect']))
-        argv = python_argv(Path(details['skill_root']) / 'scripts/execution_routes.py', 'read', *selected,
-                           '--reading-ledger', details['ledger'],
+        argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read', *selected,
+                           '--reading-ledger', reading_ledger,
                            '--root', str(c._root(root)),
-                           '--page-bytes', str(details['page_bytes']), '--all')
-        runtime = details['runtime']
-        if runtime is not None:
-            from runtime_paths import selection_arguments
-            argv.extend(selection_arguments(runtime['state_file'], runtime['cache_dir'],
-                                            runtime['managed_root'], runtime['extra_roots']))
+                           '--page-bytes', str(details['page_bytes']), '--all', '--fresh-context')
+        argv.extend(_arguments(current_runtime or {}))
         action = {'argv': argv, 'command': shown(argv), 'reason': reason}
         return {**base, 'state': 'unpublished', 'publication_diagnostic': reason,
                 'next_actions': [action], 'actions': {'restart': action}}
@@ -878,9 +926,27 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
                         cursor=restart_cursor)
         result.update(state='recorded', records=present, fresh_context_action=fresh['next_actions'][0])
         return result
+    # A receipt describes delivered material without needing a live catalog.
+    # Only continuing an unfinished snapshot interprets its captured runtime.
+    def unavailable(reason, *, current_runtime_required=False):
+        fresh = restart(reason, cursor=restart_cursor, current_runtime_required=current_runtime_required)
+        result.update(state='partial' if delivered < total else 'delivered',
+                      continuation_available=False, continuation_diagnostic=reason,
+                      actions=fresh['actions'], next_actions=fresh['next_actions'],
+                      fresh_context_action=fresh['next_actions'][0])
+        return result
+
+    try:
+        runtime = route_reading._runtime_context(snapshot['runtime'])
+        if runtime is not None:
+            result['runtime_arguments'] = _runtime_basis(runtime.options())
+    except READ_ERRORS as exc:
+        return unavailable(str(exc), current_runtime_required=True)
+    if snapshot['root'] != str(ROOT.absolute()):
+        return unavailable('The saved pages belong to another Skill installation; read the current selected sources.')
     continuation = folder / 'continuation.json'
     if not continuation.is_file():
-        argv = python_argv(Path(details['skill_root']) / 'scripts/execution_routes.py', 'read',
+        argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read',
             '--snapshot', details['snapshot'], '--reading-ledger', details['ledger'],
             '--root', str(c._root(root)), '--page-bytes', str(details['page_bytes']))
         if snapshot.get('reading_context') is not None:
@@ -893,8 +959,9 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
             'Read the selection from its first page in this context.')}
         result.update(state='partial' if delivered < total else 'delivered', mode='index' if pages else 'all',
                       actions={name: action}, next_actions=[action],
-                      fresh_context_action=route_reading._restart_reading(
-                          ledger, root, details['snapshot'], details['page_bytes'], snapshot.get('reading_context')))
+                      fresh_context_action=restart(
+                          'Read the complete current selection in this context.',
+                          cursor=details['snapshot'])['next_actions'][0])
         return result
     selected = c.load(continuation)
     c.exact(selected, {'snapshot', 'page'}, 'selected reading continuation')
@@ -903,9 +970,12 @@ def _reading(root: Path, row: dict, records: list[dict]) -> dict:
     if selected['snapshot'] != details['snapshot'] or page is None:
         raise ValueError('selected reading continuation has no matching delivery page')
     result['cursor'] = details['snapshot'] + ':' + page_id
-    actions = route_reading._reading_actions(result, ledger=ledger, studio=root,
-        page_bytes=page.get('page_bytes', details['page_bytes']),
-        acquired=(folder, snapshot, page), coverage=coverage)
+    try:
+        actions = route_reading._reading_actions(result, ledger=ledger, studio=root,
+            page_bytes=page.get('page_bytes', details['page_bytes']),
+            acquired=(folder, snapshot, page), coverage=coverage)
+    except READ_ERRORS as exc:
+        return unavailable(str(exc))
     result.update(state='partial' if delivered < total else 'delivered', actions=actions,
                   mode='index' if page.get('index') else 'section' if 'section' in page else 'all')
     result['next_actions'] = [actions['continue'] or actions['all']]
@@ -1136,9 +1206,10 @@ def inspect(root: Path, task: dict | None = None, *, read_run=None, choices: str
     revision, using the ledger's explicit reopen boundary. Earlier inputs stay
     available for explicit inspection or selection by a new plan.
 
-    An invocation's runtime supplies drafts whose producer recorded none.
-    Registered producer runtimes keep precedence; observation never updates a
-    pointer, input file or saved publication.
+    An explicit runtime selects the current interpretation of named editable
+    choices. Without that source selector, each registered producer keeps its
+    own runtime and the invocation supplies only unbound drafts. Observation
+    never updates a pointer, input file or saved publication.
     """
     import work_ledger
     root = c._root(root)
@@ -1242,10 +1313,18 @@ def inspect(root: Path, task: dict | None = None, *, read_run=None, choices: str
             if row['kind'] in {'draft-inputs', 'build-inputs'}:
                 # A published draft whose directory the author removed is no longer a branch of this work.
                 if not _withdrawn(root, row) and of_run(row):
+                    selected_runtime = runtime_arguments
+                    if choices is None or selected_runtime is None:
+                        selected_runtime = _producer_runtime(root, row) or selected_runtime
                     result['inputs'].append(_input(root, row, include_working=True, read_run=read_run,
-                        runtime_arguments=runtime_arguments, runtime_sources=runtime_sources))
+                        runtime_arguments=selected_runtime, runtime_sources=runtime_sources))
             elif row['kind'] == 'route-reading':
-                result['readings'].append(_reading(root, row, records))
+                selected_runtime = runtime_arguments
+                reading_choices = row['details'].get('choices')
+                if reading_choices is not None and reading_choices != choices:
+                    selected_runtime = registered_runtime_arguments(root, reading_choices,
+                        required=False) or selected_runtime
+                result['readings'].append(_reading(root, row, records, runtime_arguments=selected_runtime))
             elif row['kind'] == 'reading-record' and row['details']['snapshot'] is None:
                 import route_reading
                 path = Path(row['details']['path'])
@@ -1399,14 +1478,12 @@ def inspect(root: Path, task: dict | None = None, *, read_run=None, choices: str
             result['diagnostics'].append(_problem('production/' + saved_run, exc))
     scope = selected_source.get('route_scope')
     selected_runtime = (selected_source.get('assembly_basis') or {}).get('runtime_arguments')
+    from production_input_adapters import runtime_settings
+    resolved_runtime = runtime_settings(selected_runtime) if selected_runtime is not None else None
 
     def same_runtime(row):
         recorded = row.get('runtime_arguments')
-        if selected_runtime is None or recorded is None:
-            return True
-        return (all(recorded.get(key) == selected_runtime.get(key)
-                    for key in ('state-file', 'cache-dir', 'managed-root'))
-                and recorded.get('pack-root', []) == selected_runtime.get('pack-root', []))
+        return resolved_runtime is None or recorded is None or runtime_settings(recorded) == resolved_runtime
 
     applicable = [row for row in result['readings']
                   if scope is None or (row['route'] == scope['route'] and set(scope['features']) <= set(row['features'])
@@ -1519,7 +1596,9 @@ def session_lines(root: Path, task: dict, *, report: dict | None = None, read_ru
         elif row['next_actions']:
             if row['state'] == 'unpublished':
                 lines.append('Saved reading attempt: ' + row['snapshot'] + '; ' + row['publication_diagnostic'])
-            lines.append('Resume route reading in the same context: ' + shown(row['next_actions'][0]['argv']))
+            fresh = row.get('fresh_context_action') or row['next_actions'][0]
+            if fresh != report.get('fresh_context_action') or not report['pending']:
+                lines.append('Read the current route in a new context: ' + shown(fresh['argv']))
     if stage is not None and report['pending'] and stage['stage'] != 'prepare':
         from production_reading_scope import STAGES
         next_stage = STAGES[STAGES.index(stage['stage']) + 1]

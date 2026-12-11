@@ -104,6 +104,38 @@ class WorkPlanTests(unittest.TestCase):
                 self.assertEqual(publication.call_count, 1)
         self.assertEqual(events, store.event_rows(self.root, self.run))
 
+    def test_single_candidate_can_be_left_unselected_in_its_existing_answer(self):
+        import transport_synthetic
+        path = self.plan('delivery-only')
+        with patch.object(transport_synthetic, 'send', side_effect=AssertionError('Nonselection must not resend')):
+            first = plans.advance(self.root, path)
+            self.assertEqual(first['items'][0]['phase'], 'curation')
+            answer_file = first['items'][0]['current']['answer_file']
+            answer = c.load(self.root / answer_file)
+            self.assertEqual(answer['candidate_decision'], {'use': True, 'actor': None})
+            answer['candidate_decision'] = {'use': False, 'actor': ACTOR}
+            answer['reason'] = 'The inspected synthetic candidate is not kept.'
+            declined = plans.advance(self.root, path, answer_file=answer_file, answer=answer)
+            self.assertEqual(declined['items'][0]['phase'], 'selection', declined)
+            self.assertIn('not selected', declined['items'][0]['current']['reason'])
+            rows = store.event_rows(self.root, self.run)
+            self.assertEqual(sum(row['event'] == 'disposition' for row in rows), 1)
+            self.assertFalse(any(row['event'] in {'selection', 'adoption-result'} for row in rows))
+            self.assertEqual(operations.candidate_state(self.root, self.run, self.candidate)['disposition'], 'not_selected')
+            repeated = plans.advance(self.root, path)
+            self.assertEqual(repeated['items'][0]['current']['answer_file'], answer_file)
+            self.assertEqual(store.event_rows(self.root, self.run), rows)
+            self.assertIsNotNone(work_ledger.read_current(self.root))
+            answer['candidate_decision']['use'] = True
+            answer['reason'] = 'The synthetic instruction now selects this reviewed result for delivery.'
+            answer['approval'].update(actor=ACTOR, mode=answer['approval']['mode'] or 'direct',
+                evidence={'path': 'adoption-basis.txt', 'locator': 'whole synthetic instruction'})
+            for stop in answer['stop_assessments']:
+                stop.update(clear=True, evidence='The synthetic instruction covers this use.')
+            finished = plans.advance(self.root, path, answer_file=answer_file, answer=answer)
+            self.assertEqual(finished['state'], 'complete', finished)
+            self.assertEqual(sum(row['event'] == 'selection' for row in store.event_rows(self.root, self.run)), 1)
+
     def test_inline_answer_completes_existing_decision_and_replay_does_not_duplicate_events(self):
         path = self.plan()
         first = plans.advance(self.root, path)
@@ -140,6 +172,33 @@ class WorkPlanTests(unittest.TestCase):
         self.assertEqual(report['state'], 'work-required', report)
         self.assertTrue(report['remaining_work']['steps'])
         self.assertTrue(all(not row['done_at'] for row in work_ledger.read_current(self.root)['steps']))
+
+    def test_single_delivery_plan_reconciles_only_the_same_direct_work_completion(self):
+        path = self.plan('delivery-only', steps=False)
+        self.answer(plans.advance(self.root, path))
+        waiting = plans.advance(self.root, path)
+        self.assertEqual(waiting['state'], 'work-required')
+        self.assertEqual(waiting['items'][0]['state'], 'complete')
+        for step in work_ledger.read_current(self.root)['steps']:
+            work_ledger.step_done(self.root, step['n'])
+        other = f.copy_studio(self.root, self.root.parent / 'prepared-input-finish')
+
+        closed = work_ledger.finish(self.root, self.run)
+        journal = self.root / 'work/ledger.jsonl'
+        task = work_ledger.task_path(self.root, closed['task_id'])
+        before = c.read(journal), c.read(task), store.event_rows(self.root, self.run)
+        for operation in (plans.advance, plans.inspect, plans.advance):
+            completed = operation(self.root, path)
+            self.assertEqual(completed['state'], 'complete')
+            self.assertTrue(completed['verification']['ok'])
+            self.assertEqual((c.read(journal), c.read(task), store.event_rows(self.root, self.run)), before)
+
+        work_ledger.finish(other, self.run, scope='prepared-input')
+        other_journal = c.read(other / 'work/ledger.jsonl')
+        with self.assertRaisesRegex(ValueError, 'journal conflicts with the exact run evidence'):
+            plans.advance(other, path)
+        self.assertEqual(plans.inspect(other, path)['state'], 'work-required')
+        self.assertEqual(c.read(other / 'work/ledger.jsonl'), other_journal)
 
     def test_formal_adoption_waits_for_open_work_question_before_closing(self):
         path = self.plan()

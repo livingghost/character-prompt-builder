@@ -95,6 +95,7 @@ class PromptInputTests(unittest.TestCase):
             "vocabularies": ["fixture-vocabulary", "another-vocabulary"], "dialect": "fixture-family"})
         self.assertEqual(plan["prompt_style"], target["prompt_style"])
         self.assertEqual(plan["ordering"], target["ordering"])
+        self.assertTrue(any("operation-only" in line for line in plan["composition"]))
 
     def test_structured_caption_remains_an_explicit_input_form(self):
         target = record()

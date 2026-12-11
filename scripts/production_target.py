@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import execution_contract as c
-from production_diagnostics import choice_required
+from production_diagnostics import choice_required, same_json
 
 
 AUTHORED_FIELDS = frozenset({'execution_mode', 'parameters', 'syntax', 'vocabulary_record'})
@@ -93,6 +93,90 @@ def identity_changed(previous: dict, current: dict) -> bool:
     """
     return any(previous.get(key) != current[key]
                for key in ('execution', 'model', 'service', 'operation') if key in current)
+
+
+def amendment_identity(root: Path, selection: dict, task: dict, external: dict, *, read_source=None) -> dict:
+    """Identify the selected model and offering independently of its executor.
+
+    Native operations and execution branches keep their lifecycle identity.
+    They do not alone change the model's writing contract.
+    """
+    kind = selection.get('kind')
+    if kind == 'catalog':
+        return {'model': selection.get('model'), 'service': selection.get('service')}
+    if kind == 'acquired':
+        path = selection.get('model_file')
+        raw = read_source(path) if read_source is not None else c.read(c.local(root, path))
+        return {'model': c.decode(raw).get('id'), 'service': selection.get('service')}
+    model = selection.get('model') if kind == 'external' else None
+    if model is None and not selection and external.get('image_input') is not None:
+        plan = external['image_input']
+        if isinstance(plan, str):
+            plan = c.decode(read_source(plan) if read_source is not None else c.read(c.local(root, plan)))
+        model = plan.get('model')
+    target = (model or {}).get('target') or {}
+    return {'model': target.get('model_identifier'), 'service': target.get('service')}
+
+
+def equivalent_host_input(root: Path, selection: dict, external: dict, *, read_source=None) -> bool:
+    """Prove a catalog host binding uses its selected dispatcher's input contract.
+
+    Compare acquired model evidence, the registered native field map and exact
+    provider schema. A manual, incomplete or changed contract remains a target
+    amendment. This comparison supplies neither reading delivery nor authority.
+    """
+    if selection.get('kind') != 'catalog':
+        return False
+    read = read_source or (lambda path: c.read(c.local(root, path)))
+    try:
+        import request_contract as rc
+        from production_external_inputs import registered_host_fields, REQUEST_FIELDS
+        plan = external.get('image_input')
+        if isinstance(plan, str):
+            plan = c.decode(read(plan))
+        if not isinstance(plan, dict):
+            return False
+        model = plan.get('model') or {}
+        evidence = model.get('evidence') or {}
+        raw = read(evidence['path'])
+        if evidence.get('sha256') is not None and c.digest(raw) != evidence['sha256']:
+            return False
+        resolved, _ = _resolve(selection, {'execution': 'dispatcher'}, root, None, None)
+        if (model.get('catalog_status') != 'defined' or model.get('catalog_model') != resolved.model_id
+                or not same_json(c.decode(raw), resolved.model)):
+            return False
+        fields = registered_host_fields(resolved)
+        binding = plan.get('external_request') or {}
+        if fields is None or any(not same_json(binding.get(key), fields.get(key)) for key in REQUEST_FIELDS):
+            return False
+        # Syntax controls belong to the registered contract as well. A
+        # separately authored grammar or model-identity claim must match it.
+        if any(not same_json(binding.get(key), fields.get(key)) for key in ('model_identity', 'syntax', 'prompt_syntax')):
+            return False
+        schema = binding.get('schema')
+        if resolved.parameter_schema is None:
+            if schema is not None:
+                return False
+        elif (not isinstance(schema, dict) or schema.get('pointer') != ['schema']
+              or not same_json(c.decode(read(schema['path'])), resolved.parameter_schema)):
+            return False
+        request = external.get('request', binding.get('request'))
+        if request is None and binding.get('file'):
+            request = c.decode(read(binding['file']))
+        native = model.get('target') or {}
+        if (native.get('service') != resolved.offering['service']
+                or native.get('model_identifier') != resolved.offering['model_identifier']):
+            return False
+        if fields.get('model_field') is not None and rc.get(request, fields['model_field']) != native['model_identifier']:
+            return False
+        operation = resolved.transport.OPERATIONS.get(resolved.model.get('operation_kind', 'generation'))
+        if native.get('operation') != operation:
+            return False
+        if fields.get('operation_field') is not None and rc.get(request, fields['operation_field']) != operation:
+            return False
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError):
+        return False
 
 
 def _reference_choices(authored: dict, external: dict | None):
@@ -353,8 +437,8 @@ def _knowledge(resolved, selection: dict, *, validation_choices=None, choices=No
                  'prompt_input': prompt_input, 'prompt_dialect': record.get('prompt_dialect'),
                  'requires_vocabulary_search': prompt_input['mode'] == 'tag-based', 'assessment': None}
     if record.get('authoring_policy'):
-        from model_authoring_policy import resolve
-        knowledge['authoring_policy'] = resolve(record)
+        from model_authoring_policy import guidance, resolve
+        knowledge['authoring_policy'] = guidance(resolve(record))
     if choices is not None:
         import production_target_geometry
         if record.get('operation_kind') == 'upscale':

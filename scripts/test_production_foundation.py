@@ -781,7 +781,9 @@ class AuthorityEvidenceTests(ProductionCase):
         approval = submit['data']['request']['request_decision']['principal_approval']['evidence']
         captured = store.authority_record(self.root, self.task_id)['data']['evidence'][0]
         self.assertEqual((captured['path'], approval['path']), ('work/ledger.jsonl', 'work/ledger.jsonl'))
-        self.assertNotEqual(captured['sha256'], approval['sha256'])
+        # Selecting the captured whole instruction keeps its exact reading;
+        # later ledger notes do not silently become a different approval source.
+        self.assertEqual(captured['sha256'], approval['sha256'])
         saved = [f for f in submit['data']['files'] if (f['path'], f['sha256']) == (approval['path'], approval['sha256'])]
         self.assertEqual([(f['purpose'], f['locator']) for f in saved], [('principal-approval', 'whole')])
         self.assertTrue(saved[0]['captured_at'])
@@ -804,10 +806,18 @@ class AuthorityEvidenceTests(ProductionCase):
         work_ledger.note(self.root, 'Synthetic approval note appended after preparation; not user consent.')
         loaded = workflow.read_run(self.root, run)
         plan = loaded.artifacts['execution-plan.json']
-        execution.authorize_decisions(self.root, run, decisions(self.root, run), loaded.prepared, plan)
+        decision_path = decisions(self.root, run)
+        selected = c.load(self.root / decision_path)
+        for item in selected['decisions']:
+            if item['operation'] == 'submit':
+                item['request_decision']['principal_approval']['locator'] = 'Synthetic appended approval note'
+        self.fixtures.write(self.root / decision_path, selected)
+        execution.authorize_decisions(self.root, run, decision_path, loaded.prepared, plan)
         directory, prepared, _, rows = workflow.load_run(self.root, run)
         submit = next(r for r in rows if r['event'] == 'authorization' and r['data']['request']['operation'] == 'submit')
         approval = submit['data']['request']['request_decision']['principal_approval']['evidence']
+        captured = store.authority_record(self.root, self.task_id)['data']['evidence'][0]
+        self.assertNotEqual(captured['sha256'], approval['sha256'])
         # An authorization record that saved no reading of the approval it cites.
         data = copy.deepcopy(submit['data'])
         data['files'] = [item for item in data['files'] if item.get('purpose') != 'principal-approval']

@@ -103,18 +103,32 @@ python scripts/execution_routes.py read --root STUDIO --choices work/draft/choic
 ```
 
 `stage-inputs` retains the choices, source files and prior results and returns
-the reading and editing actions for the selected stage. Run its reading action
-once. It displays all remaining original sections with `--all --view text`.
-When the host has a fixed output allowance, set a page or host byte limit.
-Pass `--reading-context` to the returned `read` or `advance` action. You may
-also pass it to `inspect-inputs` to carry the same live context into its returned
-actions; inspection itself delivers no source knowledge. Select `--view` on
-`inspect-inputs` when choosing the report's display detail.
+the reading and editing actions for the selected stage. Run its reading action.
+It uses `--all --view text --page-bytes auto` to page through all remaining
+original sections. Read each page, then follow its `next_action` until `reading`
+is non-null. Explicit page and host byte limits remain effective; reserve host
+output space for the reading controls as well as source text.
+Supply the current `--reading-context ID` to a production action you invoke
+directly, including `inspect-inputs`, `stage-inputs`, `check`, `save` and
+`prepare`. Follow returned actions unchanged. They carry your live context
+through stage changes and diagnostic repairs. For example, if `prepare`
+returns a `stage-inputs` action for final binding, run it and then its reading
+action. The reader supplies the required bodies still missing from this context.
+Inspecting or selecting a stage delivers no source bodies. Select `--view` on
+`inspect-inputs` to choose the report's detail.
 The generated `--bind-choices` action applies the completed reading key to this
 exact unchanged draft. Inspect `choices_binding` if input changed during delivery;
 its named owner and repair action preserve that edit and the completed reading.
 Use `actions.index` when inspecting the source scope or choosing an exact section.
-Use the returned invocation with its complete runtime selection. Read the required original
+Use the returned invocation with its complete runtime selection. For named
+editable choices, inspection, stage selection and reading use explicit pack-runtime
+selectors when supplied, as preparation does, and keep them in returned actions.
+When those selectors are omitted, they inherit the registered draft runtime.
+An inspection without `--choices` keeps each input's registered runtime and uses
+explicit selectors only for unbound inputs. These observations do not replace
+the original registration. Saved page continuations and restarts keep their
+captured runtime. A restart reads current sources and accepts explicit runtime
+selectors when another runtime is intended. Read the required original
 sections before making that stage's decisions. Finish its authored work, then
 select the next needed stage. Return to an earlier stage when a changed request
 reopens its definition, construction or expression; retain all applicable
@@ -155,12 +169,11 @@ knowledge merely because it must recover the finished decisions. Retained amendm
 instead select knowledge from their declared and actual changes, so a stage label
 does not hide knowledge needed by a changed owner.
 
-After conversation compaction or a new agent, use `inspect-inputs` to recover
-the current editable files and stage, then take its fresh reading action with
-`--fresh-context` and no earlier context ID or `--known-reading` assertion.
-The saved plan accepts the same `--fresh-context` option and carries its new
-context through the returned reading and continuation actions. Read the complete requirements for that stage
-and inspect its actual saved content. An older receipt, stage name or successful
+After conversation compaction or a handoff, run `inspect-inputs --fresh-context`
+or resume the saved plan with `--fresh-context`. Follow the returned reading
+action to deliver the complete requirements for that stage, then inspect its
+actual saved content. The action carries the new context ID. Omit earlier
+context IDs and `--known-reading` assertions. An older receipt, stage name or successful
 check supplies no retained knowledge. Completed work remains available as source
 material, so rebuilding context does not repeat earlier authoring or execution.
 
@@ -223,13 +236,12 @@ completed authoring and execution remain intact.
 
 An existing record establishes earlier source delivery. A new context still
 needs the complete knowledge required for its present judgment. In the same
-context, append `context_reuse.arguments` to the actual next draft's reading
-action. Saved plan actions carry `--reading-context ID` when that invocation
-explicitly selected the current context, automatically selecting its complete
-readings without retyping keys. That action owns its operation and scope; the
-explicit context or complete reading keys allow the reader to deliver only
-missing or changed bodies. A plan file never supplies a current context ID by
-itself. The reader's `metadata`, `reuse_selection` and `progress` explain the
+context, follow the next draft's returned action with its `--reading-context ID`.
+For an independently assembled low-level read, use `context_reuse.arguments`
+while the earlier bodies remain known. The action selects its operation and
+scope; the explicit context or complete reading keys let the reader deliver
+missing or changed bodies. A saved work file or reading receipt supplies
+provenance for earlier delivery. The current invocation supplies the context. The reader's `metadata`, `reuse_selection` and `progress` explain the
 current operation, reused knowledge and remaining delivery. The linked index
 retains the complete `selection_summary` and source-selection reasons.
 `context_reuse.operations` offers the current operation's inspection without
@@ -251,6 +263,13 @@ section profiles defer authoring templates and new-depiction procedures to
 reopened input work. Unmanaged selected specialists retain their complete
 delivery. Every required section still receives exact-byte coverage before a
 reading record is issued.
+
+Input authoring, execution, review, workspace and curation actions use the
+same bounded text delivery. Their owners select the actual route, features,
+operation and execution kind. `workspace`, `draft-acceptance` and
+`draft-adoption` accept the same `--reading-context` or `--fresh-context`
+selection as `plan` and carry it into their reading actions. Opening a
+workspace does not itself begin a new knowledge context.
 
 The `execute` and `review` reading actions select the saved task's route,
 features and execution kind. With no new model-family inspection selected,
@@ -358,6 +377,38 @@ commission and applicable sources independently of the prompt being assessed.
 Chosen angles, wording and controls are means to that result. Keep limitations
 and inconclusive evidence visible. Canonical adoption requires its actual
 owner decision and authority; it is never a side effect of saving or capture.
+
+The workspace's `prompt_check.read_action` opens its retained prompt check through
+`production_workflow.py read-report`. Follow `next_action` through every page.
+The view retains complete channels and weights, syntax, findings, unmatched
+terms, model constraints and recommendations, dialect guidance, author reasons
+and chosen definitions. Identical category definitions are delivered once;
+each `category_index` names that complete entry. Multiple definitions and open
+choices remain explicit. A recorded choice does not establish that its meaning
+serves the commission or preserves the character.
+
+Chosen entries expose an executable `search_evidence.read_action` for their
+complete retained queries and candidates. Unanswered entries keep those
+candidates in the main view. The immutable full report, dictionary identity
+and search evidence are unchanged; reading the view performs no new search.
+
+```sh
+python scripts/production_workflow.py read-report --root STUDIO --report work/reports/workspace/REPORT_SHA256.json --projection prompt-check --pointer /prompt_check
+```
+
+Use the actual action from the workspace instead of transcribing its report
+name. `--projection full` reads the complete value selected by `--pointer`; an
+empty pointer selects the whole report. Pages preserve every original value
+in UTF-8 text with unit pointers, hashes, total sizes and byte ranges. The
+`--page-bytes` limit includes JSON navigation. If the host truncates output,
+use `replay_action`, optionally lowering that limit, before continuing.
+`progress.complete` describes only this report view's delivery. It issues no
+route reading, review, approval or permission. Continue the workspace's actual
+judgment and next operation after reading. A missing, changed or unreadable
+report returns its source, an action to inspect existing work and locate the
+owning workspace, and a separate `retry_action` for the restored original.
+Reopen the confirmed workspace to acquire another report, or restore the exact
+original before retrying. Neither path repeats a production operation.
 ## Continue a retained result
 
 Select the actual retained source and destination before a curation decision.

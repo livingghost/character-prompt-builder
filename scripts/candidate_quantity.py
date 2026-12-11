@@ -48,14 +48,16 @@ def _schema_allowed(schema: Any, limit: int) -> tuple[set[int] | None, int | Non
         return None, None, 1
     if schema.get('type') not in (None, 'integer'):
         return None, None, 1
+    finite = None
     if 'const' in schema:
         value = schema['const']
-        return ({value} if _integer(value) and value > 0 else set()), None, 1
+        finite = {value} if _integer(value) and value > 0 else set()
     if 'enum' in schema:
         values = schema['enum']
         if not isinstance(values, list):
             return None, None, 1
-        return {value for value in values if _integer(value) and value > 0}, None, 1
+        selected = {value for value in values if _integer(value) and value > 0}
+        finite = selected if finite is None else finite & selected
     minimum = schema.get('minimum', 1)
     if not _integer(minimum):
         return None, None, 1
@@ -77,11 +79,15 @@ def _schema_allowed(schema: Any, limit: int) -> tuple[set[int] | None, int | Non
     multiple = schema.get('multipleOf', 1)
     if not _integer(multiple) or multiple < 1:
         return None, None, max(1, minimum)
-    lower = ((minimum + multiple - 1) // multiple) * multiple
+    lower = ((max(1, minimum) + multiple - 1) // multiple) * multiple
     if maximum is not None:
         maximum = (maximum // multiple) * multiple
     if maximum is not None and maximum < lower:
         return set(), maximum, lower
+    if finite is not None:
+        finite = {value for value in finite if value >= lower
+                  and (maximum is None or value <= maximum) and value % multiple == 0}
+        return finite, maximum, lower
     if multiple > 1:
         ceiling = min(maximum if maximum is not None else limit, limit)
         return set(range(lower, ceiling + 1, multiple)), maximum, lower

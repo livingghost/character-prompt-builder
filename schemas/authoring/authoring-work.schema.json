@@ -42,8 +42,8 @@
       "required": ["retain", "change"],
       "additionalProperties": false,
       "properties": {
-        "retain": {"type": "array", "uniqueItems": true, "items": {"enum": ["identity", "source-authority", "depiction", "rendition", "finish", "target", "controls", "references", "recording"]}},
-        "change": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["definition", "source-authority", "depiction", "depiction.view", "references", "rendition", "rendition.prompt", "controls", "controls.parameters", "controls.render-intent", "target", "recording", "recording.slot"]}}
+        "retain": {"type": "array", "uniqueItems": true, "items": {"enum": ["identity", "source-authority", "depiction", "rendition", "finish", "target", "execution", "controls", "references", "recording"]}},
+        "change": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["definition", "source-authority", "depiction", "depiction.view", "references", "rendition", "rendition.prompt", "controls", "controls.parameters", "controls.render-intent", "target", "execution", "recording", "recording.slot"]}}
       }
     },
     "basis": {

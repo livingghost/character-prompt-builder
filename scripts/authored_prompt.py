@@ -217,6 +217,28 @@ def validate_bound(task: dict, bound: Any, read) -> None:
 
 
 def _rendering_check(task, model, selection, prompt, negative, syntax, read):
-    from tag_rendering_policy import acquire_sources, require_style
-    require_style(model, prompt=prompt, negative=negative, vocabulary=selection, syntax=syntax,
-                  sources=acquire_sources(task, read))
+    from model_contract import require_prompt_recommendations
+    from tag_rendering_policy import acquire_sources, require_style, user_instruction
+
+    authored = task['authored']
+    rendering = authored.get('rendering')
+    exclusions = []
+    try:
+        for item in authored.get('recommendation_exclusions', []):
+            request = user_instruction(task, read, item['quote'])
+            if request is None:
+                raise ValueError('a recommendation exclusion needs its literal instruction in the acquired user request')
+            exclusions.append({'field': item['field'], 'text': item['text'],
+                'evidence': {'path': request['path'], 'sha256': request['sha256'], 'locator': item['quote']}})
+        require_prompt_recommendations(model, prompt=prompt, negative_prompt=negative,
+                                       native_negative=negative, recommendation_exclusions=exclusions)
+        require_style(model, prompt=prompt, negative=negative, vocabulary=selection, syntax=syntax,
+                      intent=rendering, sources=acquire_sources(task, read, intent=rendering),
+                      exclusions=exclusions)
+    except ValueError as exc:
+        raise ProductionError('TAG_PROMPT_PROBLEM', str(exc), phase='authored-prompt',
+            file=task['delivery']['path'], pointer='$.authored',
+            required_action='Edit the saved text. Bind a selected treatment in authoring.task.authored.rendering. '
+                            'When the treatment is open, omit that declaration and remove extra rendering terms '
+                            'from the positive. Record user-authorized exclusions from model recommendations '
+                            'in authoring.task.authored.recommendation_exclusions.') from exc

@@ -55,12 +55,14 @@
     },
     "selection": {
       "type": "object",
+      "description": "Who selected the treatment and why. For a tag-based rendition, the basis supplies the selected treatment itself. If it comes directly from the request, chosen_by is user.",
       "required": [
         "chosen_by",
         "reason"
       ],
       "properties": {
         "chosen_by": {
+          "description": "The chooser of the rendering treatment. Drafting its prompt expression is the author's work.",
           "enum": [
             "user",
             "agent"
@@ -71,6 +73,7 @@
           "minLength": 1
         },
         "basis": {
+          "description": "An explicit rendering instruction from the user or a treatment from an applied adopted source.",
           "oneOf": [
             {
               "type": "object",

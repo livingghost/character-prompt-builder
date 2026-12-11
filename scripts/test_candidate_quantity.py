@@ -4,6 +4,7 @@ import unittest
 
 import candidate_quantity as quantity
 import production_authoring
+from state_protocol import validate_against_schema
 
 
 class CandidateQuantityTests(unittest.TestCase):
@@ -47,6 +48,38 @@ class CandidateQuantityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cannot partition 8'):
             quantity.partition(8, schema={'type': 'integer', 'minimum': 3,
                                          'maximum': 6, 'multipleOf': 3})
+
+    def test_enum_is_intersected_with_schema_and_model_maximum(self):
+        schema = {'type': 'integer', 'enum': [1, 2], 'maximum': 1}
+        rows = quantity.partition(2, schema=schema)
+        self.assertEqual([row['count'] for row in rows], [1, 1])
+        self.assertTrue(all(not validate_against_schema(row['count'], schema) for row in rows))
+
+        schema = {'type': 'integer', 'enum': [1, 2, 3], 'minimum': 2, 'maximum': 3}
+        rows = quantity.partition(6, schema=schema, maximum=2)
+        self.assertEqual([row['count'] for row in rows], [2, 2, 2])
+        self.assertTrue(all(not validate_against_schema(row['count'], schema) for row in rows))
+
+    def test_const_and_enum_must_both_allow_each_count(self):
+        with self.assertRaisesRegex(ValueError, 'permits no positive output count'):
+            quantity.partition(3, schema={'type': 'integer', 'const': 3, 'enum': [1, 2]})
+        schema = {'type': 'integer', 'const': 2, 'enum': [1, 2], 'maximum': 2}
+        rows = quantity.partition(4, schema=schema)
+        self.assertEqual([row['count'] for row in rows], [2, 2])
+        self.assertTrue(all(not validate_against_schema(row['count'], schema) for row in rows))
+        with self.assertRaisesRegex(ValueError, 'permits no positive output count'):
+            quantity.partition(2, schema={'type': 'integer', 'const': 2, 'maximum': 1})
+
+    def test_finite_counts_obey_exclusive_bounds_and_multiple(self):
+        schema = {'type': 'integer', 'enum': [2, 4, 6, 8], 'minimum': 3,
+                  'exclusiveMinimum': 4, 'maximum': 8, 'exclusiveMaximum': 8, 'multipleOf': 2}
+        rows = quantity.partition(12, schema=schema)
+        self.assertEqual([row['count'] for row in rows], [6, 6])
+        self.assertTrue(all(not validate_against_schema(row['count'], schema) for row in rows))
+        with self.assertRaisesRegex(ValueError, 'cannot partition 8'):
+            quantity.partition(8, schema=schema)
+        with self.assertRaisesRegex(ValueError, 'permits no positive output count'):
+            quantity.partition(3, schema={'type': 'integer', 'const': 3, 'enum': [2, 3], 'multipleOf': 2})
 
     def test_known_external_count_field_cannot_be_remapped(self):
         quantity.validate_count_field(['parameters', 'numberResults'], ['parameters', 'numberResults'], known=True)

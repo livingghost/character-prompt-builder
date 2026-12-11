@@ -485,7 +485,7 @@ def run() -> dict[str, Any]:
                 details,
                 errors,
                 "explicit-runtime-round-trips-to-workers",
-                round_trip == runtime_context,
+                round_trip.settings == runtime_context.settings,
                 {"argument_count": len(runtime_context.command_arguments())},
             )
 

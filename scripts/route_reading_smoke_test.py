@@ -484,7 +484,12 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(action['argv'][action['argv'].index('--execution') + 1], 'external')
             self.assertNotIn('--model', action['argv'])
             self.assertNotIn('--model-file', action['argv'])
-            self.assertEqual(action['argv'][-5:], ['--feature', 'body-plan', '--feature', 'prompt-dialect', '--all'])
+            argv = action['argv']
+            self.assertIn('--all', argv)
+            self.assertEqual(argv[argv.index('--view') + 1], 'text')
+            self.assertEqual(argv[argv.index('--page-bytes') + 1], 'auto')
+            self.assertEqual([argv[index + 1] for index, word in enumerate(argv) if word == '--feature'],
+                             ['body-plan', 'prompt-dialect'])
         with self.assertRaisesRegex(ValueError, 'another run'):
             r.operation_reading_action(self.root, 'different-run', operation='review', loaded=loaded)
     def test_skill_names_every_route_and_feature(self):
@@ -737,7 +742,7 @@ class ReadingTests(unittest.TestCase):
             for option, value in expected.items():
                 self.assertEqual(argv.count(option), 1, argv)
                 self.assertEqual(argv[argv.index(option) + 1], value, argv)
-            for option in [*runtime, '--pack-root']:
+            for option in [*runtime, '--pack-root', '--discovery-root']:
                 self.assertNotIn(option, argv)
             option = '--snapshot' if name in {'next', 'index', 'all'} else '--' + name
             self.assertEqual(argv.count(option), 1, argv)
@@ -812,7 +817,9 @@ class ReadingTests(unittest.TestCase):
         self.assertIsNone(snapshot['task_id'])
         self.assertEqual(snapshot['runtime'], {
             'state_file': runtime['--state-file'], 'cache_dir': runtime['--cache-dir'],
-            'managed_root': runtime['--managed-root'], 'extra_roots': [str(path) for path in roots]})
+            'managed_root': runtime['--managed-root'],
+            'discovery_roots': [str(installation / 'packs'), runtime['--managed-root'],
+                                *[str(path) for path in roots]]})
 
         # Each offered argv runs unchanged in another cwd with different ambient
         # settings and no Python alias on PATH. The saved context owns this read.
@@ -1427,14 +1434,16 @@ class ReadingTests(unittest.TestCase):
         import studio_workspace as studio
         import work_ledger
         import production_authoring_state
+        self.enterContext(patch.object(production_authoring_state, 'ROOT', self.root))
         studio_root = self.root / 'studio'
         studio.init(studio_root, 'reading-continuation', 'Reading continuation')
         work_ledger.begin(studio_root, 'Save an authored description.', ['Compose'])
         result = r.read_page(route='development', studio=studio_root, root=self.root, ledger=self.ledger,
                              page_bytes=100, stream=io.StringIO(), execution='authored')
         rendered = studio.status(studio_root)
-        self.assertIn('Resume route reading in the same context:', rendered)
-        self.assertIn('--continue', rendered)
+        self.assertIn('Read the current route in a new context:', rendered)
+        self.assertIn('--restart', rendered)
+        self.assertIn('--fresh-context', rendered)
         while 'issued' not in result:
             result = r.read_page(cursor=result['cursor'], studio=studio_root, root=self.root, ledger=self.ledger,
                                  page_bytes=1000000, stream=io.StringIO())
@@ -1443,7 +1452,7 @@ class ReadingTests(unittest.TestCase):
         selected = next(row for row in report['readings'] if row['current'])
         self.assertEqual(selected['state'], 'recorded')
         self.assertEqual(selected['next_actions'], [])
-        self.assertIn('--operation', selected['fresh_context_action']['argv'])
+        self.assertIn('--restart', selected['fresh_context_action']['argv'])
         self.assertIn('Read the complete contract for a new context:', studio.status(studio_root))
     def read_args(self,*words):
         import argparse
@@ -1981,6 +1990,7 @@ class ReadingTests(unittest.TestCase):
         import production_authoring_state
         import studio_workspace as studio
         import work_ledger
+        self.enterContext(patch.object(production_authoring_state, 'ROOT', self.root))
         studio_root=self.root.resolve()/'studio'
         studio.init(studio_root,'section-continuation','Section continuation')
         work_ledger.begin(studio_root,'Keep the authored choices and continue the source reading.',['Compose'])
@@ -2197,8 +2207,8 @@ class ReadingTests(unittest.TestCase):
                         self.assertTrue(resolved['reads'])
                         self.assertTrue(all(row['sections'] for row in resolved['reads']))
                         self.assertEqual(set(resolved['section_owners']), {row['document_id'] for row in resolved['reads']})
-        ordinary = r.execution_routes.resolve('generation', ['body-plan'], operation='review', execution='external')
-        specialist = manifest['features']['body-plan']['reads'][0]
+        ordinary = r.execution_routes.resolve('generation', ['geometry'], operation='review', execution='external')
+        specialist = manifest['features']['geometry']['reads'][0]
         raw = _document_bytes(r.ROOT, specialist)
         selected = next(item for item in ordinary['reads'] if item['document_id'] == specialist)
         self.assertEqual(_selected_bytes(r.ROOT, selected), raw)
@@ -2255,11 +2265,79 @@ class ReadingTests(unittest.TestCase):
         reviewed = r.execution_routes.resolve('generation', features,
             operation='review', execution='external')
         for path in ('references/species-architecture', 'references/creative-core',
-                     'references/performance-language-specification',
-                     'references/morphology-and-species-contracts',
                      'references/finishing-layers-specification'):
             selected = next(row for row in reviewed['reads'] if row['document_id'] == path)
             self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
+
+    def test_review_preserves_observation_contracts_and_reopens_complete_construction(self):
+        features = ['body-plan', 'geometry', 'performance-language', 'production-spec',
+                    'prompt-dialect', 'reference-delivery', 'render-contract', 'studio', 'vocabulary']
+        reviewed = r.execution_routes.resolve('generation', features,
+            operation='review', execution='external')
+        owners = {path: {row['section_id'] for row in sections}
+                  for path, sections in reviewed['section_owners'].items()}
+        required = {
+            'references/runtime/prompt-vocabulary': {
+                'activation', 'resolve-the-active-dictionary', 'read-a-finished-prompt', 'data-contract'},
+            'references/morphology-and-species-contracts': {
+                '2-ownership-and-precedence', '5-body-regions-and-topology', '6-counts-and-instance-identity',
+                '12-expression-and-communication-grammar', '14-identity-versus-state',
+                '17-resolved-morphology-for-a-shot', '18-coverage-planning', '19-which-authority-settles-what',
+                '20-review-checklist', '22-frame-character-per-part-measurement-and-accessory-geometry'},
+            'references/performance-language-specification': {
+                '1-why-coordinated-channels-matter', '2-ownership-and-stability',
+                '4-source-observation-questions', '41-target-and-relationship', '42-eyes-lids-brows-and-optics',
+                '43-mouth-jaw-tongue-beak-muzzle-and-faceplate',
+                '44-cheeks-skin-fur-feathers-surface-color-and-physiology',
+                '45-head-neck-shoulders-spine-torso-and-center-of-gravity',
+                '46-arms-hands-paws-claws-manipulators-legs-and-feet', '47-distance-and-contact',
+                '48-rhythm-and-phase', '5-declared-channels-and-subject-specific-interpretation',
+                '6-interpretation-discipline', '9-evidence-for-a-performance-judgment',
+                'state-grounded-application-and-observed-review'},
+            'references/production-specification': {
+                'ownership-boundary', 'stateless', 'object-only-scenes', 'state-aware', 'subject-record',
+                'layout-and-local-views', 'performance-language', 'camera-framing-contract',
+                'garment-and-growth-contracts', 'visible-coverage-and-structural-coherence',
+                'subject-morphology-resolution', 'rendering-intent'},
+        }
+        deferred = {
+            'references/runtime/prompt-vocabulary': {
+                'define-a-character-with-usable-wording', 'select-wording-for-a-tag-based-model', 'search'},
+            'references/morphology-and-species-contracts': {
+                '16-fictional-species-workflow', '21-public-exchange-and-local-ownership'},
+            'references/performance-language-specification': {
+                '7-search-projection', '8-prompt-projection', '10-reference-corpus-cue-harvesting',
+                'human-garment-recovery-and-adult-social-cue-collection'},
+            'references/production-specification': {'state-aware-compilation', 'prompt-assembly'},
+        }
+        for path, sections in required.items():
+            self.assertTrue(sections <= owners[path], path)
+            self.assertFalse(deferred[path] & owners[path], path)
+        for path in ('references/runtime/production-review', 'references/prompt-knowledge-boundary',
+                     'references/species-architecture', 'references/prompt-composition-geometry',
+                     'references/camera-framing-contract'):
+            selected = next(row for row in reviewed['reads'] if row['document_id'] == path)
+            self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
+        with patch.object(r, '_live_resource_reader', return_value=lambda name: None):
+            first = r.read_page(route='generation', features=features, operation='review',
+                execution='external', root=r.ROOT, ledger=self.ledger,
+                stream=io.StringIO(), page_bytes=1000000)
+            self.assertIsNotNone(first['reading'])
+            editing = r.read_page(route='generation', features=features, operation='prepare',
+                execution='external', root=r.ROOT, ledger=self.ledger,
+                stream=io.StringIO(), page_bytes=1000000,
+                known_reading_keys=[first['reading']['key']])
+            delivered = {(row['metadata']['document_id'], row['metadata']['section_id']):
+                         row['text'].encode('utf-8') for row in editing['body']}
+            for path, sections in deferred.items():
+                document = _document(r.ROOT, path)
+                for section in sections:
+                    self.assertEqual(delivered[path, section], document.section(section).raw)
+                selected = next(row for row in editing['issued']['row']['documents']
+                                if row['document_id'] == path)
+                self.assertEqual(_selected_bytes(r.ROOT, selected), _document_bytes(r.ROOT, path))
+            r.require_route_reading(r.draft_record(editing['issued']), root=r.ROOT,
+                ledgers=[self.ledger], features=features, execution='external', operation='prepare')
 
     def test_sparse_foundation_expands_to_complete_finishing_with_only_missing_bytes(self):
         path = 'references/finishing-layers-specification'
@@ -2461,6 +2539,81 @@ class SectionIdentityBoundaryTests(unittest.TestCase):
         r.require_route_reading(r.draft_record(fresh['issued']), root=self.root, ledgers=[self.ledger])
 
 
+class CurrentStageResponsibilityTests(unittest.TestCase):
+    """Deliver edit decisions now and complete mechanical procedures at their owner."""
+
+    def selection(self, stage=None, *, operation=None, execution='external', features=None):
+        scope = None if stage is None else {
+            'stage': stage, 'composition': 'compose',
+            'source_formats': ['image', 'json', 'text'], 'documents': ['production_spec'],
+            'render_operation': 'imageInference',
+            'conditions': ['comparison-baseline', 'image-source', 'production-spec',
+                           'references', 'semantic-edit'],
+        }
+        result = r.execution_routes.resolve('generation',
+            ['semantic-instruction-edit'] if features is None else features,
+            execution=execution, operation=operation, authoring_scope=scope)
+        return {item['document_id']: {part['section_id']: part for part in item['sections']}
+                for item in result['reads']}
+
+    def assert_complete(self, selected, document, section):
+        original = _document(r.ROOT, document).section(section)
+        self.assertEqual(selected[document][section], original.metadata())
+
+    def test_rendition_retains_edit_meaning_and_current_context_contract(self):
+        selected = self.selection('rendition')
+        document = 'references/runtime/semantic-instruction-edit'
+        for section in ('instruction-editing-of-an-existing-image',
+                        'resolve-the-intended-change', 'answer-the-draft-and-prepare',
+                        'author-and-bind-the-task', 'retain-rendering-and-retrieval-evidence',
+                        'select-the-model-and-transport'):
+            self.assert_complete(selected, document, section)
+        for section in ('start-from-the-accepted-image',
+                        'prepare-supplied-references-for-dispatch',
+                        'execute-through-an-external-host', 'review-and-transferable-findings'):
+            self.assertNotIn(section, selected[document])
+        for stage in ('definition', 'depiction', 'rendition', 'prepare'):
+            with self.subTest(stage=stage):
+                current = self.selection(stage)
+                self.assert_complete(current, 'references/runtime/production-workflow',
+                                     'read-the-current-stage')
+                self.assert_complete(current, 'references/runtime/production-authoring',
+                                     'keep-the-reading-at-its-current-scope')
+                self.assert_complete(current, 'references/runtime/production-authoring',
+                                     'preserve-authored-authority')
+        self.assertNotIn(document, self.selection('rendition', features=[]))
+
+    def test_moved_edit_procedures_are_complete_at_their_actual_operation(self):
+        document = 'references/runtime/semantic-instruction-edit'
+        cases = (
+            (self.selection('definition'), 'start-from-the-accepted-image'),
+            (self.selection('prepare', execution='dispatcher'),
+             'prepare-supplied-references-for-dispatch'),
+            (self.selection(operation='execute'), 'execute-through-an-external-host'),
+            (self.selection(operation='review'), 'review-and-transferable-findings'),
+        )
+        for selected, section in cases:
+            with self.subTest(section=section):
+                self.assert_complete(selected, document, section)
+        self.assertNotIn('prepare-supplied-references-for-dispatch',
+                         self.selection('prepare')[document])
+
+    def test_manual_reader_contract_stays_complete_outside_ordinary_stage_actions(self):
+        document = 'references/runtime/production-authoring'
+        manual = ('read-the-required-source-bodies', 'choose-a-source-range',
+                  'deliver-every-required-byte', 'recover-an-interrupted-source-delivery',
+                  'preserve-reading-scope-and-evidence', 'reuse-complete-knowledge-in-this-context',
+                  'rebuild-knowledge-in-a-fresh-context')
+        direct = self.selection(operation='author')
+        prepared = self.selection(operation='prepare')
+        staged = self.selection('rendition')
+        for section in manual:
+            with self.subTest(section=section):
+                self.assert_complete(direct, document, section)
+                self.assert_complete(prepared, document, section)
+                self.assertNotIn(section, staged[document])
+
+
 class AuthoringScopeTests(unittest.TestCase):
     """Keep current staged work separate from historical delivery evidence."""
 
@@ -2576,10 +2729,13 @@ class AuthoringScopeTests(unittest.TestCase):
         self.assertIn('--choices', first['context_reuse']['operations']['author']['argv'])
         record = c.load(Path(first['reading']['record_absolute']))
         self.assertEqual(record['authoring_scope'], self.scope())
-        fresh = command(first['actions']['restart']['argv'][3:])
-        self.assertEqual(fresh['metadata']['authoring_scope'], self.scope())
+        with patch.object(production_reading_scope, 'from_choices',
+                          return_value=(self.scope('depiction'), task, choices)) as reacquire:
+            fresh = command(first['actions']['restart']['argv'][3:])
+        reacquire.assert_called_once_with(studio, 'work/input/choices.json', include_choices=True)
+        self.assertEqual(fresh['metadata']['authoring_scope'], self.scope('depiction'))
         self.assertEqual(fresh['progress']['reused_bytes'], 0)
-        self.assertEqual(fresh['remaining_bytes'], first['progress']['required_bytes'])
+        self.assertEqual(fresh['remaining_bytes'], fresh['progress']['required_bytes'])
         self.assertFalse(fresh['same_context_required'])
         self.assertIsNone(fresh['reading'])
         snapshot = c.load(self.ledger.parent / 'reading-snapshots' / fresh['snapshot'] / 'snapshot.json')
@@ -3042,6 +3198,106 @@ class ScopedReadingTests(unittest.TestCase):
         self.assertEqual(action[action.index('--source-kind') + 1], 'production-candidate')
         self.assertNotIn('--known-reading', action)
         self.assertEqual((studio_root / 'work/current.json').read_bytes(), before)
+
+
+class DraftRuntimeReadingTests(unittest.TestCase):
+    def test_explicit_runtime_drives_inspection_stage_read_and_prepare_with_registered_default_retained(self):
+        import production_case_fixtures as cases
+        import production_fixtures as fixtures
+        import production_input_adapters as adapters
+        import production_authoring_state
+        import production_inputs
+        from catalog_retrieval import runtime
+        from pack_runtime_cli import PackRuntimeContext
+
+        temporary = tempfile.TemporaryDirectory(prefix='cpb-reading-runtime-')
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name).resolve()
+        self.enterContext(fixtures.scratch_home(base / 'home'))
+        self.addCleanup(runtime.configure_pack_runtime, None)
+
+        def local_preferences(pack):
+            declaration = c.load(pack / 'pack.json')
+            declaration['content']['resource_bindings']['model-selection-preferences'] = 'resources/preferences.json'
+            cases.write(pack / 'pack.json', declaration)
+            cases.write(pack / 'resources/preferences.json', {
+                'artifact_type': 'model-selection-preferences', 'entries': []})
+
+        case = cases.create(base / 'studio', base / 'registered', configure_pack=local_preferences)
+        root = case['root']
+        registered = adapters.runtime_arguments(case['settings'])
+        draft = fixtures.authoring_inputs(root, 'task.json', 'work/input', runtime_arguments=registered)
+        production_inputs.build_inputs(root, None, draft['choices_file'], 'work/built', runtime_arguments=registered)
+        published = {path.relative_to(root).as_posix(): path.read_bytes()
+                     for path in (root / 'work/built').rglob('*') if path.is_file()}
+        _, selected, _ = cases.synthetic_catalog(base / 'selected', configure_pack=local_preferences)
+        editions = []
+        for settings, arguments in (
+                (case['settings'], []),
+                (selected, PackRuntimeContext(selected, ()).command_arguments())):
+            with self.subTest(explicit=bool(arguments)):
+                for phase in ('inspect-inputs', 'stage-inputs'):
+                    inspected = subprocess.run([sys.executable, str(r.ROOT / 'scripts/production_workflow.py'), phase,
+                        '--root', str(root), '--choices', draft['choices_file'], '--fresh-context', '--view', 'full',
+                        *(['--stage', 'prepare'] if phase == 'stage-inputs' else []), *arguments],
+                        capture_output=True, text=True, encoding='utf-8')
+                    self.assertEqual(inspected.returncode, 0, inspected.stdout[-2000:] + inspected.stderr)
+                    report = json.loads(inspected.stdout)
+                    currents = [row.get('working_copy', row) for row in report['inputs']
+                                if row.get('choices') == draft['choices_file']]
+                    self.assertTrue(currents)
+                    for current in currents:
+                        self.assertEqual(adapters.runtime_settings(current['runtime_arguments']), settings)
+                        self.assertEqual(adapters.runtime_settings(current['assembly_basis']['runtime_arguments']), settings)
+                    for action in [report['fresh_context_action'], current['fresh_context_action']]:
+                        for name, value in PackRuntimeContext(settings, ()).options().items():
+                            self.assertEqual(action['args'][name], value)
+                # Follow the emitted action without repairing its runtime. Only
+                # select a structured display large enough for this local test.
+                command = list(report['fresh_context_action']['argv'])
+                command[command.index('--view') + 1] = 'json'
+                command[command.index('--page-bytes') + 1] = '1000000'
+                read = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(read.returncode, 0, read.stdout[-2000:] + read.stderr)
+                result = json.loads(read.stdout)
+                self.assertIsNotNone(result['reading'])
+                snapshot_id = result['cursor'].split(':')[0]
+                snapshot = c.load(root / 'work/reading-snapshots' / snapshot_id / 'snapshot.json')
+                self.assertEqual(snapshot['runtime'], {
+                    'state_file': str(settings.state_file), 'cache_dir': str(settings.cache_dir),
+                    'managed_root': str(settings.managed_root),
+                    'discovery_roots': [str(path) for path in settings.roots]})
+                runtime.configure_pack_runtime(settings)
+                model = next(entry.record for entry in runtime.load_entries() if entry.record['id'] == cases.MODEL_ID)
+                expected, _ = r._model_material(model, 'synthetic')
+                self.assertEqual(snapshot['manifest']['model'], expected)
+                record = c.load(root / result['reading']['record'])
+                r.require_model_edition(record, model, 'synthetic')
+                editions.append(expected)
+                original_snapshot = (root / 'work/reading-snapshots' / snapshot_id / 'snapshot.json').read_bytes()
+                restart = [*result['actions']['restart']['argv'], '--all']
+                restarted = subprocess.run(restart, capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(restarted.returncode, 0, restarted.stdout[-2000:] + restarted.stderr)
+                restarted_result = json.loads(restarted.stdout)
+                self.assertIsNotNone(restarted_result['reading'])
+                restarted_snapshot = c.load(root / 'work/reading-snapshots' /
+                                            restarted_result['snapshot'] / 'snapshot.json')
+                self.assertEqual(restarted_snapshot['runtime'], snapshot['runtime'])
+                self.assertEqual(restarted_snapshot['manifest']['model'], expected)
+                restarted_record = c.load(root / restarted_result['reading']['record'])
+                r.require_model_edition(restarted_record, model, 'synthetic')
+                self.assertEqual((root / 'work/reading-snapshots' / snapshot_id / 'snapshot.json').read_bytes(),
+                                 original_snapshot)
+        self.assertEqual(editions[0]['record_sha256'], editions[1]['record_sha256'])
+        self.assertNotEqual(editions[0]['guidance_sha256'], editions[1]['guidance_sha256'])
+        self.assertEqual({name: (root / name).read_bytes() for name in published}, published)
+        self.assertEqual(production_authoring_state.registered_runtime_arguments(root, draft['choices_file']), registered)
+        prepared = subprocess.run([sys.executable, str(r.ROOT / 'scripts/production_workflow.py'), 'prepare',
+            '--root', str(root), '--choices', draft['choices_file'],
+            *PackRuntimeContext(selected, ()).command_arguments()],
+            capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(prepared.returncode, 0, prepared.stdout[-2000:] + prepared.stderr)
+        self.assertTrue(json.loads(prepared.stdout)['ok'])
 
 
 class RetainedAmendmentReadingTests(unittest.TestCase):
@@ -3543,6 +3799,9 @@ class ContextReadingTests(unittest.TestCase):
             result = self.command(result['actions']['continue']['argv'][3:])
         self.assertFalse(result['choices_binding']['bound'])
         self.assertEqual(result['choices_binding']['reason'], 'choices-changed')
+        repair = result['choices_binding']['next_action']['argv']
+        self.assertEqual(repair[2], 'inspect-inputs')
+        self.assertEqual(repair[repair.index('--reading-context') + 1], result['reading_context'])
         self.assertEqual(c.load(self.root / 'draft/choices.json'), changed)
         current = self.command(['--root', str(self.root), '--choices', 'draft/choices.json', '--bind-choices',
                                 '--all', '--reading-context', result['reading_context']])
@@ -3564,6 +3823,72 @@ class TextReadingOutputTests(unittest.TestCase):
         controls = json.loads(text.rsplit('\n=== READING CONTROL ===\n', 1)[1])
         response = c.load(Path(controls['response_file'])) if 'response_file' in controls else result
         return result, text, controls, response
+
+    def test_workspace_and_plan_delivery_share_only_the_explicit_live_context(self):
+        from types import SimpleNamespace
+        import production_workspace
+        source = _document_bytes(self.root, 'notes/work') * 200
+        _write_document(self.root, 'notes/work', _section('work', source))
+        prepared = {'run': 'saved-run', 'task': {
+            'route': 'generation', 'execution': 'external', 'features': []}}
+        loaded = SimpleNamespace(prepared=prepared)
+        context = 'a' * 32
+
+        def finish(action):
+            bodies, outputs, result = [], [], None
+            while action is not None:
+                result, output, controls, _ = self.displayed(action['argv'][3:])
+                outputs.append(output)
+                bodies.extend(row['text'].encode('utf-8') for row in result['body'])
+                action = controls['next_action']
+            self.assertIsNotNone(result['reading'])
+            return result, b''.join(bodies), outputs
+
+        initial = r.decorate_context(r.operation_reading_action(self.root, 'saved-run',
+            operation='execute', loaded=loaded), reading_context=context)
+        first, delivered, outputs = finish(initial)
+        self.assertEqual(delivered, _document_bytes(self.root, 'notes/always') + source)
+        self.assertGreater(len(outputs), 1)
+        self.assertTrue(all('\n=== READING CONTROL ===\n' in output for output in outputs))
+
+        original_resolve = r.execution_routes.resolve
+        with patch.object(r.execution_routes, 'resolve',
+                side_effect=lambda *args, **kwargs: original_resolve(*args, **kwargs, root=self.root)):
+            workspace = production_workspace._reading(self.root, prepared, 'decision')
+        same = r.decorate_context(workspace, reading_context=context)
+        reused, delivered_again, repeated_outputs = finish(same['read_action'])
+        self.assertEqual(delivered_again, b'')
+        self.assertEqual(len(repeated_outputs), 1)
+        self.assertEqual(reused['progress']['reused_bytes'], first['progress']['required_bytes'])
+        self.assertEqual(reused['issued']['row']['documents'], first['issued']['row']['documents'])
+
+        fresh = r.decorate_context(workspace, reading_context='b' * 32, fresh_context=True)
+        restarted, repeated, _ = finish(fresh['read_action'])
+        self.assertEqual(repeated, delivered)
+        self.assertEqual(restarted['progress']['reused_bytes'], 0)
+        self.assertNotEqual(restarted['reading_context'], reused['reading_context'])
+
+    def test_workspace_and_curation_navigation_accept_and_carry_the_context(self):
+        import production_workflow
+        from cli_invocation import python_argv
+        script = r.ROOT / 'scripts/production_workflow.py'
+        for command, extra in [('workspace', ['--phase', 'input']),
+                               ('draft-acceptance', ['--candidate', 'candidate', '--out', 'accept.json']),
+                               ('draft-adoption', ['--candidate', 'candidate', '--out', 'adopt.json'])]:
+            with self.subTest(command=command):
+                action = {'argv': python_argv(script, command, '--root', str(self.root),
+                                             '--run', 'saved-run', *extra)}
+                carried = r.decorate_context(action, reading_context='c' * 32,
+                                             host_page_bytes=12000)
+                args = production_workflow.build_parser().parse_args(carried['argv'][2:])
+                self.assertEqual(args.reading_context, 'c' * 32)
+                self.assertEqual(args.host_page_bytes, 12000)
+                next_action = r.decorate_context(r.operation_reading_action(self.root, 'saved-run',
+                    operation='execute', loaded=__import__('types').SimpleNamespace(prepared={
+                        'run': 'saved-run', 'task': {'route': 'generation', 'execution': 'external', 'features': []}})),
+                    **r.resolve_context_options(args))
+                self.assertEqual(next_action['argv'][next_action['argv'].index('--reading-context') + 1], 'c' * 32)
+                self.assertNotIn('--fresh-context', next_action['argv'])
 
     def test_one_text_read_delivers_every_outstanding_section_in_order(self):
         first = b'# First\n' + b'Opening material.\n' * 1200
@@ -3701,6 +4026,8 @@ class TextReadingOutputTests(unittest.TestCase):
         self.assertFalse(controls['choices_binding']['bound'])
         self.assertEqual(controls['choices_binding'], response['choices_binding'])
         self.assertIn('required_action', controls['choices_binding'])
+        repair = controls['choices_binding']['next_action']['argv']
+        self.assertEqual(repair[repair.index('--reading-context') + 1], controls['reading_context'])
         self.assertIn('choices-changed', text)
         self.assertEqual(c.load(self.root / 'draft/choices.json'), changed)
 

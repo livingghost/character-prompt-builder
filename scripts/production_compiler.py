@@ -21,6 +21,7 @@ from io_budget import file_chunks
 
 import execution_contract as c
 import production_store as store
+import read_context
 from production_diagnostics import CompilationError, Diagnostic, ProductionError, compare_exact, from_exception
 from operation_context import current, stage
 from pack_manager import generate_uuid7
@@ -454,12 +455,14 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
     if task.get('image_input'):
         import image_input
         checks.check('image-input', lambda: bounded(
-            lambda base, value, add: image_input.task_binding(base, value, add, task_file=task_path), 'image_input'),
+            lambda base, value, add: image_input.task_binding(base, value, add, task_file=task_path,
+                prepare_host_call=value['execution'] == 'external'), 'image_input'),
                      requires=['task-contract', dependency('$.image_input')],
                      file=task['image_input'], pointer='$.image_input')
     if task.get('semantic_edit'):
         from semantic_edit_plan import task_binding
-        checks.check('semantic-edit', lambda: bounded(task_binding, 'semantic_edit'),
+        checks.check('semantic-edit', lambda: bounded(lambda base, value, add:
+            task_binding(base, value, add, inputs=checks.values['image-input'][0]), 'semantic_edit'),
                      requires=['task-contract', dependency('$.semantic_edit'), 'image-input'],
                      file=task['semantic_edit'], pointer='$.semantic_edit')
     if task.get('execution') == 'external':
@@ -2051,22 +2054,30 @@ def prepare_task(root: Path, task_path: str, *, parent: dict | None=None, identi
     return publish_compilation(root,compiled,parent=parent,current_task=current_task)
 
 
-def inspect_publication(root: Path, run: str) -> tuple[Path, dict, dict]:
-    """Verify an unregistered completion without changing authority or live sources."""
+def _acquire_unregistered_publication(root: Path, run: str, *, documents) -> PublicationRead:
+    """Acquire an intact publication and its retained sources before registration."""
     import production_operations as workflow
-    run = workflow.run_identifier(run)
     directory = c.local(root, 'production/runs/' + run)
-    acquired = acquire_publication(directory, documents={'prepared.json', 'consumer.json'})
+    acquired = acquire_publication(directory, documents=documents)
     manifest = acquired.manifest
     ArtifactSet(directory, manifest['files']).require_membership(controls=PUBLICATION_CONTROLS)
     prepared = acquired.documents['prepared.json']
     consumer = acquired.documents['consumer.json']
-    workflow.validate_run_content(run, prepared, consumer, [], lambda key: c.object_read(directory, key))
+    workflow.validate_run_content(run, prepared, consumer, [], acquired.evidence.read,
+                                  verified=acquired.verified_objects)
     descriptor = prepared.get('runtime_snapshot')
     if descriptor is not None:
         import runtime_snapshot
         runtime_snapshot.read(runtime_snapshot.path(root, descriptor), descriptor)
-    return directory, prepared, consumer
+    return acquired
+
+
+def inspect_publication(root: Path, run: str) -> tuple[Path, dict, dict]:
+    """Verify an unregistered completion without changing authority or live sources."""
+    from production_operations import run_identifier
+    acquired = _acquire_unregistered_publication(root, run_identifier(run),
+                                                 documents={'prepared.json', 'consumer.json'})
+    return acquired.directory, acquired.documents['prepared.json'], acquired.documents['consumer.json']
 
 
 def unregistered_publications(root: Path, registered: list[dict] | None = None) -> list[dict]:
@@ -2093,16 +2104,43 @@ def unregistered_publications(root: Path, registered: list[dict] | None = None) 
     return output
 
 
-def recover_publication(root: Path, run: str) -> dict:
-    """Register verified saved contents, never resurrect an old grant or send."""
+def require_publication_authoring(prepared: Mapping, expected: Mapping) -> None:
+    """Check the retained authoring choices selected by the caller's reservation."""
+    actual = prepared.get('authoring') or {}
+    if any(actual.get(name) != value for name, value in expected.items()):
+        raise ProductionError('INPUT_CONSISTENCY_ERROR',
+            'The published candidate child differs from its reserved editable input or quantities.',
+            phase='publication-recovery', run=prepared['run'],
+            required_action='Inspect the exact published run and its candidate set reservation. '
+                            'Restore the plan for that publication from its saved evidence.')
+
+
+@read_context.operation
+def recover_publication(root: Path, run: str, *, expected_authoring: Mapping | None = None) -> dict:
+    """Register the intact saved request and pass its verified publication to this operation."""
     import production_operations as workflow
+    root = c._root(root)
     run = workflow.run_identifier(run)
     with store.transaction(root):
-        existing = [row for row in store.runs(root) if row['run_id'] == run]
-        if existing:
-            workflow.read_run(root, run)
+        try:
+            existing = workflow.read_run(root, run)
+        except ProductionError as exc:
+            if exc.diagnostic.code != 'RUN_NOT_REGISTERED':
+                raise
+            existing = None
+        if existing is not None:
+            if expected_authoring is not None:
+                require_publication_authoring(existing.prepared, expected_authoring)
         else:
-            directory, prepared, _ = inspect_publication(root, run)
-            store.register_run(root, run, prepared, directory)
-        return {'ok': True, 'run': run, 'recovered': not bool(existing), 'external_effect': False,
+            acquired = _acquire_unregistered_publication(root, run, documents=RUN_DOCUMENTS)
+            prepared = acquired.documents['prepared.json']
+            if expected_authoring is not None:
+                require_publication_authoring(prepared, expected_authoring)
+            validate_execution_documents(prepared, acquired.documents)
+            c.flush_published(acquired.directory, phase='publication-recovery',
+                              continuation=f'Run recover-publication --run {run} after restoring storage access.')
+            store.register_run(root, run, prepared, acquired.directory)
+            workflow.RunReader(root, workflow._validate_publication_content, workflow._validate_run_history,
+                               workflow._validate_run_append).retain_publication(run, acquired)
+        return {'ok': True, 'run': run, 'recovered': existing is None, 'external_effect': False,
                 'authority_restored': False, 'next_action': 'status'}

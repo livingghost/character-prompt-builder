@@ -106,7 +106,11 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
         composition = [
             "Build both prompt channels from searched tag concepts using the selected family's grammar and ordering.",
             "Express action, relationships, layout and reference use in the tag rendition. Choose a descriptive model when the task needs a natural-language rendition.",
-            "Keep complete model recommendations. Add a style or rendering treatment only when the actual request or an applied adopted source supplies it.",
+            "For image preparation, use operation-only when no treatment is selected in the request or an applied adopted source. "
+            "A mood or a generic artifact name alone leaves medium and technique open. Convey the mood through "
+            "the subject, action, framing, lighting and scene details.",
+            "Keep complete model recommendations. Treat a model's style block as ordering for an explicitly "
+            "requested or adopted treatment.",
         ]
     else:
         surface = "present"

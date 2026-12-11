@@ -214,6 +214,38 @@ def _validation_mode(loaded) -> str:
     return loaded.consumer['image_input']['external_request']['schema_validation']['mode']
 
 
+def initial_authority_action(root: Path, run: str) -> dict:
+    """Open one explicitly named initial declaration without choosing its grants."""
+    from cli_invocation import python_argv
+    out = f'production/authority-drafts/{run}/initial.json'
+    return {'command': 'draft-initial-authority',
+            'argv': python_argv(Path(__file__).with_name('production_workflow.py'),
+                'draft-initial-authority', '--root', str(root), '--run', run, '--out', out),
+            'draft': out, 'requires_author_input': True,
+            'reason': 'Open the initial authority declaration for this prepared run. The draft derives the task, '
+                'operations and required validation mode while leaving actual permission unanswered. '
+                'An existing declaration at this path is kept for continuation.'}
+
+
+def _initial_unanswered(choices: dict) -> list[str]:
+    result = [] if choices.get('issuer') else ['$.issuer']
+    if choices.get('stop_conditions') is None:
+        result.append('$.stop_conditions')
+    if not isinstance(choices.get('evidence'), dict) or not choices['evidence'].get('path'):
+        result.append('$.evidence.path')
+    grants = choices.get('grants')
+    if not isinstance(grants, list):
+        return result + ['$.grants']
+    for index, grant in enumerate(grants):
+        if not isinstance(grant, dict):
+            result.append(f'$.grants[{index}]')
+            continue
+        result.extend(f'$.grants[{index}].{field}' for field in ('actor', 'mode') if not grant.get(field))
+        if 'submit' in grant.get('operations', []) and not grant.get('submission_validation_modes'):
+            result.append(f'$.grants[{index}].submission_validation_modes')
+    return result
+
+
 @read_context.operation
 def draft_initial_authority(root: Path, run: str) -> dict:
     """Expose the ordinary first declaration without supplying its authority."""
@@ -239,20 +271,56 @@ def draft_initial_authority(root: Path, run: str) -> dict:
             'binding': {'task_id': task_id, 'run': run, 'input_sha256': loaded.prepared['input_sha256']},
             'authorization_requirements': workflow.authorization_requirements(root, loaded.prepared, None, intents),
             'required_validation_mode': _validation_mode(loaded),
-            'unanswered': ['$.issuer', '$.evidence.path', '$.stop_conditions'] +
-                [f'$.grants[{index}].{field}' for index in range(len(grants)) for field in ('actor', 'mode')] +
-                [f'$.grants[{index}].submission_validation_modes' for index, grant in enumerate(grants)
-                 if 'submit' in grant['operations']],
+            'unanswered': _initial_unanswered(choices),
             'instructions': 'Record the actual instruction already supplied for this work task. Name its real '
                 'issuer and evidence, the permitted actor/mode and scope, and its actual stop conditions '
                 '(an explicit empty list only when none apply). Keep only grants that instruction permits; '
                 'choose protected criteria, expiry, request scope and submission validation modes from it. '
-                'This single declaration is shared by the plan items. Advance imports the completed declaration '
-                'through the ordinary authority owner, then opens each exact execution judgment. '
+                'This declaration belongs to the work task. Import the completed declaration through the ordinary '
+                'authority owner, then open each exact execution judgment. A plan shares the declaration across '
+                'its items and advances through that same import owner. '
                 'Existing user instructions may be recorded; this is not a request for new consent.',
             'limit': 'Drafting records no authority and sends nothing. Derived operations and targets are '
                 'unapproved suggestions. Missing or empty instruction evidence and unanswered fields cannot '
                 'be imported. Importing authority does not approve an exact request or assess its stop conditions.'}
+
+
+@read_context.operation
+def open_initial_authority(root: Path, run: str, out: str) -> dict:
+    """Create the first editable declaration or reopen that exact file unchanged."""
+    import production_store as store
+    from production_binding import studio_file
+    report = draft_initial_authority(root, run)
+    path = studio_file(root, out, option='--out', exists=False)
+    try:
+        relative = path.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ProductionError('INPUT_SCHEMA_INVALID', 'The editable authority declaration belongs inside its Studio.',
+            phase='authority-evidence', file=out,
+            required_action='Choose --out inside --root so the same declaration can be reopened and imported.') from exc
+    path = c.local(root, relative, exists=False)
+    try:
+        c.atomic(path, c.encoded(report['choices']))
+        created = True
+    except FileExistsError:
+        created = False
+        choices = c.decode(store.stable_bytes(root, relative))
+        if not isinstance(choices, dict) or choices.get('task_id') != report['binding']['task_id']:
+            raise ProductionError('AUTHORIZATION_MISMATCH', 'The selected initial declaration does not name this work task.',
+                phase='authority-evidence', file=relative, pointer='$.task_id', run=run,
+                expected=report['binding']['task_id'], actual=choices.get('task_id') if isinstance(choices, dict) else None,
+                required_action='Select this work task\'s declaration with --out, or choose a new path. '
+                                'The existing file has been kept unchanged.')
+        report['choices'] = choices
+        report['unanswered'] = _initial_unanswered(choices)
+    report.update(draft_file=relative, created=created,
+        next_action=store.authority_import_action(root, relative),
+        required_action='Complete the unanswered authority choices in draft_file from the actual instruction. '
+            'required_validation_mode describes this run; include it only when that instruction permits it. '
+            'evidence.path may explicitly select an absolute source file or a Studio-relative file. '
+            'Import retains the exact evidence bytes and derives its local reference; no manual hash or copy is needed. '
+            'Follow next_action after those judgments are complete.')
+    return report
 
 
 def _update_scope(root: Path, run: str, phase: str, candidate: str | None, *, scope: str | None = None,

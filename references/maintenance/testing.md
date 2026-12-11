@@ -591,7 +591,16 @@ The choices owner derives its stage, declaration and actual differences.
 
 `test_amendment_reading_profiles.py` checks definition expansion, view and
 reference scope, numeric controls versus finishing, retarget dependencies,
-recording, complete union coverage and stage-independent retained knowledge.
+execution-only input binding, recording, complete union coverage and
+stage-independent retained knowledge. Execution-change checks compare actual
+registered model evidence, native field maps and provider schemas. Verify that
+changed model, grammar, prompt, negative, count, source or media still selects
+its responsible owner, while a proved unchanged contract keeps the complete
+current model and execution knowledge without rereading writing guides.
+Verify executor-specific package procedures, zero-media external preparation,
+retained or unresolved media transport, and the union with actual rendition edits.
+The execution-only profile uses the current-stage reading procedure without
+reopening manual reading tutorials or composition of an unchanged frame.
 `test_production_reading_scope.py` checks the actual editable and final-task
 owners. `route_reading_smoke_test.py` checks content delivery, current section
 reuse, fresh-context reading and exact model knowledge separately.

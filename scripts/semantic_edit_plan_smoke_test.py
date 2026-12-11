@@ -199,6 +199,85 @@ class SemanticEditPlanTests(unittest.TestCase):
                          {'mode': 'bounded-probe', 'unmeasured': ['schema-unavailable']})
         inputs.validate_binding(result)
 
+    def test_reference_context_preserves_captured_meaning_without_authoring_admission(self):
+        bound = self.validate()
+        expected = inputs.request_context(bound)
+        retained = copy.deepcopy(bound)
+        retained['external_request']['retained_authoring_detail'] = {
+            'note': 'Synthetic captured metadata outside current authoring admission.'}
+        retained['binding_sha256'] = c.content_id(
+            {key: value for key, value in retained.items() if key != 'binding_sha256'})
+        before = c.encoded(retained)
+        context = inputs.request_context(retained)
+        self.assertEqual(context, {**expected, 'binding_sha256': retained['binding_sha256']})
+        self.assertEqual(c.encoded(retained), before)
+        context['references'][0]['use_for'].append('an independent display annotation')
+        self.assertEqual(c.encoded(retained), before)
+
+        current = copy.deepcopy(self.plan)
+        current['external_request']['retained_authoring_detail'] = copy.deepcopy(
+            retained['external_request']['retained_authoring_detail'])
+        boundaries = {
+            'new-preparation': lambda: inputs.validate(current, self.root),
+            'complete-binding': lambda: inputs.validate_binding(retained),
+            'dispatcher-request': lambda: inputs.require_prepared(
+                retained, {}, model_id='synthetic-model', target=TARGET),
+            'external-authority': lambda: inputs.require_external_authority(retained, {}),
+            'external-scope': lambda: inputs.external_scope_projection(retained, recipient='synthetic-host'),
+            'external-delivery': lambda: inputs.external_delivery(
+                retained, run_directory=self.root, read_object=lambda key: b''),
+        }
+        for name, operation in boundaries.items():
+            with self.subTest(boundary=name), self.assertRaisesRegex(ValueError, 'image input plan:'):
+                operation()
+
+    def test_reference_context_rejects_broken_seals_and_invalid_source_hashes(self):
+        bound = self.validate()
+        changed = copy.deepcopy(bound)
+        changed['references'][0]['use_for'].append('changed influence')
+        with self.assertRaisesRegex(ValueError, 'binding integrity mismatch'):
+            inputs.request_context(changed)
+        for field, value in (('status', 'generated'), ('plan_sha256', 'not-a-digest')):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(bound)
+                changed[field] = value
+                changed['binding_sha256'] = c.content_id(
+                    {key: item for key, item in changed.items() if key != 'binding_sha256'})
+                with self.assertRaises(ValueError):
+                    inputs.request_context(changed)
+        changed = copy.deepcopy(bound)
+        changed['references'][0]['sha256'] = 'not-a-digest'
+        changed['binding_sha256'] = c.content_id(
+            {key: value for key, value in changed.items() if key != 'binding_sha256'})
+        with self.assertRaises(ValueError):
+            inputs.request_context(changed)
+
+    def test_saved_external_input_preserves_request_and_media_without_authoring_admission(self):
+        bound = self.validate()
+        objects = {c.sha256_file(path): path.read_bytes() for path in self.root.iterdir() if path.is_file()}
+        expected = inputs.external_delivery(bound, run_directory=self.root, read_object=objects.__getitem__)
+        retained = copy.deepcopy(bound)
+        retained['external_request']['retained_authoring_detail'] = {
+            'note': 'Synthetic captured metadata outside current authoring admission.'}
+        retained['binding_sha256'] = c.content_id(
+            {key: value for key, value in retained.items() if key != 'binding_sha256'})
+        before = c.encoded(retained)
+        view = inputs.external_input_view(retained, run_directory=self.root, read_object=objects.__getitem__)
+        self.assertEqual(view, expected)
+        view['request']['prompt'] = 'An independent display annotation.'
+        self.assertEqual(c.encoded(retained), before)
+        with self.assertRaisesRegex(ValueError, 'image input plan:'):
+            inputs.external_delivery(retained, run_directory=self.root, read_object=objects.__getitem__)
+
+        changed = copy.deepcopy(retained)
+        changed['external_request']['request']['prompt'] += ' A changed request.'
+        changed['binding_sha256'] = c.content_id(
+            {key: value for key, value in changed.items() if key != 'binding_sha256'})
+        with self.assertRaisesRegex(ValueError, 'request hash'):
+            inputs.external_input_view(changed, run_directory=self.root, read_object=objects.__getitem__)
+        with self.assertRaisesRegex(ValueError, 'media checksum'):
+            inputs.external_input_view(retained, run_directory=self.root, read_object=lambda key: b'changed')
+
     def test_revision_scopes_compare_words_across_new_request_files(self):
         before = self.validate()
         retained = copy.deepcopy(before)
@@ -290,10 +369,18 @@ class SemanticEditPlanTests(unittest.TestCase):
     def test_external_review_covers_pixels_and_every_request_field(self):
         from production_request import draft_external_decision, check_external_authorization
         from production_fixtures import ACTOR, assess_rendition
+        from production_store import CurrentAuthority
         binding = self.validate()
         decision = draft_external_decision(binding, actor=ACTOR)
         assess_rendition(decision['rendition_review'])
         grant = {'id': 'synthetic-grant', 'submission_validation_modes': ['bounded-probe'], 'request_scope': None}
+        write(self.root, 'principal.txt', b'Synthetic individual instruction for this one complete input.')
+        issuer = 'SYNTHETIC TEST FIXTURE'
+        decision['principal_approval'] = {
+            'request_sha256': binding['external_request']['request_sha256'], 'principal': issuer,
+            'evidence': {'path': 'principal.txt', 'sha256': c.sha256_file(self.root / 'principal.txt'), 'locator': 'whole'}}
+        prepared = {'task': {'task_id': 'synthetic-input-task', 'production_id': 'synthetic-input'}}
+        authority = CurrentAuthority('synthetic-input-task', {'data': {'authority': {'issuer': issuer}}}, ())
 
         def authorization(value):
             consumer = {'image_input': value}
@@ -303,7 +390,7 @@ class SemanticEditPlanTests(unittest.TestCase):
                 'external_request_sha256': value['external_request']['request_sha256'], 'target': value['model']['target']}}
             return consumer, request
 
-        check_external_authorization(*authorization(binding), grant)
+        check_external_authorization(*authorization(binding), grant, root=self.root, prepared=prepared, authority=authority)
         request_path = self.root / self.plan['external_request']['file']
         original_request, original_image = request_path.read_bytes(), (self.root / 'design.png').read_bytes()
         for change in ('native-negative', 'native-parameter', 'additional-text', 'supplied-image', 'reference-scope'):
@@ -324,7 +411,8 @@ class SemanticEditPlanTests(unittest.TestCase):
                 changed = inputs.validate(plan, self.root)
                 self.assertNotEqual(changed['binding_sha256'], binding['binding_sha256'])
                 with self.assertRaisesRegex(ValueError, 'another complete model input'):
-                    check_external_authorization(*authorization(changed), grant)
+                    check_external_authorization(*authorization(changed), grant, root=self.root,
+                                                 prepared=prepared, authority=authority)
                 request_path.write_bytes(original_request)
                 (self.root / 'design.png').write_bytes(original_image)
 
@@ -333,6 +421,47 @@ class SemanticEditPlanTests(unittest.TestCase):
         edit['edit']['required_reference_roles'].append('surface-material')
         with self.assertRaisesRegex(ValueError, 'missing required reference roles'):
             edits.validate(edit, self.validate())
+
+    def test_external_delegation_does_not_cover_another_model_reference_or_recipient(self):
+        import request_scope
+        binding = self.validate()
+        scope = {'plan': copy.deepcopy(self.plan['model']['evidence']), 'cases': [
+            request_scope.build_external_case(binding, recipient='synthetic-host', identifier='scene',
+                productions=['scene'], variations={}, review_criteria=[])]}
+
+        def assess(value, recipient='synthetic-host'):
+            return request_scope.assess_external(scope, case_id='scene', binding=value, recipient=recipient,
+                production='scene', modes=['bounded-probe'])
+
+        self.assertEqual(assess(binding)['state'], 'delegated-ready')
+        originals = {name: (self.root / name).read_bytes() for name in
+                     ('request.json', 'model-evidence.json', 'design.png', 'upload-evidence.json')}
+        for change in ('model', 'reference-image', 'reference-scope', 'recipient'):
+            with self.subTest(change=change):
+                plan = copy.deepcopy(self.plan)
+                if change == 'model':
+                    plan['model']['target']['model_identifier'] = 'vendor:another-editor@1'
+                    write(self.root, 'model-evidence.json', {'synthetic': True, 'offered_target': plan['model']['target']})
+                    plan['model']['evidence']['sha256'] = c.sha256_file(self.root / 'model-evidence.json')
+                    request = c.decode(originals['request.json'])
+                    request['model'] = plan['model']['target']['model_identifier']
+                    write(self.root, 'request.json', request)
+                elif change == 'reference-image':
+                    write(self.root, 'design.png', png((70, 20, 40), (32, 24)))
+                    upload = c.decode(originals['upload-evidence.json'])
+                    upload['images'][1]['source_sha256'] = c.sha256_file(self.root / 'design.png')
+                    write(self.root, 'upload-evidence.json', upload)
+                    for row in plan['external_request']['reference_fields']:
+                        row['evidence']['sha256'] = c.sha256_file(self.root / 'upload-evidence.json')
+                elif change == 'reference-scope':
+                    plan['references'][1]['do_not_transfer'].append('color')
+                changed = inputs.validate(plan, self.root)
+                result = assess(changed, 'another-host' if change == 'recipient' else 'synthetic-host')
+                self.assertEqual(result['state'], 'principal-decision-required')
+                expected = 'target-outside-scope' if change == 'model' else 'fixed-field-changed'
+                self.assertIn(expected, {row['code'] for row in result['scope_blockers']})
+                for name, raw in originals.items():
+                    (self.root / name).write_bytes(raw)
 
     def test_duplicate_or_missing_source_reference_is_rejected(self):
         self.plan['references'][1]['id'] = 'scene'
@@ -837,7 +966,8 @@ class ExternalPromptInputTests(unittest.TestCase):
             'categories': [{'id': 'depiction', 'name': 'Depiction',
                             'description': 'Materials and markings used by this fixture.',
                             'entries': [{'term': term} for term in
-                                        ('ribbed glass', 'striped fabric', 'raised tentacles', 'lettering', 'watermark')]}]})
+                                        ('ribbed glass', 'striped fabric', 'raised tentacles', 'lettering', 'watermark')]
+                                       + [{'term': 'oil paint', 'prompt_role': 'rendering-treatment'}]}]})
         write(pack, 'resources/dialects.json', {
             'format': 'character-prompt-builder-prompt-dialects',
             'name': 'Synthetic external dialects',
@@ -1019,7 +1149,91 @@ class ExternalPromptInputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
             inputs.validate(self.plan, self.root)
 
+    def test_editable_vocabulary_diagnostic_keeps_single_prompt_owner_and_exact_bytes(self):
+        import production_external_inputs as external_inputs
+        from input_evidence import InputEvidence
+        from production_diagnostics import ProductionError
+
+        self.tag_plan(text='ribbed glass\n', negative='lettering\n')
+        request = c.load(self.root / 'request.json')
+        choice = external_inputs.draft(self.plan, request, root=self.root)
+        choice['request'].update(prompt='An earlier native positive value.', negative_text='lettering')
+        write(self.root, 'prompt.txt', b'ribbed glass\n')
+        write(self.root, 'choices.json', {'external': choice})
+        sources = {'prompt_source': {'file': 'prompt.txt', 'pointer': None},
+                   'request_source': {'file': 'choices.json', 'pointer': ['external', 'request']}}
+        before = copy.deepcopy(choice)
+
+        def build(delivery=b'ribbed glass\n', **locations):
+            return external_inputs.build(choice, {}, InputEvidence(self.root), self.root,
+                                         'built', delivery, **locations)
+
+        with self.assertRaises(ProductionError) as raised:
+            build(**sources)
+        diagnostic = raised.exception.diagnostic.as_dict()
+        self.assertEqual((diagnostic['code'], diagnostic['file'], diagnostic['pointer']),
+                         ('INPUT_CONSISTENCY_ERROR', 'choices.json', '/external/request/negative_text'))
+        self.assertEqual(diagnostic['context_differences'], [{
+            'field': 'negative_sha256', 'kind': 'negative text',
+            'recorded': c.digest(b'lettering\n'), 'current': c.digest(b'lettering'),
+            'input': {'file': 'choices.json', 'pointer': '/external/request/negative_text'}}])
+        self.assertEqual(diagnostic['input_sources']['prompt_sha256'], {'file': 'prompt.txt', 'pointer': None})
+        self.assertIn('prompt_retrieval.py --search-vocabulary', diagnostic['required_action'])
+        self.assertEqual(choice, before)
+
+        choice['request']['negative_text'] = 'lettering\n'
+        original = build()
+        located = build(**sources)
+        self.assertEqual(located, original)
+        actual = c.decode(located[0]['external-request.json'])
+        self.assertEqual((actual['prompt'], actual['negative_text']), ('ribbed glass\n', 'lettering\n'))
+        self.assertEqual(choice['request']['prompt'], 'An earlier native positive value.')
+
+        with self.assertRaises(ProductionError) as raised:
+            build(b'ribbed glass\r\n', **sources)
+        diagnostic = raised.exception.diagnostic.as_dict()
+        self.assertEqual((diagnostic['file'], diagnostic['pointer']), ('prompt.txt', None))
+        self.assertEqual([row['field'] for row in diagnostic['context_differences']], ['prompt_sha256'])
+        self.assertEqual(diagnostic['context_differences'][0]['current'], c.digest(b'ribbed glass\r\n'))
+
+    def test_selected_request_file_is_the_diagnostic_owner_after_plan_opening(self):
+        import production_external_inputs as external_inputs
+        from input_evidence import InputEvidence
+        from production_diagnostics import ProductionError
+
+        self.tag_plan()
+        request = c.load(self.root / 'request.json')
+        request['negative_text'] += '\n'
+        self.request(request)
+        write(self.root, 'image-input.json', self.plan)
+        with self.assertRaises(ProductionError) as raised:
+            external_inputs.build({'image_input': 'image-input.json'}, {}, InputEvidence(self.root),
+                self.root, 'built', request['prompt'].encode('utf-8'),
+                request_source={'file': 'choices.json', 'pointer': ['external', 'request']})
+        diagnostic = raised.exception.diagnostic.as_dict()
+        self.assertEqual((diagnostic['file'], diagnostic['pointer']), ('request.json', '/negative_text'))
+
+    def test_saved_vocabulary_diagnostic_names_captured_request_without_live_resources(self):
+        from production_diagnostics import ProductionError
+
+        self.tag_plan()
+        bound = inputs.validate(self.plan, self.root)
+        changed = copy.deepcopy(bound)
+        selected = changed['external_request']['prompt_check']['vocabulary']
+        selected['context']['negative_sha256'] = c.digest(b'lettering\n')
+        changed['binding_sha256'] = c.content_id({key: value for key, value in changed.items()
+                                                 if key != 'binding_sha256'})
+        with patch('catalog_retrieval.runtime.load_pack_catalog', side_effect=AssertionError('mutable source')):
+            inputs.validate_binding(bound)
+            with self.assertRaises(ProductionError) as raised:
+                inputs.validate_binding(changed)
+        diagnostic = raised.exception.diagnostic.as_dict()
+        self.assertEqual((diagnostic['file'], diagnostic['pointer']), ('request.json', '/negative_text'))
+        self.assertEqual([row['field'] for row in diagnostic['context_differences']], ['negative_sha256'])
+        self.assertNotIn('choices.json', str(diagnostic))
+
     def test_actual_negative_and_grammar_follow_the_declared_fields(self):
+        from production_diagnostics import ProductionError
         from prompt_vocabulary_selection import search_selection
         record, receipt = self.tag_plan()
         request = c.load(self.root / 'request.json')
@@ -1038,8 +1252,13 @@ class ExternalPromptInputTests(unittest.TestCase):
             'text_mode': {'type': 'string'}}}
         write(self.root, 'request-schema.json', schema)
         external['schema']['sha256'] = c.sha256_file(self.root / 'request-schema.json')
-        with self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
+        with self.assertRaises(ProductionError) as raised:
             inputs.validate(self.plan, self.root)
+        diagnostic = raised.exception.diagnostic.as_dict()
+        self.assertEqual((diagnostic['file'], diagnostic['pointer']), ('request.json', '/controls/text_mode'))
+        self.assertEqual(diagnostic['context_differences'], [{
+            'field': 'syntax', 'kind': 'prompt grammar', 'recorded': 'literal', 'current': 'compel',
+            'input': {'file': 'request.json', 'pointer': '/controls/text_mode'}}])
         receipt['vocabulary'] = search_selection(prompt=request['prompt'],
             negative=request['negative_text'], model_record=record, syntax='compel')
         self.receipt(receipt)
@@ -1218,7 +1437,8 @@ class ExternalPromptInputTests(unittest.TestCase):
                 inputs.validate(self.plan, self.root)
 
     def test_catalog_grammar_uses_the_applied_render_mode(self):
-        from render_contract_fixtures import intent, profile
+        from render_contract_fixtures import profile
+        from render_contract_lib import operation_intent
         self.tag_plan(model_id='synthetic-tag-external', syntax='compel')
         self.plan['model'].update(catalog_status='defined', catalog_model='synthetic-tag-external')
         record = synthetic_external_record(self.plan, 'synthetic-tag-external')
@@ -1231,12 +1451,50 @@ class ExternalPromptInputTests(unittest.TestCase):
                 'sources': [{'path': 'render-intent.json', 'role': 'render-intent', 'disposition': 'applied'}]}
         read = lambda base, path: (base / path).read_bytes()
         with patch('generation_references.resolve_model_record', return_value=(record['id'], record)):
-            bound = inputs.validate(self.plan, self.root)
-            write(self.root, 'render-intent.json', intent(prompt))
+            write(self.root, 'render-intent.json', operation_intent('text-to-image'))
+            bound = inputs.validate(self.plan, self.root, task=task)
             inputs.external_documents(self.root, task, read, inputs=bound)
-            write(self.root, 'render-intent.json', intent(prompt, mode='reference-guided'))
+            write(self.root, 'render-intent.json', operation_intent('reference-guided'))
+            bound = inputs.validate(self.plan, self.root, task=task)
             with self.assertRaisesRegex(ValueError, 'grammar differs.*render mode'):
                 inputs.external_documents(self.root, task, read, inputs=bound)
+
+    def test_external_tag_rendering_resolves_the_applied_source_once(self):
+        from production_external_inputs import draft
+
+        prompt = 'ribbed glass, oil paint'
+        self.tag_plan(text=prompt, negative='oil paint')
+        instruction = 'Paint this in oils.'
+        write(self.root, 'brief.txt', instruction.encode())
+        write(self.root, 'work-basis.json', {'request': instruction})
+        task = {'execution': 'external', 'artifact': 'image', 'work_basis': 'work-basis.json',
+                'delivery': {'path': 'prompt.txt'}, 'sources': [
+                    {'id': 'request:' + c.digest(instruction.encode()), 'path': 'brief.txt',
+                     'role': 'brief', 'disposition': 'applied'}]}
+        write(self.root, 'prompt.txt', prompt.encode())
+        rendering = {'artifact_type': 'render-intent', 'execution_mode': 'text-to-image',
+            'preset': None, 'axes': {'medium': 'oil painting'}, 'presentation': 'single painting',
+            'selection': {'chosen_by': 'agent', 'reason': 'Synthetic provenance conflict.',
+                          'basis': {'kind': 'user-request', 'quote': instruction}},
+            'prompt_expression': 'oil paint', 'regional_overrides': []}
+        write(self.root, 'render-intent.json', rendering)
+        with self.assertRaisesRegex(ValueError, 'oil paint.*basis'):
+            inputs.validate(self.plan, self.root, task=task)
+        task['sources'].append({'path': 'render-intent.json', 'role': 'render-intent', 'disposition': 'applied'})
+        paths = []
+        def read(path):
+            paths.append(path)
+            return (self.root / path).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'user-request rendering basis.*selected by the user'):
+            inputs.validate(self.plan, self.root, read=read, task=task)
+        rendering['selection'].update(chosen_by='user', reason='The brief specifies oil paint.')
+        write(self.root, 'render-intent.json', rendering)
+        paths.clear()
+        bound = inputs.validate(self.plan, self.root, read=read, task=task)
+        self.assertEqual(paths.count('render-intent.json'), 1)
+        self.assertEqual(bound['external_request']['render_intent'], rendering)
+        reopened = draft(bound, bound['external_request']['request'])
+        self.assertNotIn('render_intent', reopened['image_input']['external_request'])
 
     def test_bound_check_is_required_and_matches_the_immutable_request(self):
         self.tag_plan()
@@ -1504,6 +1762,40 @@ class SemanticEditSuppliedDispatchTests(unittest.TestCase):
                     self.assertIn(caught.exception.diagnostic.code, expected)
                 finally:
                     frozen.write_bytes(original_bytes)
+
+    def test_reference_context_keeps_prepared_sources_and_rejects_assignment_drift(self):
+        external, references, _ = self.external_carrier_fixture('multi-image')
+        binding = inputs.validate(external, self.root)
+        context = inputs.request_context(binding)
+        for actual, selected, authored in zip(context['references'], references['selected_references'],
+                                               binding['references'], strict=True):
+            self.assertEqual(actual['source'], selected['source'])
+            self.assertEqual(actual['sha256'], selected['source']['sha256'])
+            self.assertEqual(actual['role'], selected['role'])
+            self.assertEqual(actual['use_for'], selected['authority']['controls'])
+            self.assertEqual(actual['do_not_transfer'], selected['authority']['must_not_control'])
+            self.assertEqual(actual['subject_uses'], authored.get('subject_uses', []))
+        for change in ('count', 'order', 'source-hash', 'role', 'scope', 'subject-use'):
+            with self.subTest(change=change):
+                changed = copy.deepcopy(binding)
+                selected = changed['prepared_reference_set']['selected_references']
+                if change == 'count':
+                    selected.pop()
+                elif change == 'order':
+                    selected.reverse()
+                elif change == 'source-hash':
+                    selected[0]['source']['sha256'] = '0' * 64
+                elif change == 'role':
+                    selected[0]['role'] = 'style'
+                elif change == 'scope':
+                    selected[0]['authority']['controls'].append('changed influence')
+                else:
+                    selected[0]['subject_uses'] = [{'subject_id': 'fixture-subject',
+                        'use': 'identity', 'priority': 1}]
+                changed['binding_sha256'] = c.content_id(
+                    {key: value for key, value in changed.items() if key != 'binding_sha256'})
+                with self.assertRaises(ValueError):
+                    inputs.request_context(changed)
 
     def test_external_board_review_keeps_sources_panels_and_frozen_carrier(self):
         self.check_external_carrier_review('single-board')
@@ -2414,6 +2706,9 @@ class SemanticEditProductionTests(unittest.TestCase):
         for choice in choices['decisions']:
             choice['reason'] = 'Explicit synthetic fixture execution decision, not user consent.'
             if choice['operation'] == 'submit':
+                authority = c.load(self.root / self.task['authority'])
+                choice['request_decision']['principal_approval'] = {
+                    'path': authority['evidence']['path'], 'locator': authority['evidence']['locator']}
                 self.fixture.assess_rendition(choice['request_decision']['rendition_review'])
         write(self.root, 'execution-decisions.json', choices)
         execution.authorize_decisions(self.root, run, 'execution-decisions.json', prepared, plan)
@@ -2480,11 +2775,164 @@ class SemanticEditProductionTests(unittest.TestCase):
         write(self.root, self.task['authority'], authority)
         run = workflow.prepare(self.root, 'task.json')['run']
         self.fixture.handoff(self.root, run, 'synthetic-host', 'manual')
+        request = workflow.draft_authorization(self.root, run, 'fixture-grant',
+                                              workflow.external_intent(self.root, run, 1))
+        request['reason'] = 'Assess this synthetic external request under the explicitly selected dispatcher case.'
+        request['request_decision']['case'] = 'synthetic-dispatcher-case'
+        self.fixture.assess_rendition(request['request_decision']['rendition_review'])
+        write(self.root, 'outside-contract-authorization.json', request)
         with self.assertRaises(ProductionError) as caught:
-            self.fixture.grant(self.root, run, workflow.external_intent(self.root, run, 1))
+            workflow.authorize(self.root, run, 'outside-contract-authorization.json')
         self.assertEqual(caught.exception.diagnostic.code, 'GRANT_SCOPE_EXCEEDED')
-        self.assertIn('dispatcher request scope', str(caught.exception))
+        self.assertIn('target-outside-scope', str(caught.exception))
         self.assertEqual(lifecycle.summary(self.root)['submissions'], 0)
+
+    def external_delegation(self, run):
+        import production_execution as execution
+        import production_store as store
+        report = execution.draft_execution(self.root, run, 'fixture-grant')
+        scope = report['request_scope_template']['scope']
+        write(self.root, 'delegated-edit.txt',
+              b'Synthetic instruction: revise this scene prompt while retaining its references and one-output count.')
+        basis = {'path': 'delegated-edit.txt', 'locator': 'whole'}
+        scope['plan'] = basis
+        case = scope['cases'][0]
+        case['fixed'].pop('prompt')
+        case['variations']['prompt'] = {'kind': 'authored-content', 'source': basis, 'criterion': 'scene-edit'}
+        case['review_criteria'] = ['scene-edit']
+        authority = copy.deepcopy(store.authority(self.root, self.task['task_id']))
+        authority['grants'][0].update(mode='delegated', request_scope=scope)
+        self.update_authority(authority)
+        return case['id']
+
+    def external_scope_choices(self, run, case):
+        import production_execution as execution
+        report = execution.draft_execution(self.root, run, 'fixture-grant')
+        self.assertFalse(report['principal_approval_required'])
+        choices = report['choices']
+        for choice in choices['decisions']:
+            choice['reason'] = 'Synthetic delegated scene edit within the recorded instruction.'
+            if choice['operation'] == 'submit':
+                decision = choice['request_decision']
+                decision['case'] = case
+                decision['assessments'] = [{'criterion': 'scene-edit', 'conclusion': 'satisfied',
+                    'reason': 'This synthetic prompt changes the wall while retaining the declared scene and geometry references.'}]
+                self.fixture.assess_rendition(decision['rendition_review'])
+        return choices
+
+    def test_external_delegation_carries_a_reviewed_revision_and_managed_id_without_another_approval(self):
+        import production_operations as workflow
+        import production_execution as execution
+        import production_store as store
+        target = {**self.plan['model']['target'], 'service': 'runware', 'operation': 'imageInference'}
+        self.plan['model']['target'] = target
+        write(self.root, 'model-evidence.json', {'synthetic': True, 'offered_target': target})
+        self.plan['model']['evidence']['sha256'] = c.sha256_file(self.root / 'model-evidence.json')
+        request = c.load(self.root / 'request.json')
+        request['operation'] = target['operation']
+        write(self.root, 'request.json', request)
+        write(self.root, 'image-input.json', self.plan)
+        run = workflow.prepare(self.root, 'task.json')['run']
+        before = (workflow.run_dir(self.root, run) / 'prepared.json').read_bytes()
+        first_binding = workflow.read_run(self.root, run).consumer['image_input']
+        first_id = first_binding['external_request']['request']['taskUUID']
+        case = self.external_delegation(run)
+        captured = copy.deepcopy(store.authority(self.root, self.task['task_id']))
+        revised = 'Edit the cafe interior. Paint the wall behind the vase blue. ' + REFERENCE_DIRECTION
+        sync_external_prompt(self.root, self.plan, revised)
+        revision = workflow.prepare(self.root, 'task.json')['run']
+        self.assertNotEqual(revision, run)
+        choices = self.external_scope_choices(revision, case)
+        write(self.root, 'delegated-decisions.json', choices)
+        loaded = workflow.read_run(self.root, revision)
+        self.assertNotEqual(loaded.consumer['image_input']['external_request']['request']['taskUUID'], first_id)
+        execution.authorize_decisions(self.root, revision, 'delegated-decisions.json', loaded.prepared,
+                                      loaded.artifacts['execution-plan.json'])
+        result = workflow.status(self.root, revision)['runs'][0]
+        self.assertEqual(result['readiness'], 'ready')
+        self.assertEqual(store.authority(self.root, self.task['task_id']), captured)
+        self.assertEqual((workflow.run_dir(self.root, run) / 'prepared.json').read_bytes(), before)
+        self.assertFalse(any(row['event'] == 'external-claim' for row in workflow.load_run(self.root, revision)[3]))
+
+    def test_external_scope_blocks_unreviewed_content_and_unauthorized_count_before_a_claim(self):
+        import production_operations as workflow
+        import production_execution as execution
+        from production_diagnostics import ProductionError
+        run = workflow.prepare(self.root, 'task.json')['run']
+        case = self.external_delegation(run)
+        choices = self.external_scope_choices(run, case)
+        submit = next(row for row in choices['decisions'] if row['operation'] == 'submit')
+        submit['request_decision']['assessments'][0]['conclusion'] = 'unmeasured'
+        write(self.root, 'unmeasured-decisions.json', choices)
+        loaded = workflow.read_run(self.root, run)
+        with self.assertRaises(ProductionError) as refused:
+            execution.authorize_decisions(self.root, run, 'unmeasured-decisions.json', loaded.prepared,
+                                          loaded.artifacts['execution-plan.json'])
+        self.assertEqual(refused.exception.diagnostic.code, 'AUTHORIZATION_REQUIRED')
+        request = c.load(self.root / 'request.json')
+        request['count'] = 2
+        write(self.root, 'request.json', request)
+        self.plan['external_request']['count'] = 2
+        write(self.root, 'image-input.json', self.plan)
+        revision = workflow.prepare(self.root, 'task.json')['run']
+        choices = self.external_scope_choices(revision, case)
+        write(self.root, 'outside-decisions.json', choices)
+        loaded = workflow.read_run(self.root, revision)
+        with self.assertRaises(ProductionError) as refused:
+            execution.authorize_decisions(self.root, revision, 'outside-decisions.json', loaded.prepared,
+                                          loaded.artifacts['execution-plan.json'])
+        self.assertEqual(refused.exception.diagnostic.code, 'GRANT_SCOPE_EXCEEDED')
+        self.assertIn('fixed-field-changed', str(refused.exception))
+        self.assertFalse(any(row['event'] in {'authorization', 'external-claim'}
+                             for row in workflow.load_run(self.root, revision)[3]))
+
+    def test_external_individual_approval_is_optional_under_delegation_and_exact_when_selected(self):
+        import production_operations as workflow
+        import production_execution as execution
+        import production_store as store
+        from production_diagnostics import ProductionError
+        run = workflow.prepare(self.root, 'task.json')['run']
+        report = execution.draft_execution(self.root, run, 'fixture-grant')
+        self.assertTrue(report['principal_approval_required'])
+        unanswered = report['choices']
+        for choice in unanswered['decisions']:
+            choice['reason'] = 'Synthetic input assessed, but no current instruction selected.'
+            if choice['operation'] == 'submit':
+                self.fixture.assess_rendition(choice['request_decision']['rendition_review'])
+        write(self.root, 'unanswered-decisions.json', unanswered)
+        loaded = workflow.read_run(self.root, run)
+        with self.assertRaises(ProductionError) as refused:
+            execution.authorize_decisions(self.root, run, 'unanswered-decisions.json', loaded.prepared,
+                                          loaded.artifacts['execution-plan.json'])
+        self.assertEqual(refused.exception.diagnostic.code, 'AUTHORIZATION_REQUIRED')
+        write(self.root, 'principal-instruction.txt', b'Explicit synthetic instruction approving this one prepared request.')
+        issuer = store.authority(self.root, self.task['task_id'])['issuer']
+        approval = execution.draft_principal_approval(self.root, run, 'principal-instruction.txt', issuer)['choices']
+        scope_case = self.external_delegation(run)
+        choices = self.external_scope_choices(run, scope_case)
+        submit = next(row for row in choices['decisions'] if row['operation'] == 'submit')
+        submit['request_decision']['principal_approval'] = {'path': 'principal.json', 'locator': 'whole'}
+        write(self.root, 'individual-decisions.json', choices)
+        loaded = workflow.read_run(self.root, run)
+        for approved in (None, False):
+            approval['approval'] = {'approved': approved, 'scope': '' if approved is None else 'Synthetic declined request.'}
+            write(self.root, 'principal.json', approval)
+            with self.assertRaises(ProductionError):
+                execution.authorize_decisions(self.root, run, 'individual-decisions.json', loaded.prepared,
+                                              loaded.artifacts['execution-plan.json'])
+        approval['approval'] = {'approved': True, 'scope': 'Synthetic approval of this prepared request.'}
+        write(self.root, 'principal.json', approval)
+        execution.authorize_decisions(self.root, run, 'individual-decisions.json', loaded.prepared,
+                                      loaded.artifacts['execution-plan.json'])
+        self.assertEqual(workflow.status(self.root, run)['runs'][0]['readiness'], 'ready')
+        changed = copy.deepcopy(approval)
+        changed['binding']['request_sha256'] = '0' * 64
+        write(self.root, 'different-principal.json', changed)
+        submit['request_decision']['principal_approval']['path'] = 'different-principal.json'
+        write(self.root, 'different-individual-decisions.json', choices)
+        with self.assertRaises(ValueError):
+            execution.authorize_decisions(self.root, run, 'different-individual-decisions.json', loaded.prepared,
+                                          loaded.artifacts['execution-plan.json'])
 
     def test_check_prepare_external_capture_and_resume_keep_exact_input_and_result(self):
         import production_operations as workflow

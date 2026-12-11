@@ -102,7 +102,8 @@ def main(argv=None) -> int:
     make = sub.add_parser('intent', help='Select an image operation and optional complete rendering preset')
     make.add_argument('--preset', help='Adopt this preset\'s complete rendering envelope')
     make.add_argument('--mode', required=True, choices=sorted(r.MODES))
-    make.add_argument('--chosen-by', choices=['user','agent'])
+    make.add_argument('--chosen-by', choices=['user','agent'],
+                      help='Who selected the rendering treatment. Use user when a tag treatment is directly requested.')
     make.add_argument('--reason')
     make.add_argument('--request-quote', help='Literal user or applied-source text that specifies the rendering')
     make.add_argument('--adopted-source', help='Applied source ID for --request-quote; otherwise the actual user request')

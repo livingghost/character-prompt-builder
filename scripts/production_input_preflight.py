@@ -83,11 +83,14 @@ def generation_fields(root: Path, choices: dict, task: dict, *, choices_path: st
             **({'next_action': next_action} if next_action else {})})
     documents = authoring.get('documents')
     if isinstance(documents, dict):
-        for name in sorted(set(documents) - set(scope['permitted_generation_fields'])):
+        from production_document_contracts import DOCUMENT_KEYS
+        permitted_documents = sorted(set(scope['permitted_generation_fields']) & DOCUMENT_KEYS)
+        for name in sorted(set(documents) - set(permitted_documents)):
             if documents[name] is None:
                 continue
             pointer = '/authoring/documents/' + _part(name)
-            next_action = action(root, choices_path, field='authoring.documents.' + name) if choices_path else None
+            field = 'authoring.documents.' + name if name in DOCUMENT_KEYS else 'authoring.documents'
+            next_action = action(root, choices_path, field=field) if choices_path else None
             # The selector is incompatible with this execution. Its selected
             # document still owns its content and is not the repair location.
             result.append({'field': 'authoring.documents',
@@ -96,7 +99,7 @@ def generation_fields(root: Path, choices: dict, task: dict, *, choices_path: st
                 'message': 'authoring.documents.' + name + ' is not permitted by the selected ' +
                            scope['execution'] + ' generation contract.',
                 'repair_owner': {'file': choices_path, 'pointer': pointer},
-                'expected': {'execution': scope['execution'], 'permitted_keys': scope['permitted_generation_fields']},
+                'expected': {'execution': scope['execution'], 'permitted_keys': permitted_documents},
                 'actual': {'field': name},
                 'required_action': 'Correct the document selection at ' + pointer +
                     ' in ' + (choices_path or 'the selected choices') + '. Retain the selected research or '
@@ -154,26 +157,47 @@ def _structure(value, schema, owner, *, pointer='', document=None):
             yield from _structure(value, candidates[0], owner, pointer=pointer, document=document)
 
 
-def _rebuild_action(root: Path, task: dict) -> dict:
+def _rebuild_action(root: Path, task: dict, *, selections: dict | None = None,
+                    runtime_arguments: dict | None = None) -> dict:
     folder = Path('work/rebuilt-inputs')
     index = 1
     while (root / folder).exists():
         folder = Path('work/rebuilt-inputs-' + str(index))
         index += 1
+    selections = selections or {}
+    selected = {key: selections.get(key) or task.get(key) for key in ('route', 'artifact', 'execution')}
+    unanswered = [key for key, value in selected.items() if value is None]
     argv = python_argv(ROOT / 'scripts/production_workflow.py', 'draft-inputs',
-        '--root', str(root), '--operation', 'compose', '--route', task.get('route') or 'prompt-only',
-        '--artifact', task.get('artifact') or 'text', '--execution', task.get('execution') or 'authored',
-        '--out-dir', folder.as_posix())
-    for feature in task.get('features', []) if isinstance(task.get('features'), list) else []:
+        '--root', str(root), '--operation', 'compose',
+        '--route', selected['route'] or '<route>',
+        '--artifact', selected['artifact'] or '<artifact>',
+        '--execution', selected['execution'] or '<execution>', '--out-dir', folder.as_posix())
+    features = task.get('features', []) if isinstance(task.get('features'), list) else []
+    for feature in dict.fromkeys([*features, *(selections.get('feature') or [])]):
         argv.extend(('--feature', str(feature)))
+    # These are the caller's actual selections, not guesses from the malformed
+    # source. The invalid source selector itself is never replayed as a repair.
+    for key in ('request-file', 'task-id', 'new-task', 'focus', 'model', 'service',
+                'stage', 'apply-source', 'source-image', 'scale', 'purpose'):
+        value = selections.get(key)
+        if value is not None:
+            for item in value if isinstance(value, list) else [value]:
+                argv.extend(('--' + key, str(item)))
+    for key, value in (runtime_arguments or {}).items():
+        if value is not None:
+            for item in value if isinstance(value, list) else [value]:
+                argv.extend(('--' + key, str(item)))
     return {'operation': 'draft-inputs', 'argv': argv, 'shown': shown(argv),
-            'external_effect': False, 'purpose': 'Create an editable current-format scaffold; then carry over applicable authored content.'}
+            'external_effect': False, 'requires_author_input': bool(unanswered),
+            'unanswered_selections': unanswered,
+            'purpose': 'Select any unanswered route, artifact and execution, then create an editable current-format '
+                       'scaffold with the declared request and target; carry over applicable authored content.'}
 
 
 def _open_work_before(root: Path, action: dict) -> dict:
     """Expose the actual prerequisite instead of offering a draft that cannot open."""
     from production_authoring_state import active_task_id
-    if active_task_id(root) is not None:
+    if active_task_id(root) is not None or '--new-task' in action['argv']:
         return action
     argv = python_argv(ROOT / 'scripts/work_ledger.py', 'begin', '--studio', str(root),
         '--goal', 'Rebuild the selected authored input in the current format.',
@@ -184,7 +208,8 @@ def _open_work_before(root: Path, action: dict) -> dict:
 
 
 def require_shape(value, *, schema_path: str, file: str | None, root: Path,
-                  operation: str, source_run: str | None = None) -> None:
+                  operation: str, source_run: str | None = None,
+                  selections: dict | None = None, runtime_arguments: dict | None = None) -> None:
     from state_protocol import schema_documents
     owner = schema_documents()
     schema = owner.read(ROOT / schema_path)
@@ -200,7 +225,8 @@ def require_shape(value, *, schema_path: str, file: str | None, root: Path,
         return
     unique = {row['pointer']: row for row in issues}
     first = next(iter(unique.values()))
-    scaffold = _rebuild_action(root, task if isinstance(task, dict) else {})
+    scaffold = _rebuild_action(root, task if isinstance(task, dict) else {},
+                              selections=selections, runtime_arguments=runtime_arguments)
     action = _open_work_before(root, scaffold)
     prerequisite = ('First open a work task with ' + action['shown'] + '. ' if action is not scaffold else '')
     repair = (prerequisite + 'Create new editable input with ' + scaffold['shown'] + '. Retain the selected run unchanged; '

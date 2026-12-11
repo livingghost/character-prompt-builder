@@ -1,7 +1,9 @@
 # Author the first image input
 
 This complete synthetic example starts a new Studio without a prepared run or
-earlier task to copy. It prepares one image request with one supplied reference.
+earlier task to copy. The fixture's commission asks for one candidate and
+supplies one reference. Set the candidate total from the actual commission
+when adapting these files.
 The local model, colored reference, authority and interface evidence exercise
 input contracts. They establish no provider behavior or artistic quality.
 

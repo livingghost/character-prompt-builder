@@ -69,6 +69,7 @@ Each run reports these state axes:
 `submission` comes only from the claim, the send step and `execution-outcome` events.
 `pending` means the provider accepted the request and still has unfinished outputs; its next action is `resume --watch`.
 `outcome_unknown` means the available evidence does not establish whether the provider carried out the request.
+`not_executed` records an evidenced statement by a recorded outcome actor that the exact claimed call did not execute, including an external host call never invoked. Its evidence and claim remain saved; it is not successful generation or permission to invoke that claim again.
 `readiness` reports current authority, credentials, input and recording diagnostics before any send.
 `task_disposition` belongs to the run: `completed` after its completion, `abandoned` after its abandonment and `open` otherwise.
 A work task closes on its own record, so a run stays `open` when the work task that prepared it finished with another run.
@@ -109,6 +110,8 @@ A complete review is not necessarily a passing one.
 `registration` is `unregistered` with candidates when the recording destination is gone; the run keeps the captured bytes.
 `projection-missing` means the destination exists and only its Studio rows are missing.
 Each run also lists its candidates with their states, freshness and selection diagnostics, its execution record, its journal and its logs.
+
+For external calls, `output_counts` accumulates actual provider output IDs across saved responses, independently of requested and acquired counts. `capture: complete` means the provider is final and all its returned outputs were acquired, including a terminal short or excess result. A known final response with a missing local download keeps `settlement_open: true`; receive the recovered file on the same run. A null returned count and `unresolved_response_identities` identify different responses whose distinct total cannot be established without stable IDs. The original responses, seeds and per-response counts remain in their receipts.
 
 `next_action` is the one command that moves the run forward, as `{command, argv, reason}`.
 When several drafts or candidates remain, its `alternatives` expose each
@@ -154,8 +157,9 @@ A synthetic prepared run that waits for authority shows (trimmed, the studio pat
 - A started send without a completed answer uses the transport's lookup once per `resume` call, including accepted processing tasks. Every transport defines lookup; one whose service keeps no task that could be asked for again returns no answer.
 - When acceptance remains unknown and lookup finds no answer, `draft-outcome` writes the statement form.
   The actor fills it with evidence that the provider's records hold no such task.
-- `resume --outcome-file` records that statement as `not_executed`; the actor must be one of the execution's recorded outcome actors.
-  A run without a started send has no provider task to state: `OUTCOME_STATEMENT_NOT_APPLICABLE` names the run's next action instead.
+- `resume --outcome-file` records that statement as `not_executed`; the actor must be one of the execution's recorded outcome actors. Select actual evidence as an array of `path` and `locator` objects; the runtime derives their hashes and retains their bytes with the statement.
+  A dispatcher run without a started send has no provider task to state: `OUTCOME_STATEMENT_NOT_APPLICABLE` names the run's next action instead. A claimed external host call has its own durable boundary, so its recorded executor or issuer can state that the host was never invoked or that the exact call did not execute, with the actual observations supporting that conclusion. Use [the external outcome procedure](production-external-execution.md#record-a-claimed-call-that-did-not-execute).
+- A non-execution statement cannot replace a saved answer, accepted or partial response, candidate, or different effect receipt. The same statement and evidence can be applied again without another event or host call; changed evidence cannot replace the first recorded outcome. A known non-execution has no image result and does not authorize another invocation of the same claim.
 
 Cleanup is reported separately from image capture and artistic review. It waits
 while generation is pending, its outcome is unknown, or a returned image has
@@ -281,3 +285,8 @@ A synthetic run whose `brief.md` changed after preparation reports (trimmed):
 ```
 
 Neither `impact` nor `status` infers meaning from a hash.
+
+A claimed external execution reports its saved `host_lookup` when its
+adapter supports lookup and the result still needs settlement. Use that host lookup with the recorded task ID
+and follow [external result capture](production-external-execution.md#prepared-json-and-recorded-host-call-evidence).
+Without an outcome statement, local resume reads this host call's state and never invokes a tool. When the recorded actor can establish non-execution, its `draft-outcome` alternative and `resume --outcome-file` retain that conclusion and its evidence. An error or inconclusive lookup leaves the state unknown until such a supported statement or an actual result is recorded.

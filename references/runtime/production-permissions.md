@@ -94,7 +94,7 @@ The consuming operation checks the exact payload, actor, targets, scope, expiry,
 revocation and current authority again. Scalar types and ordered array elements
 are compared as well as object fields; a boolean is not an authorized number.
 
-A dispatcher submission carries `request_decision`:
+Dispatcher and external image submissions carry the same `request_decision`:
 
 - `case`: a declared request-scope case, or null.
 - `assessments`: each case criterion, exact request hash, satisfied conclusion
@@ -131,9 +131,12 @@ reason grounded in that input. Repeating a criterion or citing a passing checker
 does not perform the judgment. The validator checks attribution, coverage and
 input integrity; it cannot establish whether the author's reasoning is true.
 
-Binding IDs retain their exact delivery order. An external image submission's
-`request_decision` contains only this `rendition_review`; its ordinary outer
-authorization grants the exact operation.
+Binding IDs retain their exact delivery order. The current authority owns both
+execution branches. Its `request_scope` supplies delegated cases, fixed values,
+authorized variations and review criteria. An external case derives these
+fields from its acquired model input, supplied media, reference uses and host
+recipient. Its execution identity pins the external input contract; it does
+not claim to use a local dispatcher transport.
 
 `draft-execution` produces one compact editing document for dispatcher and
 external image execution. Its `decisions` keep direction and submission separate.
@@ -162,8 +165,8 @@ An existing claim retains its original authorizations and cannot be repurposed
 to send again after the condition changes.
 
 Exact payloads, actors, counts and review hashes are derived from the prepared
-input when execution records the separate authorizations. For a dispatcher
-principal approval, select only its actual evidence `path` and `locator`; the
+input when execution records the separate authorizations. For an individual
+principal approval in either execution branch, select only its actual evidence `path` and `locator`; the
 runtime measures the bytes and binds the current issuer and exact request.
 Scope assessment entries contain criterion, conclusion and reason. The editing
 `rendition_review` contains its assessments; the runtime supplies the exact
@@ -177,8 +180,9 @@ authority while preserving the requested work and already applicable choices.
 A unique eligible grant can fill an unanswered selector; that mechanical choice
 does not approve the request, choose a delegation case or assess any condition.
 
-For a dispatcher request, `request_scope_template` supplies the complete current
-scope shape from the exact prepared target, execution hashes and fixed fields.
+For dispatcher and external image requests, `request_scope_template` supplies
+the complete current scope shape from the exact prepared target, execution
+identity and fixed fields.
 Its state is `unapproved`; source path and locator remain unanswered. Use it
 only where the actual instruction delegates that scope. Its linked
 `schemas/authoring/request-scope.schema.json` describes fixed fields, finite or
@@ -190,8 +194,12 @@ registered authority. The template is separate from both the current authority
 and the execution choices and is never imported automatically.
 
 Use the input workspace before the decision workspace to reconstruct the actual request, then compare it with the source commission and authority. Inspect the complete references, controls and `execution_plan.prompt_check` before approving. Draft assessments have null conclusions and empty reasons. Structural
-checks and dictionary evidence cannot fill them. An unscoped dispatcher request
-needs principal approval; a scoped delegation needs satisfied assessments.
+checks and dictionary evidence cannot fill them. A request without delegated
+scope needs principal approval; a scoped delegation needs satisfied assessments.
+Use the actual instruction already supplied for the task. A model's authoring
+settings never add another approval gate to that authority. Revisions retain
+applicable delegation and get their own prepared input and judgments; ask the
+principal only for authority the current instruction does not provide.
 `GRANT_SCOPE_EXCEEDED` names
 missing targets and the current granted set without narrowing the requested work.
 
@@ -206,6 +214,15 @@ against model capabilities. Execution authorization does not contain cumulative
 monetary, send-count or image-count limits. Tasks contain no predicted-cost
 conditions. Provider pricing does not decide whether approved work can proceed.
 
+
+When continuing an existing external task, inspect its current grant rather than
+its former model settings. With `request_scope: null`, select the actual
+instruction already retained in that grant as principal evidence if it covers
+this request; a fresh question or structured approval document is unnecessary.
+If the instruction delegates iterative work, import its stated variations into
+the existing request-scope contract and assess each prepared revision there.
+Do not broaden an old exact approval into delegation. Preserve earlier receipts
+and frozen runtimes; this change does not rewrite their recorded decisions.
 ## Result capture and recovery
 
 Every external step retains its provider identifier, response and optional
@@ -230,8 +247,14 @@ not reopen submission or require a new generation approval.
 Every new generation uploads its inputs anew. Recovery never
 resends a started request. A timeout, disconnect or missing image is not evidence
 that the provider did nothing. `draft-outcome` leaves an evidenced `not_executed`
-statement for an authorized actor when the provider's own records establish that
-outcome. A new request requires a distinct preparation and authorization.
+statement to one of the execution's recorded outcome actors for a dispatcher send
+or external host claim. The actor can report a host call never invoked or a call
+proved not executed, selecting actual evidence by path and locator; the runtime
+retains those bytes and derives their hashes. It does not infer that conclusion
+from error wording or an inconclusive lookup, and a statement cannot erase a
+saved response or result. Recording the known outcome requires no new execution
+approval. Another call needs a distinct prepared run under applicable authority;
+the original claim is never invoked again.
 Abandoning a task neither deletes the execution nor resolves an unknown outcome.
 
 Input changes require a current preparation. A changed service, package, seed,
@@ -250,27 +273,50 @@ a later ledger append does not invalidate an earlier reading.
 
 When `status` reports `authority.event_sha256: null`, this work task has no
 registered authority. Continue a saved plan through its shared
-`initial-authority` answer. For a direct phase command, create the first complete
-declaration from the actual instruction and evidence using the existing contract
-discovery command. `draft-authority-update` adds grants to an existing
-registration:
+`initial-authority` answer. For direct phase commands, follow
+`authority.update_action` from `status` or the decision `workspace`:
 
 ```text
-python scripts/production_document_contracts.py explain authority
+python scripts/production_workflow.py draft-initial-authority --root STUDIO --run RUN --out work/authority.json
 ```
 
-It locates the [authority schema](../../schemas/authoring/production-authority.schema.json)
-and [declaration template](../../templates/realization/production-authority.json).
-Set the current work task, actual issuer, evidence, grants and stop conditions
-from the instruction. The template supplies no grant or approval. Existing
-explicit user authorization can supply these choices without another user
-confirmation. Fill only the operations and targets that it actually covers.
+This opens the first declaration through the same owner the plan uses. The
+current task, prepared operations and required targets are derived suggestions;
+issuer, instruction evidence, actors/modes and stop conditions are unanswered.
+The report names every unanswered field and `required_validation_mode` for this
+exact prepared request. Include that mode in a submit grant's
+`submission_validation_modes` only where the actual instruction permits it.
+Choose protected criteria, expiry and any request scope from that instruction.
+The draft supplies no grant or approval. Existing explicit user authorization
+can supply these choices without another user confirmation. Keep only the
+operations and targets it actually covers.
 
-Follow `authority.update_action` with that completed file. The first import has
-no predecessor, so omit `--expected-event`:
+`--out` names the same editable declaration on resumption. Reopening it keeps
+its bytes and completed choices, reports the current run's requirements, and
+returns its import action. It does not overwrite an existing declaration or
+replace registered authority. `draft-authority-update` adds grants after the
+first registration. For independent contract inspection, including before a
+run exists, `production_document_contracts.py explain authority` locates the
+[authority schema](../../schemas/authoring/production-authority.schema.json) and
+[declaration template](../../templates/realization/production-authority.json).
+
+`evidence.path` explicitly selects the actual instruction file, either relative
+to the Studio or as an absolute path. `authority-import` reads that selected
+revision and retains its exact bytes. A source outside the Studio is stored in
+its immutable object store, and the acquired authority uses the derived local
+path and digest. The original editable declaration stays unchanged and is
+retained separately as `authority-source`; issuer, grants, locator and all
+permission choices keep their authored meaning. No manual copy, hash or path
+transcription is required. A failed acquisition names the declaration and
+`$.evidence.path` and returns the same import action. Correct or restore the
+explicitly selected source and retry it; drafting and acquisition supply no
+consent.
+
+Follow the draft's `next_action` with the completed declaration. The first
+import has no predecessor, so omit `--expected-event`:
 
 ```text
-python scripts/production_workflow.py authority-import --root STUDIO --file authority.json
+python scripts/production_workflow.py authority-import --root STUDIO --file work/authority.json
 ```
 
 This registers authority for the work task. Inspect `status --run RUN` again to
@@ -310,7 +356,7 @@ null and whose `scope` is empty. The retained text is not replaced by a summary.
 After interpreting the real instruction, fill those approval fields only within
 its actual scope. The retained instruction is available even when the original
 file moves. Select the completed file as
-`{"path":"approval.json","locator":"whole"}` in the dispatcher submission's
+`{"path":"approval.json","locator":"whole"}` in the submission's
 `principal_approval`. Import and execution refuse an unanswered, declined,
 different-run or mismatched structured approval. The same checks use captured
 evidence at later execution boundaries. A hash authenticates neither the speaker

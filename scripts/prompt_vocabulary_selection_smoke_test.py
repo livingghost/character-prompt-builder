@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -145,27 +146,47 @@ class VocabularySelectionTests(unittest.TestCase):
         other_dialect = copy.deepcopy(self.model)
         other_dialect['prompt_dialect'] = 'fixture-beta'
         changes = [
-            {'prompt': 'ribbed glass'}, {'negative': 'watermark'},
-            {'model_record': other_model}, {'model_record': other_contract},
-            {'model_record': other_dialect}, {'syntax': 'sdEmbeds'},
+            ({'prompt': 'ribbed glass'}, {'prompt_sha256'}),
+            ({'negative': 'watermark'}, {'negative_sha256'}),
+            ({'model_record': other_model}, {'model'}),
+            ({'model_record': other_contract}, {'prompt_input_sha256'}),
+            ({'model_record': other_dialect}, {'dialect', 'dialect_sha256'}),
+            ({'syntax': 'sdEmbeds'}, {'syntax'}),
         ]
-        for change in changes:
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
+        for change, fields in changes:
+            with self.subTest(change=change), self.assertRaises(selection.VocabularyContextMismatch) as raised:
                 self.require(receipt, **change)
+            self.assertEqual(set(raised.exception.differences), fields)
+            for key in fields:
+                self.assertEqual(raised.exception.differences[key]['recorded'], receipt['context'][key])
+
+    def test_trailing_newline_is_still_rejected_and_names_only_its_changed_channel(self):
+        receipt = self.search()
+        before = copy.deepcopy(receipt)
+        for field, text, key in (('prompt', 'fluted glass\n', 'prompt_sha256'),
+                                 ('negative', 'text\n', 'negative_sha256')):
+            with self.subTest(channel=field), self.assertRaises(selection.VocabularyContextMismatch) as raised:
+                self.require(receipt, **{field: text})
+            self.assertEqual(raised.exception.differences, {key: {
+                'recorded': receipt['context'][key],
+                'current': hashlib.sha256(text.encode('utf-8')).hexdigest()}})
+        self.assertEqual(receipt, before)
 
     def test_dictionary_and_selected_dialect_changes_invalidate_exact_receipt(self):
         receipt = self.search()
         changed = copy.deepcopy(self.dictionary)
         changed['categories'][0]['entries'][0]['description'] = 'A revised definition with a narrower material scope.'
         self.write(self.dictionary_path, changed)
-        with self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
+        with self.assertRaises(selection.VocabularyContextMismatch) as raised:
             self.require(receipt)
+        self.assertEqual(set(raised.exception.differences), {'dictionary_sha256'})
         self.write(self.dictionary_path, self.dictionary)
         changed = copy.deepcopy(self.dialects)
         changed['dialects'][0]['quality_terms'].append('grade_alpha_new')
         self.write(self.dialect_path, changed)
-        with self.assertRaisesRegex(ValueError, 'different text, model, syntax or dictionary'):
+        with self.assertRaises(selection.VocabularyContextMismatch) as raised:
             self.require(receipt)
+        self.assertEqual(set(raised.exception.differences), {'dialect_sha256'})
 
     def test_only_selected_family_controls_join_the_dictionary(self):
         receipt = self.search(prompt='grade_alpha, dataset_alpha, metadata_alpha, grade_beta')

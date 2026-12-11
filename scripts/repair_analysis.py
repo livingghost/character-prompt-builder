@@ -322,9 +322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     add_pack_runtime_arguments(parser)
     args = parser.parse_args(argv)
     context = resolve_pack_runtime(parser, args)
-    runtime_arguments = {"state-file": str(context.settings.state_file),
-        "cache-dir": str(context.settings.cache_dir), "managed-root": str(context.settings.managed_root),
-        "pack-root": [str(path) for path in context.pack_roots]}
+    runtime_arguments = context.options()
     try:
         print(
             json.dumps(

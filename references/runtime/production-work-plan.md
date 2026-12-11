@@ -81,9 +81,13 @@ completed results remain available.
 
 When activation used an explicit pack runtime, pass the same `--state-file`,
 `--cache-dir`, `--managed-root` and any `--pack-root` selectors to `plan`.
-The saved plan retains that selection for `advance`, new editable inputs and
-their returned reading actions. A separate `pack_cli ready` invocation does
-not change another process's default runtime.
+The saved plan owns the resolved search roots for `advance` and for drafts
+it creates. Its returned commands replay those explicit roots with
+`--discovery-root`, including the selected bundled and managed locations.
+An explicit `--pack-root` adds a location to the receiving installation's
+default roots. Both use the roots registered in the selected state file.
+A separate `pack_cli ready` invocation does not change another process's
+default runtime.
 
 For an intentional repeat or a literal edit to a prepared dispatcher prompt,
 use the [variant and repeat commands](production-variation.md#input-variants-and-intentional-repeats).
@@ -133,8 +137,8 @@ An answer may be supplied in the same continuation call. Use the exact pending
 
 ```bash
 python scripts/production_workflow.py advance --root STUDIO \
-  --answer-file work/plans/PLAN/item-1/candidate.json \
-  --answer-json '{"candidate":1}'
+  --answer-file work/plans/PLAN/item-1/candidate-comparison.json \
+  --answer-json '{"keep":[1],"use":1,"actor":"ACTOR","reason":"REASON_FOR_THIS_USE"}'
 ```
 
 The example selects a candidate only where that is the current answer contract.
@@ -199,13 +203,14 @@ context. A fresh or unselected context receives `restart`, which reads the
 required bodies again and retains the authored work. The refusal delivers no
 body and issues no reading; repair the invocation rather than rebuilding its
 plan or re-entering its source selections.
-After an explicitly selected section ends, input inspection offers the remaining
-complete scope in bounded pages. A section's end does not require visiting every
-remaining section separately.
+After an explicitly selected section ends, inspect the same input with its
+`--reading-context ID` to get the remaining complete scope in bounded pages.
+Follow the returned action to deliver all remaining sections.
 
-`--fresh-context` starts an explicit reading context. Follow returned actions;
-they carry its `--reading-context` ID across this uninterrupted context and
-automatically select complete applicable readings. The reader delivers missing
+`--fresh-context` starts an explicit reading context. Follow returned actions
+through the plan, stage changes and repairs. They carry its `--reading-context`
+ID across this uninterrupted context and automatically select complete
+applicable readings. The reader delivers missing
 or changed ranges and reports required, reused, delivered and remaining bytes
 with the selection reasons. Start again with `--fresh-context` after compaction
 or a new context. A saved plan never treats its stored receipts as inherited
@@ -378,10 +383,11 @@ matches the actual work:
 | Named `items` | Separately authored prompts or scenes with their own sources, requests, results and reviews. |
 | `--batch FILE` or `source.batch` | Continuation of an existing saved sheet batch and its panels. |
 
-Keep the output count at the selected interface's request and authorization
-owners. A count of three does not authorize three different prompts or three
-host invocations. Each host invocation needs its own prepared run and recorded
-claim; recovering a claim continues that call. Choose the item scopes from the
+An ordinary new generation with an unspecified quantity prepares three
+candidates of the same depiction. Keep an explicit requested total at the
+selected request owner. The provider contract determines how many calls are
+needed. Each call needs its own prepared run and recorded claim. Recovering
+a claim continues that call. Choose the item scopes from the
 commission: `prepared-input` ends at preparation, while `delivery-only` includes
 the actual image result and review. Neither a route nor a count chooses those
 scopes for the author.
@@ -648,9 +654,53 @@ own verdict and reason. `indeterminate` records an observed property that the
 reviewer cannot decide. The full review contract keeps additional evidence,
 repairs and unresolved findings under [Production review](production-review.md).
 
-Several returned candidates remain explicit alternatives. Review them
-individually and choose the intended result by its displayed number. The
-runtime's ordering supplies navigation, not a choice of the best image.
+Several returned candidates remain explicit alternatives. Review each actual
+candidate before comparing them. The plan compares candidates from the same
+input together, including when the provider's count limit required several
+independently authorized child runs. Different plan items remain separate.
+Each displayed number retains its exact run, candidate, image and review;
+ordering supplies navigation, not a choice of the best image.
+Comparison waits for the execution's terminal result and acquisition of the
+returned outputs. Its `result_counts` come from the same execution status as
+`status`: requested, returned and acquired counts are separate, and `final`
+means the provider response is terminal, not that the request was fulfilled.
+If a terminal response contains fewer outputs than requested, the acquired
+candidates can still be reviewed and selected. The plan retains their formal
+result and reports `work-required` with `output_shortfalls` rather than marking
+the requested count complete. Additional generation has its own authorization.
+
+The comparison answer has `keep`, `use`, `actor` and `reason`. For example,
+after inspecting the current candidates, an author who keeps candidate 2 as
+the result can complete the returned answer file in the same continuation:
+
+```bash
+python scripts/production_workflow.py advance --root STUDIO \
+  --answer-file work/plans/PLAN/item-1/candidate-comparison.json \
+  --answer-json '{"keep":[2],"use":2,"actor":"ACTOR","reason":"REASON_FOR_THIS_USE"}'
+```
+
+Use the actual `answer_file` and author, with a reason grounded in the review.
+`keep: [1, 3]` retains both for comparison. Set `use` to one kept number when
+choosing a result for the destination. Leave `use` null to defer that choice,
+including when the shortlist has only one candidate. To keep and select one
+candidate at once, supply both fields in this same answer.
+`keep: []` explicitly keeps none. Give the actual actor and reason for any
+nonselection. The plan records each nonselection without calling it a quality
+failure or adoption, keeps the reviews and source runs available for targeted
+revision, and leaves the requested result open; it does not send another request.
+The displayed run and candidate identify the exact revision basis under
+[Input variants](production-variation.md#input-variants-and-intentional-repeats).
+Changing this answer or revising the source does not authorize another generation.
+The comparison's selected-use reason carries into curation; actual authorization,
+stop conditions and any adoption remain with their existing owners.
+
+When there is exactly one candidate, its existing curation answer carries
+`candidate_decision: {"use": true, "actor": null}`. Leave that decision as it
+is when choosing the candidate, and complete the same reason and authorization
+fields as before. To keep none, set `use` to false, supply the actual deciding
+actor and the reason. The plan records `not_selected`, keeps the reviewed
+candidate and source available for revision, and leaves the result open without
+requiring an approval or sending another request.
 
 ## Select and adopt
 

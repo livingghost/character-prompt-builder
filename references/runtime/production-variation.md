@@ -236,6 +236,14 @@ Existing grants retain their scope and can authorize the normal new execution
 boundary when applicable. Prior image reviews remain observations of the images
 they assessed, and remain available as source evidence for later judgment.
 
+For a retained executor or native-operation change, declare `execution` in
+`work-basis.json.change_scope`; retain `target` and `rendition` when the actual
+model/input contract and wording stay the same. The reader verifies registered
+native bindings before selecting that scope and keeps current model, execution,
+authority and media contracts. An unresolved or different input contract
+reopens target guidance. `retarget` still records the changed execution identity
+and parent run; the reading profile does not waive preparation, rendition review
+or current authority.
 ## Revise the editable source across production steps
 
 The common choices file supports broader revisions than the bounded field map.

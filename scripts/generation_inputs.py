@@ -166,6 +166,12 @@ class GenerationInputs:
         else:
             facts['negative-provenance']=freeze(builder.normalize_negative_provenance(None))
 
+        task = authoring_task or {}
+        prompt_sources = {
+            'prompt': {'file': task.get('delivery', {}).get('path')},
+            'integrated_prompt': {'file': task.get('generation', {}).get('integrated_prompt')},
+        }
+
         def channels():
             target=facts['target-contract'];profile=facts['execution-profile']
             mode=facts['render-intent']['execution_mode']
@@ -175,9 +181,11 @@ class GenerationInputs:
             integrated=sources['integrated_prompt']['text']
             if facts['authoring-policy'] is not None:
                 policy=facts['authoring-policy']['policy']
-                prompt,_=owner_policy.rating(prompt,policy,syntax=syntax,add_default=True)
+                prompt,_=owner_policy.rating(prompt,policy,syntax=syntax,add_default=True,
+                                             prompt_source=prompt_sources['prompt'])
                 if integrated:
-                    integrated,_=owner_policy.rating(integrated,policy,syntax=syntax,add_default=True)
+                    integrated,_=owner_policy.rating(integrated,policy,syntax=syntax,add_default=True,
+                                                     prompt_source=prompt_sources['integrated_prompt'])
             result = builder.prepare_text_transports(model_id=target.model_id,model_record=target.model,
                 prompt=prompt,negative_prompt=sources['negative_prompt']['text'],
                 integrated_prompt=integrated,native_negative=sources['native_negative']['text'],
@@ -207,7 +215,8 @@ class GenerationInputs:
                 rating=None
                 if facts['authoring-policy'] is not None:
                     _,rating=owner_policy.rating(final['selected_prompt'],facts['authoring-policy']['policy'],
-                        syntax=syntax,dialect=selection['dialect_guidance'])
+                        syntax=syntax,dialect=selection['dialect_guidance'],
+                        prompt_source=prompt_sources[texts['selected_channel']])
                 sources=(tag_rendering_policy.acquire_sources(authoring_task,read_authoring,intent=intent)
                          if authoring_task is not None else None)
                 tag_rendering_policy.require_style(target.model,prompt=final['selected_prompt'],

@@ -894,6 +894,10 @@ def authority_snapshot(root: Path, task_id: str, current: CurrentAuthority | Non
                   'imported authority. Import the edit with this command when it records an actual authority change; '
                   'otherwise restore the imported content. ' + reason)
     command = 'authority-import'
+    if current is None and run is not None and source_path is None:
+        from production_authority_drafts import initial_authority_action
+        return {'document': None, 'event_sha256': None, 'source_path': None, 'source_edited': None,
+                'update_action': initial_authority_action(root, run)}
     if compact_source is not None:
         from production_authority_drafts import scope_arguments
         selected_run = run or compact_source['run']
@@ -923,6 +927,52 @@ def authority_snapshot(root: Path, task_id: str, current: CurrentAuthority | Non
             'requires_author_input': True}}
 
 
+def authority_import_action(root: Path, file: str, expected: str | None = None) -> dict:
+    """Name the same declaration and observed predecessor for import or retry."""
+    from cli_invocation import python_argv
+    arguments = ['authority-import', '--root', str(root), '--file', file]
+    if expected is not None:
+        arguments += ['--expected-event', expected]
+    return {'command': 'authority-import',
+            'argv': python_argv(Path(__file__).with_name('production_workflow.py'), *arguments),
+            'draft': file, 'requires_author_input': True,
+            'reason': 'Complete the actual authority choices in this declaration, then import it. '
+                'The import retains its explicitly selected evidence bytes and checks the same authority predecessor.'}
+
+
+def _acquire_authority_evidence(root: Path, document: dict, inputs, *, file: str,
+                                expected: str | None) -> tuple[dict, dict]:
+    """Retain an explicitly selected outside source before binding its local reference."""
+    from production_binding import studio_file
+    from production_diagnostics import from_exception
+    source = document['evidence']['path']
+    try:
+        if Path(source).is_absolute():
+            selected = studio_file(root, source, option='evidence.path')
+            try:
+                relative = selected.relative_to(root).as_posix()
+            except ValueError:
+                raw = stable_read(selected, source)
+                relative = 'production/objects/' + c.object_store(root / 'production', raw)
+            # The acquired declaration has a local reference; the authored file
+            # and its exact original bytes remain the authority-source evidence.
+            document['evidence']['path'] = relative
+        declaration = inputs.select(document['evidence']['path'])
+        raw = inputs.bytes[declaration['path']]
+        return declaration, {'source': source, 'path': declaration['path'],
+            'sha256': declaration['sha256'], 'size': len(raw),
+            'reference_derived': source != declaration['path']}
+    except (OSError, ValueError) as exc:
+        problem = from_exception(exc, phase='authority-evidence')
+        raise ProductionError(problem['code'], 'The selected authority evidence could not be acquired: ' + str(exc),
+            phase='authority-evidence', file=file, pointer='$.evidence.path', source=source,
+            repair_action=authority_import_action(root, file, expected),
+            required_action='Correct $.evidence.path in this declaration to the actual source file, or restore '
+                'that selected file. Use an absolute path for a source outside the Studio. Retry the same import '
+                'action; it retains the original bytes, derives the local path and digest, and keeps all '
+                'authored grants, issuer and locator unchanged.') from exc
+
+
 def import_authority(root: Path, file: str, *, expected: str | None = None, initial: bool = False,
                      report_changes: bool = False) -> dict:
     import production_permissions as permissions
@@ -935,6 +985,7 @@ def import_authority(root: Path, file: str, *, expected: str | None = None, init
     errors=validate_against_schema(document,c.load(Path(__file__).resolve().parents[1]/schema))
     if errors:
         raise ProductionError('INPUT_SCHEMA_INVALID','; '.join(errors),file=file,phase='authority-import',
+                              repair_action=authority_import_action(root, file, expected),
                               required_action='Correct the fields the message names in this authority declaration, following '
                                               f'{schema}, then run the command again.')
     with transaction(root) as connection:
@@ -962,13 +1013,25 @@ def import_authority(root: Path, file: str, *, expected: str | None = None, init
         from input_evidence import EvidenceAcquisition
         inputs=EvidenceAcquisition(root)
         held = read_authority(root, document['task_id']) if compact else None
-        document = (drafts.materialize_update(root, document, held, inputs, file=file) if compact
-                    else permissions.acquire(document,document['task_id'],inputs))
-        declaration = inputs.select(document['evidence']['path'])
+        try:
+            document = (drafts.materialize_update(root, document, held, inputs, file=file) if compact
+                        else permissions.acquire(document,document['task_id'],inputs))
+        except ProductionError:
+            raise
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ProductionError('INPUT_SCHEMA_INVALID', str(exc), phase='authority-import', file=file,
+                repair_action=authority_import_action(root, file, expected),
+                required_action='Complete the named authority choices in this same declaration. For a submit '
+                    'grant, submission_validation_modes must explicitly allow the selected request\'s mode; '
+                    'the initial draft report shows required_validation_mode. Preserve the actual instruction\'s '
+                    'scope and retry the same import action.') from exc
+        declaration, acquisition = _acquire_authority_evidence(root, document, inputs, file=file, expected=expected)
         if not inputs.bytes[declaration['path']].strip():
             raise ProductionError('AUTHORIZATION_REQUIRED', 'The authority declaration evidence is empty.',
-                phase='authority-evidence', file=document['evidence']['path'],
-                required_action='Select nonempty actual instruction evidence before importing authority.')
+                phase='authority-evidence', file=file, pointer='$.evidence.path', source=acquisition['source'],
+                repair_action=authority_import_action(root, file, expected),
+                required_action='Select nonempty actual instruction evidence in $.evidence.path, then retry '
+                                'this same import action. The declaration and its permission choices are kept.')
         if not compact:
             drafts.check_approval_evidence(root, inputs.bytes[declaration['path']], task_id=document['task_id'],
                                            issuer=document['issuer'], file=document['evidence']['path'])
@@ -994,7 +1057,8 @@ def import_authority(root: Path, file: str, *, expected: str | None = None, init
         read_context.invalidate_studio(root)
         if not report_changes:
             return row
-        report = {**row, 'changed_grants': drafts.changed_grants(prior['data']['authority'] if prior else None, document)}
+        report = {**row, 'evidence_acquisition': acquisition,
+                  'changed_grants': drafts.changed_grants(prior['data']['authority'] if prior else None, document)}
         following = drafts.update_followup(root, authored_update) if authored_update is not None else None
         if following is not None:
             report['next_action'] = following

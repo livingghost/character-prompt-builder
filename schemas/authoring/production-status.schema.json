@@ -87,6 +87,55 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "host_lookup": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "additionalProperties": false,
+      "description": "Read-only host lookup using the identity saved before the original send."
+    },
+    "external_output_counts": {
+      "type": "object",
+      "properties": {
+        "requested_outputs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returned_outputs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "acquired_outputs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "final": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "requested_outputs",
+        "returned_outputs",
+        "acquired_outputs",
+        "final"
+      ],
+      "additionalProperties": false,
+      "description": "Cumulative output inventory of one external call. A null returned total means different responses lack stable output identities; final describes the provider outcome, not local acquisition."
+    },
     "preparation": {
       "enum": [
         "staged",
@@ -398,6 +447,7 @@
             "requires_author_input": {
               "type": "boolean"
             },
+            "host_lookup": {"$ref": "#/$defs/host_lookup"},
             "input": {
               "$ref": "#/$defs/authentication_input"
             },
@@ -1100,6 +1150,58 @@
         },
         "settlement_open": {
           "type": "boolean"
+        },
+        "host_lookup": {
+          "$ref": "#/$defs/host_lookup"
+        },
+        "output_counts": {
+          "$ref": "#/$defs/external_output_counts"
+        },
+        "provider_output_ids": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        },
+        "output_seed_records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider_output_id": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "seed": {}
+            },
+            "required": [
+              "provider_output_id",
+              "seed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unresolved_response_identities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
         },
         "journal": {
           "type": [

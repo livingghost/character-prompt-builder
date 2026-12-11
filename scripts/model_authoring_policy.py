@@ -9,6 +9,7 @@ from typing import Any
 
 import execution_contract as c
 import request_contract as rc
+from production_diagnostics import ProductionError
 
 RESOURCE = 'model-authoring-policies'
 SCHEMA = Path(__file__).resolve().parents[1] / 'schemas/model-authoring-policies.schema.json'
@@ -180,8 +181,31 @@ def rating_terms(policy: dict, dialect: Mapping | None = None) -> dict[str, str]
     return {word_key(term): term for term in terms}
 
 
+def _rating_instruction(values: list[str]) -> str:
+    tokens = ', '.join(f'`{value}`' for value in values)
+    return f'Use exactly one of {tokens} as a standalone, unweighted tag in the positive prompt.'
+
+
+def guidance(selection: dict) -> dict:
+    """Show the rating choice without changing the policy retained for execution."""
+    return {**selection, 'rating_guidance': _rating_instruction(selection['policy']['content_rating']['values']) +
+            ' Select from content_rating.values. The additional recognized_terms detect alternate forms and conflicts.'}
+
+
+def _rating_problem(message: str, values: list[str], source: Mapping | None, found: list) -> ProductionError:
+    source = source or {}
+    field = source.get('pointer')
+    pointer = '/' + '/'.join(str(part).replace('~', '~0').replace('/', '~1') for part in field) if field else None
+    return ProductionError('INPUT_CONSISTENCY_ERROR', message, phase='authoring',
+        file=source.get('file'), pointer=pointer,
+        required_action=_rating_instruction(values) + ' Keep the intended rating. Recheck the vocabulary for '
+                        'the exact positive and negative text, then prepare the same draft again.',
+        guidance={'document_path': 'references/runtime/render-contract.md#declare-controls-by-operation'},
+        expected=list(values), actual=[tag['text'] for _, tag in found])
+
+
 def rating(prompt: str, policy: dict, *, syntax: str, dialect: Mapping | None = None,
-           add_default: bool = False) -> tuple[str, str]:
+           add_default: bool = False, prompt_source: Mapping | None = None) -> tuple[str, str]:
     """Find the sole unweighted rating tag or add the model owner's default."""
     from prompt_vocabulary_selection import word_key
     from prompt_weighting import inspect_pair
@@ -196,12 +220,15 @@ def rating(prompt: str, policy: dict, *, syntax: str, dialect: Mapping | None = 
     choice = policy['content_rating']
     if not found and add_default:
         if positive is not None and positive['operator'] != 'prompt':
-            raise ValueError('place the selected rating tag explicitly in the compound prompt')
+            raise _rating_problem('place the selected rating tag explicitly in the compound prompt',
+                                  choice['values'], prompt_source, found)
         default = choice['default']
         return default + (', ' + prompt if prompt else ''), default
     if len(found) != 1:
-        raise ValueError('the selected model needs exactly one positive content rating tag')
+        raise _rating_problem('the selected model needs exactly one positive content rating tag',
+                              choice['values'], prompt_source, found)
     token, tag = found[0]
     if token not in choice['values'] or tag['weights'] != [1.0]:
-        raise ValueError('select one unweighted content rating from ' + ', '.join(choice['values']))
+        raise _rating_problem('select one unweighted content rating from ' + ', '.join(choice['values']),
+                              choice['values'], prompt_source, found)
     return prompt, token

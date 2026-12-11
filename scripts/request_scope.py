@@ -7,11 +7,12 @@ from typing import Any
 
 import execution_contract as c
 import request_contract as rc
-from owned_json import json_type
+from production_diagnostics import same_json
 
 MODES = {'target-schema', 'bounded-probe', 'observed-profile'}
 CASE_FIELDS = {'id', 'productions', 'targets', 'fixed', 'variations', 'review_criteria'}
 EXECUTION_HASH_FIELDS = {'service_execution_sha256', 'offering_contract_sha256', 'transport_sha256'}
+EXTERNAL_EXECUTION_HASH_FIELDS = {'external_input_contract_sha256'}
 CONCLUSIONS = {'satisfied', 'not-satisfied', 'unmeasured'}
 
 
@@ -87,7 +88,9 @@ def _validate_case(case: Any, ids: set) -> None:
     for selected in targets:
         c.exact(selected, {'target', 'execution'}, 'delegated execution target')
         rc.target(selected['target'])
-        c.exact(selected['execution'], EXECUTION_HASH_FIELDS, 'execution hashes')
+        if not isinstance(selected['execution'], dict) or set(selected['execution']) not in (
+                EXECUTION_HASH_FIELDS, EXTERNAL_EXECUTION_HASH_FIELDS):
+            raise ValueError('scope execution must identify a dispatcher or external input contract')
         for value in selected['execution'].values():
             c.sha(value)
     if len({c.content_id(item) for item in targets}) != len(targets):
@@ -131,6 +134,20 @@ def build_case(rendered: dict, *, identifier: str, productions: list, variations
                review_criteria: list) -> dict:
     """Draft fixed values from a baseline; the principal still supplies the delegation."""
     rc.validate_seal(rendered)
+    return _build_case(rendered, identifier=identifier, productions=productions,
+                       variations=variations, review_criteria=review_criteria)
+
+
+def build_external_case(binding: dict, *, recipient: str, identifier: str, productions: list, variations: dict,
+                        review_criteria: list) -> dict:
+    """Draft the same delegation contract from the acquired external input."""
+    from image_input import external_scope_projection
+    return _build_case(external_scope_projection(binding, recipient=recipient), identifier=identifier, productions=productions,
+                       variations=variations, review_criteria=review_criteria)
+
+
+def _build_case(rendered: dict, *, identifier: str, productions: list, variations: dict,
+                review_criteria: list) -> dict:
     absent = set(variations) - set(rendered['fields'])
     if absent:
         raise ValueError('variation names undeclared request fields: ' + ', '.join(sorted(absent)))
@@ -155,10 +172,10 @@ def _within_range(value: Any, rule: dict) -> bool:
 
 def _case_blockers(case: dict, rendered: dict, production: Any, reasons: list[dict]) -> None:
     """Append each way the rendered request leaves the selected case."""
-    if production not in case['productions']:
+    if not any(same_json(production, item) for item in case['productions']):
         reasons.append({'code': 'production-outside-scope', 'field': 'production', 'actual': production})
     selected = {'target': rendered['sealed']['target'], 'execution': rendered['sealed']['execution']}
-    if selected not in case['targets']:
+    if not any(same_json(selected, item) for item in case['targets']):
         reasons.append({'code': 'target-outside-scope', 'field': 'target', 'actual': selected})
     fields = rendered['fields']
     declared = set(case['fixed']) | set(case['variations'])
@@ -166,7 +183,7 @@ def _case_blockers(case: dict, rendered: dict, production: Any, reasons: list[di
         reasons.append({'code': 'request-field-set-changed', 'field': 'fields',
                         'missing': sorted(set(fields) - declared), 'extra': sorted(declared - set(fields))})
     for name, wanted in case['fixed'].items():
-        if name in fields and fields[name]['value'] != wanted:
+        if name in fields and not same_json(fields[name]['value'], wanted):
             reasons.append({'code': 'fixed-field-changed', 'field': name,
                             'actual': fields[name]['value'], 'expected': wanted})
     for name, rule in case['variations'].items():
@@ -183,7 +200,7 @@ def _case_blockers(case: dict, rendered: dict, production: Any, reasons: list[di
         elif item['kind'] != 'parameter':
             reasons.append({'code': 'nonparameter-variation', 'field': name})
         elif rule['kind'] == 'values':
-            accepted = any(json_type(value) is json_type(option) and value == option for option in rule['values'])
+            accepted = any(same_json(value, option) for option in rule['values'])
         else:
             accepted = _within_range(value, rule)
         already_reported = any(reason.get('field') == name for reason in reasons)
@@ -212,8 +229,25 @@ def assess(scope: dict | None, *, case_id: str | None, rendered: dict, productio
            modes: list[str], assessments: list[dict] | None = None,
            principal_approval: dict | None = None) -> dict:
     """Return structural eligibility separately from supplied human or actor judgments."""
-    validate(scope, submit=True, modes=modes)
     rc.validate_seal(rendered)
+    return _assess(scope, case_id=case_id, rendered=rendered, production=production,
+                   mode=mode, modes=modes, assessments=assessments, principal_approval=principal_approval)
+
+
+def assess_external(scope: dict | None, *, case_id: str | None, binding: dict, recipient: str, production: Any,
+                    modes: list[str], assessments: list[dict] | None = None,
+                    principal_approval: dict | None = None) -> dict:
+    """Apply actual authority to an external input without inventing a dispatcher transport."""
+    from image_input import external_scope_projection
+    return _assess(scope, case_id=case_id, rendered=external_scope_projection(binding, recipient=recipient),
+                   production=production, mode=binding['external_request']['schema_validation']['mode'],
+                   modes=modes, assessments=assessments, principal_approval=principal_approval)
+
+
+def _assess(scope: dict | None, *, case_id: str | None, rendered: dict, production: Any, mode: str,
+            modes: list[str], assessments: list[dict] | None,
+            principal_approval: dict | None) -> dict:
+    validate(scope, submit=True, modes=modes)
     reasons = []
     needs = []
     if mode not in modes:

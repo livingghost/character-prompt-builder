@@ -3,11 +3,11 @@
   "model_id": "gpt-image-2.5-sunburst",
   "service": "runware",
   "model_identifier": "openai:gpt-image@2.5-sunburst",
-  "observed_at": "2026-10-06",
-  "source": "service schema endpoint response for openai:gpt-image@2.5-flare, observed live 2026-10-06; taskType and taskUUID removed from required because the transport adds them",
+  "observed_at": "2026-12-09",
+  "source": "Runware model_schema response for openai:gpt-image@2.5-sunburst, observed live 2026-12-09.",
   "selection": {
-    "source_schema_sha256": "ff2557827218b8c2eadba2146bbade989089171abcc9f6f0ecc6b4353d87988f",
-    "statement": "Authored supported subset of the recorded source schema. Image inputs use UUIDs issued by a completed file upload; image results use URL delivery. The source attribution retains its original target and observation limits."
+    "source_schema_sha256": "afcbd50849300a91068a173184cb19d6a1e48751bf3db897b15e87d5c6b6ea3d",
+    "statement": "Authored supported subset of the exact Sunburst source schema. Image inputs use UUIDs issued by a completed file upload; image results use URL delivery. Other source options remain outside this adapter subset. The observation establishes the interface, not output quality."
   },
   "schema": {
     "type": "object",

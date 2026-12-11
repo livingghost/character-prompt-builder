@@ -8,6 +8,20 @@ REQUIRED_FIELDS = frozenset({'artifact_type', 'target', 'text_dialect', 'referen
 OPTIONAL_FIELDS = frozenset({'label', 'observed_at', 'parameter_observations', 'reference_schemas', 'host_interface'})
 
 
+def reference_transport(policy: dict, offering: dict | None) -> dict | None:
+    """Check the selected transport against the offering's declared contract."""
+    selected = policy.get('reference_instruction_transport')
+    registered = (offering or {}).get('reference_instruction_transport')
+    if selected is not None and registered is not None and selected != registered:
+        from production_diagnostics import ProductionError
+        raise ProductionError('VALIDATION_POLICY_REQUIRED',
+            'The selected reference instruction transport differs from the registered offering.',
+            phase='request-validation-evidence', pointer='$.validation.execution_policy',
+            expected=registered, actual=selected,
+            required_action='Select an execution policy that implements the current offering reference contract.')
+    return selected
+
+
 def load_policy(record:dict|None,reader:InputEvidence,target:dict,*,dialect:str|None=None)->tuple[dict,InputEvidence]:
     ref=(record or {}).get('execution_policy')
     if ref is None:return {},reader

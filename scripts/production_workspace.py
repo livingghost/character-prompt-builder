@@ -31,21 +31,29 @@ def _candidate(root: Path, loaded, candidate: str) -> dict:
     return result
 
 
-def _reading(prepared: dict, phase: str) -> dict:
+def _reading(root: Path, prepared: dict, phase: str) -> dict:
     import execution_routes
+    from route_reading import reading_action
+
     task = prepared['task']
     operation = 'execute' if phase in {'input', 'decision'} else 'review'
     selected = execution_routes.resolve(task['route'], task.get('features', []),
         execution=task['execution'], operation=operation)
+    action = reading_action(task['route'], {'root': str(root), 'operation': operation,
+        'execution': task['execution'], 'feature': task.get('features', [])},
+        reason='Read the current originals for this saved operation. '
+               'Follow the continuation through the complete selected scope.')
     return {'entry': str(workflow.ROOT / 'SKILL.md'),
             'operation': operation,
+            'read_action': action,
             'documents': [{**item,
                            'record': {**selected['document_records'][item['document_id']],
                                       'path': str(workflow.ROOT / selected['document_records'][item['document_id']]['path'])}}
                           for item in selected['reads']],
-            'instruction': 'Use each record path to recover applicable Skill instructions missing from the '
-                           'active context, reading the complete bodies selected by section ID, then apply them to this phase. '
-                           'Earlier authoring-stage reading is not the current operation scope.'}
+            'instruction': 'Use read_action to open the complete current operation scope. '
+                           'Pass --reading-context ID to workspace in the same live context, '
+                           'or --fresh-context after compaction or a handoff. Returned actions retain that selection. '
+                           'The document index identifies each selected original section and its record.'}
 
 
 def _input(loaded) -> dict:
@@ -75,8 +83,8 @@ def _input(loaded) -> dict:
     binding = consumer.get('image_input')
     external = binding.get('external_request') if binding else None
     if external is not None:
-        from image_input import external_delivery
-        delivery = external_delivery(binding, run_directory=directory, read_object=loaded.evidence.read)
+        from image_input import external_input_view
+        delivery = external_input_view(binding, run_directory=directory, read_object=loaded.evidence.read)
         return {'execution': execution, **delivery, 'outputs': external['count']}
     return {'execution': execution, 'delivery': consumer['instructions'],
             'media': [], 'request': plan.get('request')}
@@ -133,11 +141,46 @@ def _saved_knowledge(root: Path, loaded) -> dict:
         result['target'] = {'path': str(directory / target_file['path']), 'sha256': target_file['sha256'],
                             'model_pointer': '/model',
                             'offering_pointer': execution_target.offering_pointer(loaded.artifacts['execution-target.json'])}
+    binding = loaded.consumer.get('image_input')
+    if prepared['task']['execution'] == 'external' and binding is not None:
+        def retained_evidence(source: dict) -> dict:
+            raw = loaded.evidence.read(source['sha256'])
+            return {**source, 'source_path': source['path'],
+                    'path': str(directory / 'objects' / source['sha256']), 'size': len(raw)}
+
+        model = binding['model']
+        result['model_evidence'] = retained_evidence(model['evidence'])
+        result['selected_target'] = model['target']
+        external_request = binding.get('external_request')
+        if external_request is not None and external_request.get('schema') is not None:
+            result['request_schema'] = retained_evidence(external_request['schema'])
     descriptor = prepared.get('runtime_snapshot')
     if descriptor is not None:
         import runtime_snapshot
         snapshot = runtime_snapshot.path(root, descriptor)
         result['runtime_snapshot'] = {'path': str(snapshot / 'snapshot.json'), 'sha256': descriptor['sha256']}
+    return result
+
+
+def _prompt_check_summary(check: dict | None) -> dict | None:
+    if check is None:
+        return None
+    from production_report_view import brief, collection, fields
+
+    result = fields(check, ('state', 'model', 'syntax', 'model_constraints'))
+    result.update(full_report='full_report#/prompt_check',
+                  instruction='Use read_action and its continuation to read the complete channels, findings, '
+                              'model guidance and chosen vocabulary definitions. Unanswered entries keep their '
+                              'candidates. Chosen entries link their complete search evidence separately; '
+                              'a chosen word still needs interpretation against the actual request.')
+    for name in ('findings', 'unmatched_terms'):
+        if name in check:
+            collection(result, name, check[name], pointer='/prompt_check/' + name, project=brief)
+    vocabulary = check.get('vocabulary')
+    if vocabulary is not None:
+        result['vocabulary'] = {'entry_count': len(vocabulary['entries']),
+                                'unresolved_count': len(vocabulary['unresolved']),
+                                'full_report': 'full_report#/prompt_check/vocabulary'}
     return result
 
 
@@ -154,9 +197,12 @@ def summary(root: Path, report: dict) -> dict:
                              'artifact', 'state', 'input_verified', 'instruction', 'next_action'))
     phase = report['phase']
     if 'reading' in report:
-        result['reading'] = fields(report['reading'], ('entry', 'operation', 'instruction'))
-        result['reading']['documents'] = [fields(document, ('document_id', 'record', 'sections'))
-                                          for document in report['reading']['documents']]
+        reading = report['reading']
+        documents = reading['documents']
+        result['reading'] = fields(reading, ('entry', 'operation', 'instruction', 'read_action'))
+        result['reading'].update(document_count=len(documents),
+            section_count=sum(len(document['sections']) for document in documents),
+            full_report='full_report#/reading/documents')
     if phase in {'input', 'observe'}:
         if 'prepared_input' in report:
             result['prepared_input'] = fields(report, ('prepared_input',))['prepared_input']
@@ -205,7 +251,9 @@ def summary(root: Path, report: dict) -> dict:
         result['source_context'] = {name: {'full_report': 'full_report#/source_context/' + name,
             'meaning': 'Retained prepared context for this selected source kind.'}
             for name in report['source_context']}
-    result.update(fields(report, ('review_requirements', 'prompt_check')))
+    result.update(fields(report, ('review_requirements',)))
+    if 'prompt_check' in report:
+        result['prompt_check'] = _prompt_check_summary(report['prompt_check'])
     if 'authority' in report:
         held = report['authority']
         result['authority'] = authority(held)
@@ -293,7 +341,7 @@ def workspace(root: Path, run: str, *, phase: str, candidate: str | None = None)
             workflow.find(loaded.rows, 'candidate', candidate))
         if comparison is not None:
             result['finishing_comparison'] = comparison
-    result.update(input_sha256=prepared['input_sha256'], reading=_reading(prepared, phase),
+    result.update(input_sha256=prepared['input_sha256'], reading=_reading(root, prepared, phase),
                   saved_knowledge=_saved_knowledge(root, loaded),
                   prepared_input=_input(loaded))
     if phase == 'input':
@@ -317,8 +365,11 @@ def workspace(root: Path, run: str, *, phase: str, candidate: str | None = None)
         authority = held.document if held is not None else None
         result['authority'] = production_store.authority_snapshot(root, prepared['task']['task_id'], held,
                                                                  source_path=prepared['task'].get('authority'), run=run)
+        if held is None:
+            result['next_action'] = result['authority']['update_action']
         result['authorization_requirements'] = workflow.authorization_requirements(root, prepared, held, plan['operations'])
-        result['request_scope_template'] = production_request.delegation_template(prepared, plan['operations'], authority)
+        result['request_scope_template'] = production_request.delegation_template(prepared, plan['operations'], authority,
+                                                                                consumer=consumer)
         result['operations'] = plan['operations']
         result['review_requirements'] = plan.get('review_requirements', [])
         result['prompt_check'] = plan.get('prompt_check')

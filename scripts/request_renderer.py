@@ -6,7 +6,7 @@ import execution_contract as c
 import request_contract as rc
 import model_rendition
 import runtime_evidence
-from execution_policy import load_policy
+from execution_policy import load_policy, reference_transport
 
 
 def prepare_forwarding(package:dict,verified:dict,*,root:Path|None,model_id:str,model:dict|None,offering:dict|None,
@@ -34,22 +34,20 @@ def _forwarding(package:dict,verified:dict,*,model:dict|None,offering:dict|None,
     if offering is not None:
         if expected['service']!=offering['service'] or expected['model_identifier']!=offering['model_identifier']:
             raise ValueError('validation target differs from the selected offering')
-        for key in ('reference_instruction_transport',):
-            declared=offering.get(key)
-            if declared is not None and declared!=policy.get(key):raise ValueError('execution policy differs from its registered offering: '+key)
+    reference = reference_transport(policy, offering)
     selected=verified['selected_transport'];mode=selected['mode'];rendition=selected['rendition']
     integrated=mode in {'integrated-critical','retained-only'};original=rendition['text' if integrated else 'prompt']
     audit=package['generation_payload']['prompt_recommendations']['integrated' if integrated else 'positive']
     segments=audit['segments'] if audit is not None else None
     from reference_delivery import bindings
     prepared=package['prepared_reference_set'];rows=bindings(prepared['transport_mode'],prepared['selected_references'],prepared['single_board'])
-    reference_contract = model_rendition.reference_contract(policy.get('reference_instruction_transport'), local,
+    reference_contract = model_rendition.reference_contract(reference, local,
         expected, policy.get('text_dialect') or dialect, rows)
     reference_text = model_rendition.validate_reference_channels(package['generation_payload']['reference_text'], rows,
         reference_mode=reference_contract['mode'] if reference_contract else 'none', negative_transport=mode)
     result=model_rendition.compose(original,segments=segments,
         authored_source={'kind':'generation-rendition','sha256':c.digest(original.encode('utf-8'))},bindings=rows,
-        reference_policy=policy.get('reference_instruction_transport'),
+        reference_policy=reference,
         reader=local,target=expected,dialect=policy.get('text_dialect') or (model or {}).get('prompt_dialect'))
     from prompt_weighting import selected as selected_weighting, from_contract, require_pair
     require_pair(result['text'], rendition.get('negative') or '',

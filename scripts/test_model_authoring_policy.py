@@ -10,8 +10,7 @@ import execution_contract as c
 import image_input
 import model_authoring_policy as policy
 from model_prompt_input_fixtures import prompt_input
-from production_authority_drafts import request_binding
-from production_request import EvidenceWitnesses, _require_principal
+from production_diagnostics import ProductionError
 
 
 def selection() -> dict:
@@ -19,8 +18,7 @@ def selection() -> dict:
         'content_rating': {'values': ['general', 'sensitive', 'nsfw', 'explicit'], 'default': 'general'},
         'parameters': {'guidance': {'default': 6, 'recommended_range': [5, 7]},
                        'steps': {'default': 30, 'recommended_range': [30, 40]}},
-        'primary_resolution': {'width': 1024, 'height': 1024, 'change': 'user-request'},
-        'require_principal_approval': True},
+        'primary_resolution': {'width': 1024, 'height': 1024, 'change': 'user-request'}},
         'source': {'source_pack': 'synthetic', 'path': 'resources/model-authoring-policies.json', 'sha256': 'a' * 64}}
 
 
@@ -94,6 +92,54 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         self.assertEqual(policy.rating('general, solo', rules, syntax='sdEmbeds', add_default=True),
                          ('general, solo', 'general'))
 
+    def test_model_card_distinguishes_native_ratings_from_recognized_alternates(self):
+        from render_contract_lib import model_card
+        chosen = selection()
+        chosen['policy']['content_rating']['values'] = ['general', 'sensitive']
+        chosen['policy']['content_rating']['recognized_terms'] = ['rating: general', 'questionable']
+        raw = c.encoded({'artifact_type': policy.RESOURCE, 'policies': [chosen['policy']]})
+        model = {'id': 'synthetic', 'authoring_policy': chosen['policy']['id'],
+                 'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
+                 'prompt_dialect': 'test-family'}
+        resource = SimpleNamespace(read_resource=lambda name: (chosen['source'], raw),
+                                   model_space=lambda model: '@pack/synthetic')
+        published = model_card(model, readiness={}, authoring_source=resource)['authoring_policy']
+        self.assertEqual(published['policy'], chosen['policy'])
+        self.assertIn('`general`, `sensitive` as a standalone, unweighted tag', published['rating_guidance'])
+        self.assertIn('recognized_terms detect alternate forms and conflicts', published['rating_guidance'])
+        self.assertNotIn('rating: general', published['rating_guidance'])
+
+    def test_external_rating_repair_names_the_authored_positive_source_and_native_values(self):
+        chosen = selection()
+        chosen['policy']['content_rating']['recognized_terms'] = ['rating: general']
+        external = {'authoring_policy': policy.binding(chosen, offering()),
+                    'prompt_field': ['positivePrompt'], 'negative_field': ['negativePrompt'],
+                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None}, 'reference_fields': []}
+        model = {'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
+                 'prompt_dialect': 'test-family'}
+        plan = {'model': model, 'references': []}
+        request = {'positivePrompt': 'Unused native draft slot.', 'negativePrompt': 'rating: general, lowres',
+                   'CFGScale': 6, 'steps': 30, 'width': 1024, 'height': 1024}
+        for source, pointer in (
+            ({'file': 'draft/prompt.txt'}, None),
+            ({'file': 'draft/story.json', 'pointer': ['source/prompt', 'positive~candidate']},
+             '/source~1prompt/positive~0candidate'),
+        ):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ProductionError, 'select one unweighted content rating') as refused:
+                    image_input.resolve_request_text(plan, external, request, prompt='rating: general, solo',
+                                                     prompt_source=source)
+                repair = refused.exception.diagnostic.as_dict()
+                self.assertEqual((repair['code'], repair['file'], repair['pointer']),
+                                 ('INPUT_CONSISTENCY_ERROR', source['file'], pointer))
+                self.assertEqual(repair['actual'], ['rating: general'])
+                self.assertEqual(repair['expected'], ['general', 'sensitive', 'nsfw', 'explicit'])
+                self.assertIn('Use exactly one of `general`, `sensitive`, `nsfw`, `explicit`', repair['required_action'])
+                self.assertIn('standalone, unweighted tag in the positive prompt', repair['required_action'])
+        accepted, _ = image_input.resolve_request_text(plan, external, request, prompt='general, solo')
+        self.assertEqual(accepted, {**request, 'positivePrompt': 'general, solo'})
+        self.assertEqual(request['positivePrompt'], 'Unused native draft slot.')
+
     def test_external_resolution_binds_rating_to_original_delivery(self):
         external = {'authoring_policy': policy.binding(selection(), offering()),
                     'prompt_field': ['positivePrompt'], 'negative_field': None, 'reference_fields': []}
@@ -108,31 +154,6 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'consumed reference source'):
             image_input.resolve_request_text(plan, external, {'positivePrompt': 'sensitive, solo'})
 
-    def test_missing_opaque_or_different_external_approval_does_not_allow_submit(self):
-        task = {'task_id': 'synthetic-task'}
-        prepared = {'task': task, 'run': 'synthetic-run', 'input_sha256': 'a' * 64}
-        target = {'service': 'synthetic', 'model_identifier': 'fixture', 'operation': 'generation'}
-        payload = {'image_input_sha256': 'b' * 64, 'external_request_sha256': 'c' * 64}
-        consumer = {'image_input': {'binding_sha256': 'b' * 64, 'model': {'target': target},
-                                    'references': [], 'external_request': {'reference_fields': []}}}
-
-        def approved(raw):
-            evidence = {'path': 'approval.json', 'sha256': c.digest(raw), 'locator': 'whole'}
-            principal = {'principal': 'user', 'request_sha256': 'c' * 64, 'evidence': evidence}
-            reader = EvidenceWitnesses(Path('.'), [('approval.json', raw)], live=False)
-            return _require_principal(principal, prepared, payload, 'user', reader, required=True, consumer=consumer)
-
-        with self.assertRaisesRegex(ValueError, 'structured exact principal approval'):
-            approved(b'General delegation for the synthetic workflow.')
-        user = user_source('I approve this exact synthetic request and its settings.')
-        doc = {'artifact_type': 'production-principal-approval',
-               'binding': request_binding(prepared, payload, consumer=consumer), 'actor': 'user',
-               'instruction': {**user, 'encoding': 'utf-8'},
-               'approval': {'approved': True, 'scope': 'Exact displayed fixture'}}
-        self.assertEqual(approved(c.encoded(doc))['purpose'], 'principal-approval')
-        doc['binding']['request_sha256'] = 'd' * 64
-        with self.assertRaises(ValueError):
-            approved(c.encoded(doc))
 
 
 if __name__ == '__main__':

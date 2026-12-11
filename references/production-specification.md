@@ -427,9 +427,12 @@ Accessory geometry is a first-class subject contract. A label such as `chain`, `
 ## Rendering intent
 
 Every current specification includes a `render_intent` with its execution
-mode. That operation is sufficient when no separate rendering declaration is
-selected; the subject prompt needs no medium, presentation claim or finish
-span. Use `scripts/render_contract.py intent` to record the operation, adding
+mode. Use the operation-only declaration when the treatment is left open.
+For a tag-based target, a rendering declaration carries a treatment explicitly
+selected by the user or supplied by an applied adopted source. A directly
+requested treatment records the user as chooser and the instruction that
+specifies it. Develop the subject, mood and scene in the depiction.
+Use `scripts/render_contract.py intent` to record the operation, adding
 a complete named preset when one is adopted. A custom rendering declaration
 uses `preset: null` and only the axis constraints actually selected. Unchosen
 axes add no requirement or default. Follow

@@ -51,6 +51,84 @@ def _image_bytes(value: Any) -> bytes:
         raise ValueError('selected response image is not valid base64; supply downloaded files for remote URLs') from exc
 
 
+def result_summary(loaded, *, receipt: dict | None = None) -> dict | None:
+    """Combine observations of one claimed call without counting repeated IDs twice.
+
+    Each receipt retains exactly what its response reported. This view folds
+    those saved observations into the call's returned-output inventory; it
+    does not assume that the last response contains earlier partial results.
+    Without stable IDs, different response bodies cannot prove a unique total.
+    """
+    claims = [row for row in loaded.rows if row['event'] == 'external-claim']
+    if not claims:
+        return None
+    claim = claims[-1]
+    receipts = []
+    for row in loaded.rows:
+        if row['event'] != 'execution-result':
+            continue
+        saved = loaded.evidence.document(row['data']['evidence'][0]['sha256'])
+        if saved['claim'] == claim['sha256']:
+            receipts.append(saved)
+    if receipt is not None:
+        receipts.append(receipt)
+    if not receipts:
+        return None
+    identified = {}
+    anonymous = {}
+    response_ids = {}
+    responses = set()
+    anonymous_seeds = {}
+    final = False
+    for observed in receipts:
+        digest = observed['response']['sha256']
+        ids = observed['provider_output_ids']
+        seeds = observed['output_seeds']
+        final = final or observed['final']
+        if observed['returned_outputs']:
+            responses.add(digest)
+        if ids:
+            seen = response_ids.setdefault(digest, set())
+            if seeds and len(seeds) != len(ids):
+                raise ValueError('saved provider output seeds do not align with their returned IDs')
+            for index, value in enumerate(ids):
+                key = (type(value), value)
+                seen.add(key)
+                item = identified.setdefault(key, {'provider_output_id': value})
+                if seeds:
+                    if 'seed' in item and item['seed'] != seeds[index]:
+                        raise ValueError('the same provider output ID was reported with different seeds')
+                    item['seed'] = seeds[index]
+        elif observed['returned_outputs']:
+            anonymous[digest] = max(anonymous.get(digest, 0), observed['returned_outputs'])
+            if seeds:
+                anonymous_seeds[digest] = seeds
+    unidentified = {digest: count for digest, count in anonymous.items()
+                    if len(response_ids.get(digest, ())) < count}
+    if unidentified and len(responses) > 1:
+        returned = None
+    elif unidentified:
+        returned = max(len(identified), *unidentified.values())
+    else:
+        returned = len(identified)
+    acquired = [row for row in loaded.rows if row['event'] == 'candidate']
+    acquired_ids = {(type(identity['value']), identity['value']) for row in acquired
+                    if (identity := row['data'].get('output_identity', {})).get('kind') == 'provider-id'}
+    complete = (final and returned is not None and returned == len(acquired)
+                and set(identified) <= acquired_ids)
+    seed_records = [dict(item) for item in identified.values() if 'seed' in item]
+    seeds = [item['seed'] for item in seed_records]
+    for digest, values in anonymous_seeds.items():
+        if digest in unidentified:
+            seeds.extend(values)
+    return {'requested_outputs': claim['data']['count'], 'returned_outputs': returned,
+            'acquired_outputs': len(acquired), 'final': final,
+            'provider_output_ids': [item['provider_output_id'] for item in identified.values()],
+            'output_seeds': seeds, 'output_seed_records': seed_records,
+            'acquisition_complete': complete,
+            'unresolved_response_identities': sorted(unidentified) if returned is None else []}
+
+
 def _settle(root: Path, run: str, receipt: dict) -> dict:
     """Commit a generated receipt after receiving candidates, without live-input gates."""
     import image_input
@@ -102,14 +180,27 @@ def _settle(root: Path, run: str, receipt: dict) -> dict:
         request_evidence = image_input.submission_evidence(binding, submission,
             lambda path: c.object_read(directory, submission_record['sha256']),
             expected_request=delivery['request'] if delivery is not None else None)
-        if receipt['final']:
+        summary = result_summary(loaded, receipt=receipt)
+        state = lifecycle.require_active(rows, prepared, run, authorization)
+        if receipt['final'] and 'external-send' not in state['effect_results']:
             lifecycle.record_effect(root, run, authorization, claim=claim['sha256'], step='external-send',
                 usage={**receipt['cost'], 'final': True} if receipt['cost'] is not None else None, evidence=evidence)
-        row = lifecycle.record_result(root, run, authorization, outputs=receipt['acquired_outputs'], cost=receipt['cost'],
-                                      final=receipt['final'], evidence=evidence)
+        cost = receipt['cost'] if receipt['cost'] is not None else state['actual_cost']
+        if state['status'] == 'complete':
+            if (not summary['acquisition_complete']
+                    or (cost is not None and cost != state['actual_cost'])):
+                raise ProductionError('SETTLEMENT_CONFLICT', 'This observation conflicts with the finalized external result.',
+                    phase='result-capture', run=run,
+                    required_action='Inspect the saved response and output IDs with status --run; '
+                                    'reception can recover the same result, not replace its completed inventory or charge.')
+            row = workflow.find(rows, 'execution-result', state['result'])
+        else:
+            row = lifecycle.record_result(root, run, authorization, outputs=receipt['acquired_outputs'], cost=cost,
+                                          final=summary['acquisition_complete'], evidence=evidence)
         return {'recorded': receipt['final'],
-                'execution_completed': receipt['final']
-                    and receipt['requested_outputs'] == receipt['returned_outputs'] == receipt['acquired_outputs'],
+                'execution_completed': summary['acquisition_complete']
+                    and summary['requested_outputs'] == summary['returned_outputs'],
+                'output_summary': summary,
                 'request_evidence': request_evidence, 'receipt_file': receipt_record['path'],
                 'response_file': response['path'], 'receipt': row, 'external_effect': False,
                 'execution_records': lifecycle.summary(root, run=run)}
@@ -165,7 +256,8 @@ def receive_external(root: Path, run: str, *, response_file: str,
     if cost_pointer is not None:
         _pointer(cost_pointer, 'response cost pointer')
 
-    directory, prepared, _, rows = workflow.read_run(root, run)
+    loaded = workflow.read_run(root, run)
+    directory, prepared, consumer, rows = loaded
     if prepared['task']['execution'] != 'external':
         raise ProductionError('INPUT_CONSISTENCY_ERROR', 'This run does not delegate execution to an external host.',
                               phase='result-capture', run=run,
@@ -173,13 +265,28 @@ def receive_external(root: Path, run: str, *, response_file: str,
                                               'call of an external run, and resume recovers a dispatcher execution.')
     claim = workflow.find(rows, 'external-claim')
     authorization = claim['data']['authorizations'][0]
+    lifecycle.require_result_reception(lifecycle.require_active(rows, prepared, run, authorization), run)
     actor = workflow.find(rows, 'authorization', authorization)['data']['request']['actor']
     response_raw = store.stable_bytes(root, response_file)
     if not response_raw:
         raise ValueError('external response must contain the actual returned evidence')
     response = _saved(root, directory, response_raw)
-    document = c.decode(response_raw) if (image_pointers or cost_pointer is not None or output_id_pointers
+    from image_input import external_transport
+    binding = consumer.get('image_input')
+    adapter = external_transport(binding)
+    document = c.decode(response_raw) if (adapter is not None or image_pointers or cost_pointer is not None or output_id_pointers
         or acquired_output_id_pointers or returned_outputs_pointer is not None or output_seed_pointers) else None
+    if adapter is not None:
+        try:
+            document = adapter.external_response(document, request=binding['external_request']['request'])
+        except ValueError as exc:
+            raise ProductionError('SETTLEMENT_EVIDENCE_REQUIRED', str(exc), phase='result-capture',
+                run=run, file=response_file,
+                required_action='Run resume --run for this run and use its saved host_lookup. Save that task\'s '
+                                'actual response and pass it to receive-external with the same run. If the recorded '
+                                'executor can establish that this call did not execute, retain the evidence in '
+                                'draft-outcome and apply it with resume --outcome-file; an error alone does not '
+                                'establish non-execution.') from exc
     submission = None
     if submission_file is not None:
         call = _saved(root, directory, store.stable_bytes(root, submission_file))
@@ -243,6 +350,13 @@ def receive_external(root: Path, run: str, *, response_file: str,
                       len(returned_ids) if returned_ids is not None else attempts)
     if returned_ids is not None and returned_collection is not None and len(returned_ids) != len(returned_collection):
         raise ValueError('provider output IDs must align with the selected returned outputs')
+    if output_seeds and len(output_seeds) != returned_count:
+        raise ValueError('provider output seed selectors must align with the returned outputs')
+    previous = result_summary(loaded)
+    if acquired_ids is not None and returned_ids is not None:
+        observed_ids = set(returned_ids) | set(previous['provider_output_ids'] if previous is not None else [])
+        if any(value not in observed_ids for value in acquired_ids):
+            raise ValueError('acquired provider output IDs must occur in a saved response for this call')
 
     captured = []
     acquisition_failures = []
@@ -300,9 +414,14 @@ def receive_external(root: Path, run: str, *, response_file: str,
     result = _settle(root, run, receipt)
     result['candidates'] = [row['sha256'] for row in acquired]
     result['received'] = [row['sha256'] for row in captured]
-    result['output_counts'] = {key: receipt[key] for key in
+    summary = result.pop('output_summary')
+    result['output_counts'] = {key: summary[key] for key in
         ('requested_outputs', 'returned_outputs', 'acquired_outputs', 'final')}
-    result['provider_output_ids'] = receipt['provider_output_ids']
-    result['output_seeds'] = receipt['output_seeds']
+    result['response_output_counts'] = {key: receipt[key] for key in
+        ('returned_outputs', 'final')}
+    result['provider_output_ids'] = summary['provider_output_ids']
+    result['output_seeds'] = summary['output_seeds']
+    result['output_seed_records'] = summary['output_seed_records']
+    result['unresolved_response_identities'] = summary['unresolved_response_identities']
     result['acquisition_failures'] = receipt['acquisition_failures']
     return result

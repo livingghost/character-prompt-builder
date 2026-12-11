@@ -205,9 +205,10 @@ class ReplayState:
         return identifier in self._failed_uploads or bool(state['unknown_uploads'])
 
     def _claim_owner(self, claim: Any) -> str | None:
-        """The execution whose start names this claim."""
+        """The execution whose durable start or external boundary names this claim."""
         return next((identifier for identifier, state in self.executions.items()
-                     if claim is not None and state.get('claim') == claim), None)
+                     if claim is not None and (state.get('claim') == claim
+                         or any(step['claim'] == claim for step in state['steps']))), None)
 
     def _check_unknown_uploads(self, data: dict) -> None:
         """A stopped attempt states as unknown only started uploads of its execution without a result, before any send."""
@@ -230,7 +231,18 @@ class ReplayState:
         if event == 'execution-outcome':
             if 'unknown_uploads' in data:
                 self._check_unknown_uploads(data)
+            if data.get('submission') == 'not_executed':
+                state = self.executions.get(self._claim_owner(data.get('claim')))
+                send = next((step for step in (state or {}).get('steps', []) if step['operation'] == 'send'), None)
+                result = (state['effect_results'].get(send['step']) if send is not None else None)
+                if (result is None or result.get('outcome') != 'not_executed'
+                        or data.get('actor') not in state['outcome_actors']
+                        or data.get('evidence') != result['evidence']):
+                    invalid('Non-execution needs its exact no-effect receipt, evidence and recorded outcome actor.')
             return
+        if event == 'candidate':
+            for state in self.executions.values():
+                require_result_reception(state, self.run)
         if event == 'execution-created':
             identifier = data['execution_id']
             authorization = self._events.get(('authorization', data['authorization_sha256']))
@@ -285,7 +297,12 @@ class ReplayState:
                 invalid('External result lacks its saved response.')
             if 'outcome' in data and (data['outcome'] not in NO_EFFECT_OUTCOMES or data['usage'] is not None):
                 invalid('A no-effect result has an unknown outcome or a charge.')
+            if (boundary['operation'] == 'send' and data.get('outcome') in NO_EFFECT_OUTCOMES
+                    and (state['result'] is not None or any(event in self._latest
+                                                           for event in ('candidate', 'dispatch-results')))):
+                invalid('A no-effect send cannot replace a saved response or captured result.')
         elif event == 'execution-result':
+            require_result_reception(state, self.run)
             if not state['submissions'] or type(data['outputs']) is not int or data['outputs'] < state['captured_outputs']:
                 invalid('Result cannot erase captured outputs or precede the send boundary.')
             if type(data['final']) is not bool or not data.get('evidence'):
@@ -380,6 +397,22 @@ def _indexed(records: list[dict] | ReplayState, prepared: dict, run: str) -> Rep
 def derive(records: list[dict] | ReplayState, prepared: dict, run: str) -> dict[str, dict]:
     """Project execution accounting from the same parsed lifecycle state."""
     return _indexed(records, prepared, run).executions
+
+
+def send_no_effect(state: dict) -> bool:
+    """Whether the claimed send has an evidenced terminal outcome without execution."""
+    return any(step['operation'] == 'send'
+               and state['effect_results'].get(step['step'], {}).get('outcome') in NO_EFFECT_OUTCOMES
+               for step in state['steps'])
+
+
+def require_result_reception(state: dict, run: str) -> None:
+    """A saved no-effect outcome and a returned result cannot describe the same claim."""
+    if send_no_effect(state):
+        raise ProductionError('SETTLEMENT_CONFLICT',
+            'This claim is already recorded as having no external effect.', phase='result-capture', run=run,
+            required_action='Inspect the saved outcome evidence with status --run. Keep this claim unchanged; '
+                            'a different host call and its result belong to their own prepared run.')
 
 
 def cleanup_ready(state: dict) -> bool:

@@ -76,19 +76,19 @@ definition, researched wording and open details as deeply as needed. Authoring
 work owns content and derives baseline differences. Inspect and export there
 for conversational results; use Studio for requested saving or execution.
 
-Show a useful provisional direction as soon as the request and sources support
-it. Leave unresolved choices open. Proposals do not finalize source applications,
-depiction, model input or assessment basis. Read the stage's complete applicable
-knowledge before those decisions; continue within existing delegation without
-a new approval gate for the proposal.
+Read the `definition` selection before forming a new character's first proposal.
+Show the character's appeal and action in a brief provisional direction. Apply
+Production direction's framing procedure: let the character occupy most of the
+image and choose its crop from the pose and action. Read before later decisions.
+Proceed within existing delegation.
 
 ## Choose rendering and inspect model controls
 
 For images, include `render-contract` for `references/runtime/render-contract.md`.
-Choose authored rendering with `python scripts/render_contract.py presets`;
-record who chose it and why. The operation alone suffices when rendering stays
-with the model. Selected-model route reads supply the complete guidance card:
-input contracts, use-case advice and author preferences.
+For tag targets, keep only the operation unless treatment was requested or
+adopted. Inspect selected rendering with `python scripts/render_contract.py presets`;
+record its chooser and basis. Model route reads supply complete input contracts,
+use-case advice and author preferences.
 Use `python scripts/render_contract.py model --model MODEL_ID` for independent
 inspection; production uses its routed card. Uncataloged external targets use
 acquired provider evidence and ordinary external execution.
@@ -192,19 +192,19 @@ The index provides source selection reasons and alternate actions.
 Read each `body` segment; follow `actions.continue` within a section and
 `actions.next` for remaining material. Retain `reading.record`; a null
 continuation alone does not establish completion.
-Begin a model context with `plan --fresh-context` or `advance --fresh-context`
-and carry its `--reading-context` in later actions. The reader selects complete
-current-context readings, delivers missing or changed sections and issues the
-current scope's record. Generated draft actions use `--bind-choices` to attach
-it to the exact unchanged draft. Concurrent edits return the owner's reading
-repair without overwriting authored content. Low-level reads may use explicit
-`context_reuse.arguments`; prior records retain their original scopes.
-Fresh contexts locate the stage and source files with
-`inspect-inputs --root STUDIO --choices FILE`, then reread applicable bodies with
-`--fresh-context`, without earlier context IDs or `--known-reading` selections
-and without discarding production work. Historical receipts supply no knowledge
-after compaction. Completed decisions remain source content; revisit them when
-the request or their applicability changes.
+Begin with `plan --fresh-context`, `advance --fresh-context` or
+`--fresh-context` on the current phase. Follow returned stage, repair and
+reading actions. Supply the live `--reading-context` ID for independent phase
+commands. The reader
+selects complete current-context readings, delivers missing or changed sections
+and issues the current scope's record. Generated draft actions use
+`--bind-choices` to attach it to the exact unchanged draft. Concurrent edits
+return that owner's inspection action and keep the completed delivery and edits.
+Low-level reads may use explicit `context_reuse.arguments`; prior records retain
+their original scopes. After compaction or a handoff, use
+`inspect-inputs --root STUDIO --choices FILE --fresh-context` and follow its
+reading action. Use the new ID and read the complete applicable bodies. Completed
+decisions remain source content; revisit them when their applicability changes.
 
 Find editable files, schemas, logical contracts and complete examples through the
 draft's `authoring_guide` and `explain-inputs --root STUDIO --choices FILE`.

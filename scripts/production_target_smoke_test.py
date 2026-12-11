@@ -262,17 +262,22 @@ class TargetProjectionTests(unittest.TestCase):
 
     def test_target_summary_includes_only_the_selected_models_authoring_policy(self):
         from production_report_view import _target_knowledge
+        from test_model_authoring_policy import selection
         base = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
         model = copy.deepcopy(base.model)
         model['authoring_policy'] = 'synthetic-policy'
         selected = target.AcquiredTarget(base.model_id, model, base.offering, base.service,
                                          base.transport, base.parameter_schema)
-        evidence = {'policy': {'id': 'synthetic-policy'}, 'source': {'path': 'policy.json'}}
+        evidence = selection()
+        evidence['policy']['id'] = model['authoring_policy']
         with patch('model_authoring_policy.resolve', return_value=evidence) as resolve:
             card = target._knowledge(selected, {'kind': 'catalog', 'model': fixtures.MODEL_ID,
                                                  'service': 'synthetic'})
         resolve.assert_called_once_with(model)
-        self.assertEqual(_target_knowledge(card)['authoring_policy'], evidence)
+        shown = _target_knowledge(card)['authoring_policy']
+        self.assertEqual(shown['policy'], evidence['policy'])
+        self.assertEqual(shown['source'], evidence['source'])
+        self.assertIn('unweighted tag in the positive prompt', shown['rating_guidance'])
         no_policy = self.project({'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'})
         self.assertNotIn('authoring_policy', no_policy['knowledge'])
 

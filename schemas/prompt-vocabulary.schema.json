@@ -61,7 +61,7 @@
           }
         },
         "prompt_role": {
-          "enum": ["rendering-treatment", "depiction"],
+          "enum": ["rendering-treatment", "motion-notation", "lighting", "partial-detail", "depiction"],
           "description": "Default role for the category's definitions, overridden by an entry's role when present."
         },
         "single_valued": {
@@ -104,7 +104,7 @@
           "minLength": 1
         },
         "prompt_role": {
-          "enum": ["rendering-treatment", "depiction"],
+          "enum": ["rendering-treatment", "motion-notation", "lighting", "partial-detail", "depiction"],
           "description": "The role of this definition independently of other uses of the same word."
         },
         "aliases": {

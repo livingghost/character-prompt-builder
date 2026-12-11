@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 import copy
+import json
 import os
 from pathlib import Path
 import sys
@@ -21,17 +22,222 @@ SCRIPT = Path(__file__).with_name('production_workflow.py')
 ELIGIBLE_GRANT_LIMIT = 8
 DETAIL_LIMIT = 8
 VALUE_LIMIT = 12
+REPORT_PAGE_BYTES = 12288
 
 
-def action(root: Path, command: str, arguments: list[str], reason: str) -> dict:
-    return {'command': command,
-            'argv': python_argv(SCRIPT, command, '--root', str(root), *arguments),
-            'reason': reason}
+def action(root: Path, command: str, arguments: list[str], reason: str, *,
+           context_options: dict | None = None) -> dict:
+    result = {'command': command, 'argv': python_argv(SCRIPT, command, '--root', str(root), *arguments),
+              'reason': reason}
+    if context_options is not None:
+        from route_reading import decorate_context
+        return decorate_context(result, **context_options)
+    return result
 
 
 def fields(value: Mapping, names) -> dict:
     """Export named display fields without modifying their acquired owner."""
     return {name: copy.deepcopy(value[name]) for name in names if name in value}
+
+
+def report_read_action(root: Path, report: str, *, report_sha256: str | None = None,
+                       projection: str = 'full', pointer: str = '', unit: int = 0,
+                       offset: int = 0, page_bytes: int = REPORT_PAGE_BYTES) -> dict:
+    """Continue a bounded read of one retained report, without production effects."""
+    arguments = ['--report', report, '--projection', projection, '--pointer', pointer,
+                 '--unit', str(unit), '--offset', str(offset), '--page-bytes', str(page_bytes)]
+    if report_sha256 is not None:
+        arguments.extend(('--report-sha256', report_sha256))
+    return action(root, 'read-report', arguments,
+        'Read this exact retained evidence. Follow next_action through all pages; '
+        'replay_action repeats a truncated page without recording a review or reading receipt.')
+
+
+def _prompt_check_view(check: dict) -> tuple[dict, list[dict]]:
+    """Project selected vocabulary without interpreting its meaning or relevance."""
+    from prompt_vocabulary_selection import selected_vocabulary_entries
+
+    value = copy.deepcopy(check)
+    selection = check.get('vocabulary')
+    withheld = []
+    if isinstance(selection, dict):
+        categories, entries = selected_vocabulary_entries(selection['entries'])
+        value['vocabulary']['category_definitions'] = categories
+        value['vocabulary']['entries'] = entries
+        for index, original in enumerate(selection['entries']):
+            if original.get('choice') is not None and 'searches' in original:
+                withheld.append({'entry': index, 'entry_id': original.get('id'),
+                    'pointer': '/vocabulary/entries/' + str(index) + '/searches',
+                    'sha256': c.content_id(original['searches']), 'search_count': len(original['searches'])})
+    return value, withheld
+
+
+def _report_units(value: Any, projection: str) -> list[tuple[str, bytes]]:
+    if projection == 'full':
+        return [('', c.encoded(value))]
+    units = []
+    for name, child in value.items():
+        pointer = '/' + name.replace('~', '~0').replace('/', '~1')
+        if name != 'vocabulary' or not isinstance(child, dict):
+            units.append((pointer, c.encoded(child)))
+            continue
+        for key, item in child.items():
+            at = pointer + '/' + key.replace('~', '~0').replace('/', '~1')
+            if key == 'entries' and item:
+                units.extend((at + '/' + str(index), c.encoded(row)) for index, row in enumerate(item))
+            elif key != 'category_definitions':
+                units.append((at, c.encoded(item)))
+        # Category references are complete shared definitions, delivered before
+        # the entries that use them, regardless of the source's JSON key order.
+        categories = (pointer + '/category_definitions', c.encoded(child['category_definitions']))
+        first_entry = next((index for index, (at, _) in enumerate(units)
+                            if at.startswith(pointer + '/entries')), len(units))
+        units.insert(first_entry, categories)
+    return units or [('', c.encoded(value))]
+
+
+def read_report(root: Path, report: str, *, report_sha256: str | None = None,
+                projection: str = 'full', pointer: str = '', unit: int = 0,
+                offset: int = 0, page_bytes: int = REPORT_PAGE_BYTES) -> dict:
+    """Read complete report values in bounded pages from one immutable source.
+
+    Prompt-check pages share selected categories without rewriting their
+    definitions. Chosen entries link their complete search inventories; open
+    entries retain those candidates in the main read. No result marks knowledge
+    as read, resolves ambiguity, validates a prompt or grants permission.
+    """
+    from authoring_work import _select
+    from production_diagnostics import ProductionError
+    from production_store import stable_read
+
+    root = c._root(root)
+    options = dict(report_sha256=report_sha256, projection=projection, pointer=pointer,
+                   unit=unit, offset=offset, page_bytes=page_bytes)
+    source_action = report_read_action(root, report, report_sha256=report_sha256)
+    owner_action = action(root, 'status', ['--view', 'summary'],
+        'Inspect existing work and its saved runs to locate the owning workspace. '
+        'Open that owner to acquire another report; no run or phase is inferred from an unreadable report.')
+
+    def failure(code, message, *, next_action=None, **details):
+        return ProductionError(code, message, phase='report-read', file=report, pointer=pointer,
+            required_action=('Use next_action for the corrected report view.' if next_action is not None else
+                'Use next_action to inspect existing work and locate its owning workspace. '
+                'Acquire another report there, or restore this exact original and use retry_action. '
+                'Report navigation never repeats a production operation.'),
+            next_action=next_action or owner_action, source_action=source_action,
+            retry_action=report_read_action(root, report, **options), **details)
+
+    try:
+        path = c.local(root, report)
+        parts = Path(report).parts
+        if len(parts) != 4 or parts[:2] != ('work', 'reports') or path.suffix != '.json':
+            raise ValueError('select the full_report path returned by the operation summary')
+        expected = c.sha(path.stem)
+        try:
+            raw = stable_read(path, report)
+        except ProductionError as exc:
+            raise failure(exc.diagnostic.code, exc.diagnostic.message,
+                          capture_diagnostic=exc.diagnostic.as_dict()) from exc
+        actual = c.digest(raw)
+        if actual != expected or report_sha256 is not None and actual != c.sha(report_sha256):
+            raise failure('INPUT_CONSISTENCY_ERROR', 'The retained report differs from its content identity.',
+                          expected=report_sha256 or expected, actual=actual)
+        source = c.decode(raw)
+    except ProductionError:
+        raise
+    except (ValueError, OSError, UnicodeError, TypeError) as exc:
+        raise failure('INPUT_CONSISTENCY_ERROR', 'The retained operation report could not be read.',
+                      cause=str(exc)) from exc
+    options['report_sha256'] = actual
+    source_action = report_read_action(root, report, report_sha256=actual)
+    try:
+        selected = _select(source, pointer)
+        if projection not in {'full', 'prompt-check'}:
+            raise ValueError('projection must be full or prompt-check')
+        if projection == 'prompt-check':
+            if not isinstance(selected, dict):
+                raise ValueError('prompt-check selects a complete prompt check object')
+            value, withheld = _prompt_check_view(selected)
+        else:
+            value, withheld = selected, []
+        units = _report_units(value, projection)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise failure('INPUT_ARGUMENT_INVALID', 'The selected report view could not be opened.',
+                      cause=str(exc)) from exc
+    if type(page_bytes) is not int or page_bytes < 1024:
+        raise failure('INPUT_ARGUMENT_INVALID', 'The report page budget must be at least 1024 output bytes.',
+            next_action=report_read_action(root, report, **{**options, 'unit': 0, 'offset': 0,
+                                                         'page_bytes': REPORT_PAGE_BYTES}))
+    if (type(unit) is not int or type(offset) is not int or unit < 0 or unit >= len(units)
+            or offset < 0 or offset >= len(units[unit][1])
+            or offset and units[unit][1][offset] & 0xC0 == 0x80):
+        raise failure('INPUT_ARGUMENT_INVALID', 'The report position is not a UTF-8 boundary in this view.',
+            next_action=report_read_action(root, report, **{**options, 'unit': 0, 'offset': 0}))
+    withheld_by_entry = {row['entry']: row for row in withheld}
+    base = {'ok': True, 'report': {'file': report, 'sha256': actual, 'bytes': len(raw)},
+        'selection': {'projection': projection, 'pointer': pointer, 'sha256': c.content_id(value)},
+        'instruction': 'Read all body text, following next_action. Shared category_definitions expand each '
+                       'category_index without changing the saved definitions. Search evidence for chosen entries '
+                       'is separate; unresolved entries keep their candidates. Completion describes this report '
+                       'view only, not comprehension, prompt quality, a route reading or an execution decision.',
+        'full_report_action': source_action,
+        'replay_action': report_read_action(root, report, **options)}
+
+    def page(body, index, at):
+        return {**base, 'progress': {'from': {'unit': unit, 'offset': offset},
+            'to': {'unit': index, 'offset': at}, 'units': len(units), 'complete': index == len(units)},
+            'body': body, 'next_action': (report_read_action(root, report,
+                **{**options, 'unit': index, 'offset': at}) if index < len(units) else None)}
+
+    def output_bytes(value):
+        return len((json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
+
+    body, index, at = [], unit, offset
+    while index < len(units):
+        location, content = units[index]
+        header = {'pointer': location, 'sha256': c.digest(content), 'size': len(content), 'start': at}
+        if location.startswith('/vocabulary/entries/') and location.rsplit('/', 1)[-1].isdecimal():
+            evidence = withheld_by_entry.get(int(location.rsplit('/', 1)[-1]))
+            if evidence is not None:
+                header['search_evidence'] = {**evidence, 'read_action': report_read_action(root, report,
+                    report_sha256=actual, pointer=pointer + evidence['pointer'], page_bytes=page_bytes)}
+
+        def candidate(stop):
+            end = (index + 1, 0) if stop == len(content) else (index, stop)
+            row = {**header, 'end': stop, 'text': content[at:stop].decode('utf-8')}
+            return page([*body, row], *end), row, end
+
+        current, row, end = candidate(len(content))
+        if output_bytes(current) <= page_bytes:
+            body.append(row); index, at = end
+            continue
+        low, high, chosen = at + 1, len(content) - 1, None
+        while low <= high:
+            middle = (low + high) // 2
+            stop = middle
+            while stop > at and content[stop] & 0xC0 == 0x80:
+                stop -= 1
+            if stop == at:
+                low = middle + 1
+                continue
+            current, row, end = candidate(stop)
+            if output_bytes(current) <= page_bytes:
+                chosen = (row, end); low = middle + 1
+            else:
+                high = middle - 1
+        if chosen is not None:
+            row, (index, at) = chosen
+            body.append(row)
+        if not body:
+            first_end = at + 1
+            while first_end < len(content) and content[first_end] & 0xC0 == 0x80:
+                first_end += 1
+            minimum = output_bytes(candidate(first_end)[0])
+            raise failure('INPUT_ARGUMENT_INVALID', 'The page budget cannot hold this report location and its navigation.',
+                minimum_page_bytes=minimum, next_action=report_read_action(root, report,
+                    **{**options, 'page_bytes': max(REPORT_PAGE_BYTES, minimum + REPORT_PAGE_BYTES // 2)}))
+        break
+    return page(body, index, at)
 
 
 def _stage_header(stage: dict) -> dict:
@@ -697,7 +903,8 @@ def _draft_inputs(root: Path, report: dict) -> dict:
 
 
 def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
-              choices: str | None = None, runtime_arguments: dict | None = None) -> dict:
+              choices: str | None = None, runtime_arguments: dict | None = None,
+              context_options: dict | None = None) -> dict:
     """Project one acquired command result without reading or writing any input."""
     if report.get('candidate_set') and report.get('quantity_plan'):
         result = fields(report, ('ok', 'run', 'candidate_set', 'quantity_plan', 'external_effect'))
@@ -709,7 +916,7 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         result['next_action'] = result['next_actions'][0] if result['next_actions'] else None
     elif 'runs' in report:
         from production_status_view import summary
-        result = summary(root, report, run=run)
+        result = summary(root, report, run=run, context_options=context_options)
     elif command in {'inspect-inputs', 'stage-inputs'} and report.get('state') == 'authoring-state':
         result = authoring_state(root, report, choices=choices)
     elif command == 'draft-inputs' and report.get('state') == 'draft':
@@ -760,6 +967,12 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         result['unresolved'] = [{'file': report.get('draft_file'), 'pointer': '/' + name,
             'state': 'unanswered', 'required_action': 'Record your actual ' + name + ' in the saved review.'}
             for name in ('reviewer', 'observations', 'checks', 'conclusion') if not report['choices'].get(name)]
+    elif command == 'draft-initial-authority' and 'choices' in report:
+        result = fields(report, ('state', 'schema', 'binding', 'draft_file', 'created', 'unanswered',
+            'required_validation_mode', 'instructions', 'required_action', 'limit', 'next_action'))
+        result['grants'] = [fields(row, ('id', 'operations', 'targets', 'actor', 'mode', 'submission_validation_modes'))
+                            for row in report['choices'].get('grants', []) if isinstance(row, Mapping)]
+        result['authorization_requirements'] = authorization_requirements(report.get('authorization_requirements'))
     elif command in {'draft-principal-approval', 'draft-authority-update'} and 'choices' in report:
         result = fields(report, ('state', 'schema', 'unanswered', 'required_action', 'limit',
             'draft_file', 'expected_event', 'required_validation_mode', 'approval_selection', 'phase',
@@ -789,6 +1002,7 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         result = fields(report, ('sequence', 'sha256', 'created_at', 'event'))
         result.update(task_id=document['task_id'], issuer=document['issuer'],
                       previous_event=report['data'].get('previous_state'), grant_count=len(document['grants']))
+        result.update(fields(report, ('evidence_acquisition',)))
         if 'changed_grants' in report:
             result['changed_grants'] = {key: {'ids': identifiers[:DETAIL_LIMIT], 'total': len(identifiers),
                                             'omitted': max(0, len(identifiers) - DETAIL_LIMIT),
@@ -837,14 +1051,16 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
             result['owner_acceptance'] = brief(authored['owner_acceptance'])
     elif command == 'external-upload-payload':
         result = fields(report, ('reference', 'carrier', 'carrier_sha256', 'size', 'media_type',
-            'offset', 'next_offset', 'base64', 'external_effect'))
+            'offset', 'next_offset', 'base64', 'external_effect', 'next_action', 'response_file',
+            'record_action', 'host_step'))
     elif report.get('state') == 'prompt-draft':
         result = fields(report, ('state', 'draft_file', 'source_run_id', 'model', 'service', 'prompt_source',
             'render_expression', 'reference_text_slots', 'reference_images', 'criteria', 'source_materials', 'formal_run_created',
             'external_effect', 'next_action', 'next_actions', 'preview_action', 'choices_file', 'authoring_work', 'reason'))
     elif report.get('artifact_type') == 'external-execution-instruction':
         result = fields(report, ('artifact_type', 'run', 'state', 'external_effect', 'instruction'))
-        result['host_request'] = fields(report['host_request'], ('claim', 'service', 'model', 'count', 'request_sha256'))
+        result['host_request'] = fields(report['host_request'],
+            ('claim', 'service', 'model', 'count', 'request_sha256', 'recovery'))
         result['request_location'] = 'full_report#/host_request'
     else:
         result = fields(report, ('ok', 'run', 'task', 'task_id', 'input_sha256', 'consumer', 'package',
@@ -879,7 +1095,8 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         result['next_action'] = action_view(_next_action(report), pointer='/next_action')
     if result['next_action'] is None and report.get('selection_required'):
         result['next_action'] = {**action(root, 'inspect-inputs', [],
-            'Choose an explicitly named editable branch; no branch was selected by this summary.'),
+            'Choose an explicitly named editable branch; no branch was selected by this summary.',
+            context_options=context_options),
             'requires_author_input': True}
         collection(result['next_action'], 'alternatives', report.get('next_actions', []), pointer='/next_actions')
         if not result['next_action']['alternatives_summary']['omitted']:
@@ -887,7 +1104,8 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
     identifier = run or report.get('run')
     if result['next_action'] is None and identifier and command in {'prepare', 'check', 'variant', 'repeat'} and report.get('ok', True):
         result['next_action'] = action(root, 'status', ['--run', identifier],
-            'Inspect this saved run and follow its next operation; preparation grants no execution authority.')
+            'Inspect this saved run and follow its next operation; preparation grants no execution authority.',
+            context_options=context_options)
     if choices is not None:
         result.setdefault('choices_file', choices)
     if 'source_run' in result:
@@ -899,12 +1117,16 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
                 for item in value if isinstance(value, list) else [value]:
                     selected.extend(('--' + name, str(item)))
             result['next_action'] = action(root, 'prepare', selected,
-                'Prepare this checked source when its authored choices are complete; execution remains separate.')
+                'Prepare this checked source when its authored choices are complete; execution remains separate.',
+                context_options=context_options)
+    if 'reading_context' in report:
+        result['reading_context'] = copy.deepcopy(report['reading_context'])
     return actions_once(result)
 
 
 def present(root: Path, report: dict, *, command: str, run: str | None = None,
-            choices: str | None = None, runtime_arguments: dict | None = None) -> dict:
+            choices: str | None = None, runtime_arguments: dict | None = None,
+            context_options: dict | None = None) -> dict:
     """Retain a complete report outside formal run history, then show its summary.
 
     Content-addressed snapshots are exclusive publications. Repeated identical
@@ -913,7 +1135,7 @@ def present(root: Path, report: dict, *, command: str, run: str | None = None,
     leave the caller's original outcome and exit-code calculation unchanged.
     """
     result = summarize(root, report, command=command, run=run, choices=choices,
-                       runtime_arguments=runtime_arguments)
+                       runtime_arguments=runtime_arguments, context_options=context_options)
     try:
         if not command or any(character not in 'abcdefghijklmnopqrstuvwxyz0123456789-' for character in command):
             raise ValueError('report command must be a lowercase command name')
@@ -932,12 +1154,25 @@ def present(root: Path, report: dict, *, command: str, run: str | None = None,
             'file': 'work/reports/' + command, 'cause': str(exc),
             'required_action': 'Use complete_report for this operation. Repair the report directory before a later summary; '
                                'this display failure does not request another execution.'}
+        if command == 'workspace' and isinstance(report.get('prompt_check'), dict):
+            arguments = ['--run', report['run'], '--phase', report['phase']]
+            if report.get('candidate') is not None:
+                arguments.extend(('--candidate', report['candidate']['id']))
+            result['prompt_check']['read_action'] = action(root, 'workspace', arguments,
+                'After repairing the report directory, reopen this same read-only workspace to save '
+                'the complete report and obtain its bounded prompt-check read action.')
+            result['prompt_check']['instruction'] = ('The unsaved original remains in complete_report. '
+                'Repair the report directory, then use read_action for bounded prompt-check delivery. '
+                'This repeats only a workspace read, not preparation or execution.')
     else:
         result['full_report'] = relative
         result['full_report_sha256'] = c.digest(raw)
         result['full_report_action'] = {'command': 'read-report',
             'argv': [os.path.abspath(sys.executable), '-m', 'json.tool', str(destination)],
             'reason': 'Read this exact complete operation report; this action performs no production operation.'}
+        if command == 'workspace' and isinstance(report.get('prompt_check'), dict):
+            result['prompt_check']['read_action'] = report_read_action(root, relative,
+                report_sha256=c.digest(raw), projection='prompt-check', pointer='/prompt_check')
         if report.get('artifact_type') == 'external-execution-instruction':
             result['next_action'] = {**result['full_report_action'],
                 'reason': 'Read the exact host_request and invoke it once as instructed; after interruption recover '

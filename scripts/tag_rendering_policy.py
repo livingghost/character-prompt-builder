@@ -6,10 +6,11 @@ from collections.abc import Mapping
 from execution_contract import decode, digest, exact, text
 from model_authoring_policy import request_source
 from model_contract import _apply_recommendation_exclusions
+from production_diagnostics import ProductionError
 from prompt_vocabulary_selection import word_key
 from prompt_weighting import parse
 
-ROLE = 'rendering-treatment'
+RESTRICTED_ROLES = {'rendering-treatment', 'motion-notation'}
 
 
 def validate_basis(value: dict) -> None:
@@ -22,13 +23,43 @@ def validate_basis(value: dict) -> None:
         text(value['source'], 'applied source identity')
 
 
+def user_instruction(task: Mapping, read, quote: str) -> dict | None:
+    """Resolve a literal instruction from the current or an acquired earlier commission."""
+    text(quote, 'literal user instruction')
+    current = request_source(task, read)
+    if current is not None and quote in current['text']:
+        return current
+    path = task.get('work_basis')
+    if path is None:
+        return None
+    raw = read(path)
+    context = decode(raw)
+    from authoring_work import source_bytes
+    matching = []
+    for ident, record in context.get('sources', {}).items():
+        if (record.get('origin') or {}).get('kind') != 'current-request':
+            continue
+        if record.get('format') != 'text' or quote not in record.get('data', ''):
+            continue
+        source = source_bytes(record)
+        if ident != 'request:' + digest(source):
+            raise ValueError('a retained request differs from its acquired identity')
+        matching.append({'id': ident, 'path': path, 'sha256': digest(raw), 'text': source.decode('utf-8')})
+    if len(matching) > 1:
+        raise ValueError('the instruction occurs in several retained commissions; quote its distinct applicable passage')
+    return matching[0] if matching else None
+
+
 def acquire_sources(task: Mapping, read, *, intent: Mapping | None = None) -> dict:
     """Use only the actual request and the adopted source explicitly applied to this task."""
-    result = {'request': request_source(task, read), 'source': None}
+    result = {'request': None, 'source': None}
     basis = ((intent or {}).get('selection') or {}).get('basis')
-    if not basis or basis.get('kind') != 'adopted-source':
+    if basis is None:
         return result
     validate_basis(basis)
+    if basis['kind'] == 'user-request':
+        result['request'] = user_instruction(task, read, basis['quote'])
+        return result
     if task.get('work_basis') is None:
         raise ValueError('a tag rendering choice needs the adopted source acquired by this task')
     context = decode(read(task['work_basis']))
@@ -51,46 +82,59 @@ def _basis_text(basis: dict, sources: dict) -> str:
     return basis['quote']
 
 
-def _role(choice: dict, tag: str) -> str | None:
+def _restricted(choice: dict, tag: str) -> bool:
     definitions = choice.get('definitions') or []
     selected = choice.get('selected_category')
     if selected is not None:
         definitions = [row for row in definitions if row['category'] == selected]
         if not definitions:
             raise ValueError(f'the selected dictionary sense of {tag!r} was never searched')
-    roles = {row['entry'].get('prompt_role', row['category_definition'].get('prompt_role'))
-             for row in definitions}
-    if ROLE in roles and len(roles) > 1:
+    restricted = {row['entry'].get('prompt_role', row['category_definition'].get('prompt_role'))
+                  in RESTRICTED_ROLES for row in definitions}
+    if len(restricted) > 1:
         raise ValueError(f'choose the actual dictionary sense of {tag!r} before using it')
-    return ROLE if ROLE in roles else choice.get('role')
+    return True in restricted
 
 
-def _interval(value: str, expression: str) -> tuple[int, int] | None:
+def _bounds(value: str, location: Mapping) -> tuple[int, int]:
+    start, end = location['start'], location['end']
+    while start < end and value[start].isspace():
+        start += 1
+    while end > start and value[end - 1].isspace():
+        end -= 1
+    return start, end
+
+
+def _complete_spans(value: str, expression: str, clauses: list) -> list[tuple[int, int]]:
+    """Locate literal matches that do not start or end inside another tag."""
     if not expression:
-        return None
+        return []
+    tags = [_bounds(value, tag['range']) for clause in clauses for tag in clause['tags']]
+    spans = []
     start = value.find(expression)
-    return (start, start + len(expression)) if start >= 0 else None
+    while start >= 0:
+        end = start + len(expression)
+        if not any(left < start < right or left < end < right for left, right in tags):
+            spans.append((start, end))
+        start = value.find(expression, start + 1)
+    return spans
 
 
-def recommendation_spans(record: Mapping, prompt: str, negative: str, exclusions=()) -> dict:
+def recommendation_spans(record: Mapping, prompt: str, negative: str, clauses: dict, exclusions=()) -> dict:
     """Exempt one complete copy of each model recommendation in its actual channel."""
     spans = {'positive': [], 'negative': []}
     for role, field in [('positive', 'recommended_positive_prompt'), ('negative', 'recommended_negative_prompt')]:
         text = _apply_recommendation_exclusions((record.get(field) or '').strip(), exclusions, field)
         channel = ('positive' if role == 'negative' and record.get('negative_transport_mode')
                    in {'integrated-critical', 'retained-only'} else role)
-        span = _interval(prompt if channel == 'positive' else negative, text)
-        if span is not None:
-            spans[channel].append(span)
+        matches = _complete_spans(prompt if channel == 'positive' else negative, text, clauses[channel])
+        if matches:
+            spans[channel].append(matches[0])
     return spans
 
 
 def contains_span(value: str, span: tuple[int, int], location: Mapping) -> bool:
-    start, end = location['start'], location['end']
-    while start < end and value[start].isspace():
-        start += 1
-    while end > start and value[end - 1].isspace():
-        end -= 1
+    start, end = _bounds(value, location)
     return span[0] <= start and end <= span[1]
 
 
@@ -101,32 +145,39 @@ def require_style(record: Mapping, *, prompt: str, negative: str, vocabulary: di
     sources = sources if sources is not None else {'request': None, 'source': None}
     by_id = {row['id']: row.get('choice') or {} for row in vocabulary['entries']}
     intent = intent or {}
-    basis = (intent.get('selection') or {}).get('basis')
+    selection = intent.get('selection') or {}
+    basis = selection.get('basis')
+    clauses = {'positive': parse(prompt, syntax)['clauses'], 'negative': parse(negative, syntax)['clauses']}
+    protected = recommendation_spans(record, prompt, negative, clauses, exclusions)['positive']
     grounded_spans = []
     if basis is not None:
         _basis_text(basis, sources)
+        if basis['kind'] == 'user-request' and selection.get('chosen_by') == 'agent':
+            raise ProductionError('TAG_PROMPT_PROBLEM',
+                'A user-request rendering basis requires a tag treatment selected by the user.',
+                phase='render-intent', pointer='$.render_intent.selection',
+                required_action='Bind a treatment actually selected by the user or apply an adopted treatment in scope. '
+                                'When none was selected, keep only the operation and remove the extra rendering '
+                                'or motion-notation terms from the positive prompt.',
+                guidance={'document_path': 'references/runtime/render-contract.md#choose-the-visual-treatment'})
         expressions = [intent.get('prompt_expression', '')]
         expressions.extend(row['prompt_expression'] for row in intent.get('regional_overrides', ()))
-        grounded_spans = [span for expression in expressions if (span := _interval(prompt, expression)) is not None]
-    elif intent.get('axes') or intent.get('preset') or intent.get('regional_overrides'):
+        for expression in expressions:
+            spans = _complete_spans(prompt, expression, clauses['positive'])
+            if len(spans) != 1:
+                raise ValueError('bind the grounded rendering to one exact positive prompt expression')
+            grounded_spans.append(spans[0])
+    elif any(field in intent for field in ('axes', 'preset', 'prompt_expression', 'regional_overrides')):
         raise ValueError('tag-based authored rendering requires a literal user or adopted-source basis')
-    protected = recommendation_spans(record, prompt, negative, exclusions)
-    for channel, value in [('positive', prompt), ('negative', negative)]:
-        for clause in parse(value, syntax)['clauses']:
-            for tag in clause['tags']:
-                term = word_key(tag['text'])
-                if channel == 'positive' and rating is not None and term == word_key(rating):
-                    continue
-                if any(contains_span(value, span, tag['range']) for span in protected[channel]):
-                    continue
-                choice = by_id.get(f'{channel}:{clause["index"]}:{term}', {})
-                if _role(choice, term) != ROLE:
-                    continue
-                if channel == 'positive' and any(contains_span(value, span, tag['range']) for span in grounded_spans):
-                    continue
-                # A literal tag term in the acquired request can be carried directly.
-                request = sources['request']
-                quoted = word_key(request['text']) if request is not None else ''
-                if term and (' ' + term + ' ') in (' ' + quoted + ' '):
-                    continue
-                raise ValueError(f'rendering tag {term!r} needs an actual user or applied adopted-source rendering basis')
+    for clause in clauses['positive']:
+        for tag in clause['tags']:
+            term = word_key(tag['text'])
+            if rating is not None and term == word_key(rating):
+                continue
+            if any(contains_span(prompt, span, tag['range']) for span in protected):
+                continue
+            choice = by_id.get(f'positive:{clause["index"]}:{term}', {})
+            if _restricted(choice, term) and not any(
+                    contains_span(prompt, span, tag['range']) for span in grounded_spans):
+                raise ValueError(f'rendering tag {term!r} needs an actual user or applied adopted-source rendering basis '
+                                 'bound to its positive prompt expression')

@@ -106,7 +106,8 @@
         },
         {
           "term": "clean lineart",
-          "description": "A quality or finish word; on tag surfaces it nudges rendering toward the named property and carries no subject."
+          "description": "A quality or finish word; on tag surfaces it nudges rendering toward the named property and carries no subject.",
+          "prompt_role": "rendering-treatment"
         },
         {
           "term": "color harmony",
@@ -288,7 +289,8 @@
         },
         {
           "term": "official style",
-          "description": "Fan art in the official manner; a lift like official art with less stray text."
+          "description": "Fan art in the official manner; a lift like official art with less stray text.",
+          "prompt_role": "rendering-treatment"
         },
         {
           "term": "old",
@@ -3779,7 +3781,8 @@
           "description": "The background out of focus so the subject separates from it.",
           "aliases": [
             "background_blur"
-          ]
+          ],
+          "prompt_role": "depiction"
         },
         {
           "term": "background focus",
@@ -5311,7 +5314,8 @@
           ],
           "usage_notes": [
             "Source: https://e621.net/wiki_pages/model_sheet; e621 aliases character_sheet to model_sheet."
-          ]
+          ],
+          "prompt_role": "depiction"
         },
         {
           "term": "photography",
@@ -18431,7 +18435,8 @@
         {
           "term": "detailed face",
           "description": "The face renders with crisp high-resolution features, sharp eyes, and defined skin texture.",
-          "part": "face"
+          "part": "face",
+          "prompt_role": "partial-detail"
         },
         {
           "term": "dirty face",
@@ -20894,7 +20899,8 @@
         {
           "term": "detailed eyes",
           "description": "Eyes drawn with layered iris rings, catchlights, individual lashes and fine shadow around the socket.",
-          "part": "eyes"
+          "part": "eyes",
+          "prompt_role": "partial-detail"
         },
         {
           "term": "diamond-shaped pupils",
@@ -62196,7 +62202,8 @@
         },
         {
           "term": "3D render",
-          "description": "Generic cue steering the whole image toward a rendered 3D medium."
+          "description": "Generic cue steering the whole image toward a rendered 3D medium.",
+          "prompt_role": "rendering-treatment"
         },
         {
           "term": "OC renderer",
@@ -62351,7 +62358,8 @@
         },
         {
           "term": "octane render",
-          "description": "A renderer-name cue associated with clean glossy high-detail 3D output."
+          "description": "A renderer-name cue associated with clean glossy high-detail 3D output.",
+          "prompt_role": "rendering-treatment"
         },
         {
           "term": "pixar style render",
@@ -63972,7 +63980,8 @@
         },
         {
           "term": "motion lines",
-          "description": "Comic motion lines, often in odd places."
+          "description": "Comic motion lines, often in odd places.",
+          "prompt_role": "motion-notation"
         },
         {
           "term": "muted color",

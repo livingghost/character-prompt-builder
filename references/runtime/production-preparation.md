@@ -38,7 +38,9 @@ Each call may name `-` for one of these JSON options, which then reads standard 
 Except for `--changes-file`, the bytes read are kept as `production/runs/RUN/objects/SHA256`, and that path is the recorded evidence.
 `authority-import` keeps them as `production/objects/SHA256`.
 `--task` names a file. On `capture` and `receive-external`, `--artifact` also names a file; it does not read standard input. On `draft-inputs`, `--artifact` instead selects the new task's artifact kind, such as `text` or `image`.
-Every `--out` names a new file; an existing one gives `OUTPUT_ALREADY_EXISTS`.
+Output drafts name a new file; an existing one gives `OUTPUT_ALREADY_EXISTS`.
+`draft-initial-authority --out` instead opens that exact task declaration for
+continuation and preserves its existing authored bytes.
 
 `check` returns a compilation report (`schemas/authoring/production-compilation-report.schema.json`) with `run: null`.
 Its execution plan also has a null `run`.
@@ -215,6 +217,10 @@ A synthetic studio with nothing to clean prints:
 `recover-publication` registers an intact publication left between file storage and database registration, without compiling or sending.
 It verifies the envelope, source snapshots, consumer and fixed runtime first.
 It keeps the current authority and imports no grant from the recovered input.
+For a split candidate set, advance the saved plan to recover the original
+child publications. Recovery compares their recorded choices and quantities
+with the saved reservation, then registers the same files under each child ID.
+To recover one child directly, use that child run ID from status.
 Run `status` afterward to see the execution requirements.
 Diagnostic log cleanup is a separate operation, described in [Operation diagnostics](operation-logs.md).
 Neither cleanup deletes a formal request, result, review or authorization.

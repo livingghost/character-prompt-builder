@@ -209,8 +209,11 @@ class RetargetTests(unittest.TestCase):
         argv = list(selected['argv'])
         self.assertEqual(argv[argv.index('--from') + 1], self.run)
         self.assertIn('--prepare', argv)
-        for option in ('--state-file', '--cache-dir', '--managed-root', '--pack-root'):
+        for option in ('--state-file', '--cache-dir', '--managed-root'):
             self.assertEqual(argv[argv.index(option) + 1], runtime[runtime.index(option) + 1])
+        self.assertEqual([argv[index + 1] for index, option in enumerate(argv)
+                          if option == '--discovery-root'],
+                         [str(path.resolve()) for path in settings.roots])
         reason = 'Compare the explicitly selected alternate synthetic interface while retaining the source brief.'
         argv[argv.index('--reason') + 1] = reason
         child = invoke(argv)

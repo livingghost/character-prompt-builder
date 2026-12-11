@@ -852,8 +852,7 @@ class ProductionOperationTests(unittest.TestCase):
         fixtures.write(self.root/'provider-task-list.txt', 'Synthetic provider task export: no task with this identifier.\n')
         actor = store.authority(self.root, workflow.load_run(self.root, run)[1]['task']['task_id'])['issuer']
         statement.update(actor=actor, reason='The provider task list holds no task for this request.',
-                         evidence={'path': 'provider-task-list.txt', 'locator': 'whole export',
-                                   'sha256': c.sha256_file(self.root/'provider-task-list.txt')})
+                         evidence=[{'path': 'provider-task-list.txt', 'locator': 'whole export'}])
         fixtures.write(self.root/'outcome.json', statement)
         execution.resume(self.root, run, outcome_file='outcome.json')
         self.assertFalse(ops._run_has_unresolved_external_effect(self.root, run))

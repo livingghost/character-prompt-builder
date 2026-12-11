@@ -2258,8 +2258,8 @@ class LeftOutPackWarningTests(unittest.TestCase):
                 os.path.abspath(sys.executable), str(folder / "core/scripts/pack_cli.py"),
                 "--state-file", str(folder / "state.json"), "--cache-dir", str(folder / "cache"),
                 "--managed-root", str(folder / "managed"),
-                "--pack-root", str(folder / "core/packs"),
-                "--pack-root", str(folder / "managed"), "disable", broken,
+                "--discovery-root", str(folder / "core/packs"),
+                "--discovery-root", str(folder / "managed"), "disable", broken,
             ]
             shown_command = subprocess.list2cmdline(command_argv) if os.name == "nt" else shlex.join(command_argv)
             warning_prefix = (

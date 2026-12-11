@@ -4,7 +4,9 @@ Execute one exact prepared input under its actual authority. The operation reade
 
 ## Execute the prepared request
 
-When the selected model requires exact principal approval, show each complete prepared request and obtain the actual user's instruction covering its text, target, rating, settings, media and count. Run `draft-principal-approval` for that dispatcher or external image run using the actual instruction file. Complete the approval only when the instruction covers that request, then select its saved document as `principal_approval` in the submission decision. A delegated case can be required by the current grant and still needs this exact approval. New prepared inputs have their own identity and approval.
+Inspect the complete prepared request under the actual user's current authority. Both dispatcher and external image work use the grant's `request_scope`: a delegated case requires its scope and review assessments; an individual request without delegated scope requires its principal approval. Apply the instruction already supplied, including authorized revisions and continuation. A model selection supplies no additional permission or approval requirement. Ask for an instruction only when the requested operation is outside the actual authority.
+
+For an individual approval, select the already recorded actual instruction by path and locator as `principal_approval`; its bytes and this prepared request are pinned together. No new conversation or structured form is required when that instruction already covers the request. `draft-principal-approval` is an optional structured record of the same instruction with this run's text, target, rating, settings, media and count. Complete that record only within the instruction's scope. A changed input obtains a new prepared identity and is assessed against the current grant. It does not inherit a prior request's exact approval or discard an applicable delegation.
 
 ```text
 python scripts/production_workflow.py draft-execution --root STUDIO --run RUN --out decisions.json
@@ -14,7 +16,7 @@ python scripts/production_workflow.py execute --root STUDIO --run RUN --decision
 The saved draft follows `schemas/authoring/production-execution-decisions.schema.json`.
 The command response keeps that editing document under `choices`, alongside
 `authorization_requirements`, current `authority` and an unapproved
-`request_scope_template` when the prepared dispatcher request supports one.
+`request_scope_template` for a prepared dispatcher or external image request.
 Only `choices` is written to `--out`. The returned execute action names that
 exact file.
 
@@ -43,10 +45,19 @@ It contains the generated run and input identities, with one compact entry in `d
 
 Use the `workspace --phase input` view to read the complete model-facing input without the assessment basis, then `workspace --phase decision` to compare that reading with the commission, source roles, current authority and request-review requirements. These views gather material already needed for the decision; they add no approval or read-completion event. Read only context that is missing from the active session. Complete the reasons, stop-condition assessments and final-request assessment from actual evidence.
 The decision summary keeps every criterion and current stop condition, relevant
-grants, operation targets and exact captured source locations. The sealed input
+grants, operation targets and exact captured source locations. Workspace `reading.read_action` opens the complete current operation scope.
+Pass `--reading-context ID` to `workspace` while its earlier bodies remain in
+the same live context; use `--fresh-context` after compaction or a handoff.
+Returned actions carry that selection and display bounded original text.
+Follow their pages through the reading record. The workspace summary shows the selected document and section counts
+and locates the exact index in the complete report. The sealed input
 has its own executable read action, so this view does not repeat its request
-payload inside every operation. Read source originals at their saved paths;
-`--view full` exposes all retained relationships and authority alternatives.
+payload inside every operation. The prompt check shows its state, syntax,
+findings, unmatched terms and vocabulary counts. Use `full_report_action` and
+the `prompt_check.full_report` location for the complete channels, findings,
+dictionary meanings and selected vocabulary. Read source originals at their
+saved paths; `--view full` exposes all retained relationships and authority
+alternatives.
 [Production permissions](production-permissions.md#authorization-and-execution-records) describes each authorization and its `request_decision`.
 For the `rendition_review`, first reconstruct the artifact and depicted
 situation from the sealed prompt fields, supported controls and actual supplied
@@ -111,3 +122,10 @@ Sheet batching uses the same commands and statuses. [Sheet fills](sheet-fill-wor
 ## Knowledge for a prepared execution
 
 Execute the saved request against its complete commission, selected source material, criteria and authority. The execution reader retains permission, input interpretation, reference transport, submission, capture and recovery knowledge. Selected specialist sections retain the subject, performance and construction judgments needed to assess that input. New species designs, alternative conceptions and construction examples belong to an editable input. Reopen authoring when that judgment requires a change; its current reading supplies the complete applicable creation knowledge. A deferred body is not recorded as read. Image observation and review retain their own scopes.
+
+Use `workspace.saved_knowledge` to locate the prepared model edition. Dispatcher
+requests expose the saved target and selected offering. External requests expose
+`model_evidence` and, when present, `request_schema` at their retained object paths,
+with their source locations and selected target. Read these saved sources to
+interpret the exact request; selecting a current catalog model does not replace
+its captured evidence.

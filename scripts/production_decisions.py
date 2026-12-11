@@ -75,21 +75,22 @@ def draft(root: Path, run: str, grant: str | None = None) -> dict:
             'authorization_requirements': requirements,
             'authority': store.authority_snapshot(root, prepared['task']['task_id'], held,
                                                   source_path=prepared['task'].get('authority'), run=run),
-            'request_scope_template': production_request.delegation_template(prepared, plan['operations'], authority)}
+            'request_scope_template': production_request.delegation_template(prepared, plan['operations'], authority,
+                                                                            consumer=loaded.consumer)}
     if prepared['task']['execution'] == 'external' and loaded.consumer.get('image_input') is not None:
         from image_input import external_delivery
         result['host_request'] = external_delivery(loaded.consumer['image_input'],
             run_directory=loaded.directory, read_object=loaded.evidence.read)
-        if any('principal_approval' in row.get('request_decision', {}) for row in decisions):
-            result['principal_approval_required'] = True
+    submit = next((row for row in decisions if row['operation'] == 'submit' and 'request_decision' in row), None)
+    selected = next((row for row in (authority or {}).get('grants', [])
+                     if submit is not None and row['id'] == submit['grant']), None)
+    if selected is not None:
+        result['principal_approval_required'] = selected['request_scope'] is None
+        if result['principal_approval_required']:
             result['principal_approval_action'] = (
-                'Use draft-principal-approval with the actual user instruction for this exact request. '
-                'Complete and select its saved approval only when the user authorized these inputs.')
-    elif any(intent['payload'].get('require_principal_approval') for intent in plan['operations']):
-        result['principal_approval_required'] = True
-        result['principal_approval_action'] = (
-            'Use draft-principal-approval with the actual user instruction for this exact request. '
-            'Complete and select its saved approval only when the user authorized these inputs.')
+                'Use the actual instruction already supplied for this task. If it delegates this request, '
+                'record its request scope in the current authority. Otherwise select its exact-request approval; '
+                'draft-principal-approval retains that individual instruction. Ask only for uncovered authority.')
     return result
 
 
@@ -116,7 +117,7 @@ def stop_assessments(shared: list[dict], individual: list[dict]) -> list[dict]:
     return list(result.values())
 
 
-def _request_decision(root: Path, request: dict, choice: dict, authority: dict) -> dict:
+def _request_decision(root: Path, request: dict, choice: dict, authority: store.CurrentAuthority) -> dict:
     """Bind supplied judgments and explicitly selected approval evidence to this exact request."""
     from production_request import assessment_source
     result = request['request_decision']
@@ -134,13 +135,14 @@ def _request_decision(root: Path, request: dict, choice: dict, authority: dict) 
         for assessment in choice['assessments']:
             c.exact(assessment, {'criterion', 'conclusion', 'reason'}, 'scope assessment choices')
             result['assessments'].append({**copy.deepcopy(assessment),
-                                          'request_sha256': request['payload']['request_sha256']})
+                'request_sha256': request['payload'].get('external_request_sha256',
+                                                        request['payload'].get('request_sha256'))})
     if 'principal_approval' in result:
         approval = choice['principal_approval']
         if approval is not None:
             c.exact(approval, {'path', 'locator'}, 'selected principal approval')
             result['principal_approval'] = assessment_source(root, request['payload'],
-                principal=authority['issuer'], path=approval['path'], locator=approval['locator'])
+                authority=authority, path=approval['path'], locator=approval['locator'])
     return result
 
 
@@ -182,7 +184,7 @@ def expand(root: Path, run: str, choices: dict, loaded, authority) -> list[dict]
         request['stop_assessments'] = stop_assessments(choices['shared_stop_assessments'],
                                                       choice['additional_stop_assessments'])
         if 'request_decision' in request:
-            request['request_decision'] = _request_decision(root, request, choice['request_decision'], authority.document)
+            request['request_decision'] = _request_decision(root, request, choice['request_decision'], authority)
         result.append(request)
     return result
 

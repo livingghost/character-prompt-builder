@@ -101,6 +101,29 @@ A transport may also define these names; check() refuses one with the wrong type
         An unknown deletion is reconciled without sending it again. These
         three methods form one complete optional cleanup capability.
 
+    external_host_fields(model, offering, schema) -> dict | None
+        Map the selected offering to native arguments for a host tool. A null
+        result leaves field mapping to the authored external interface.
+
+    prepare_external_task(request) -> Any
+        Bind the provider's task identity to the prepared external request.
+        The host sends those arguments once. This function performs no call.
+
+    external_schema_parameters(request, schema) -> Any
+        Project the prepared arguments through the acquired model schema.
+
+    editable_external_request(request) -> Any
+        Project authored controls without the managed identity of a prior call.
+
+    external_recovery(request) -> dict
+        Verify the saved identity and derive the host tool and arguments for
+        a read-only lookup of the same call. Do not invoke that tool.
+
+    external_response(document, *, request) -> Any
+        Bind the actual response to the prepared request and expose the native
+        result fields to selectors. Leave the saved response bytes intact.
+        These five methods form one complete optional host-call capability.
+
     CREDENTIAL_FREE
         True for a transport that reaches no network and reads no credential.
         execute and resume then read no key; every other transport gets the
@@ -176,12 +199,32 @@ NAMES: dict[str, tuple[Callable[[Any], bool], str]] = {
 }
 
 # Names a transport may define, with the same test and words.
+HOST_CALL = ('prepare_external_task', 'external_schema_parameters', 'editable_external_request',
+             'external_recovery', 'external_response')
+
+
 OPTIONAL: dict[str, tuple[Callable[[Any], bool], str]] = {
     "prepare_delete": (callable, "a function"),
     "send_delete": (callable, "a function"),
     "lookup_delete": (callable, "a function"),
+    "external_host_fields": (callable, "a function"),
+    **{name: (callable, "a function") for name in HOST_CALL},
     "CREDENTIAL_FREE": (lambda value: type(value) is bool, "a boolean"),
 }
+
+def supports_host_call(module: Any) -> bool:
+    """Whether an adapter owns the complete external host call lifecycle."""
+    return all(callable(getattr(module, name, None)) for name in HOST_CALL)
+
+
+def host_lookup(transport: Any, request: Any) -> dict:
+    """Verify the lookup instruction from an adapter selected at preparation."""
+    lookup = transport.external_recovery(request)
+    if not isinstance(lookup, dict) or set(lookup) != {'tool', 'arguments'}:
+        raise ValueError('the external host lookup requires a tool and its arguments')
+    if not isinstance(lookup['tool'], str) or not lookup['tool'].strip() or not isinstance(lookup['arguments'], dict):
+        raise ValueError('the external host lookup requires a tool name and an argument object')
+    return lookup
 
 
 def check(module: Any) -> Any:
@@ -203,6 +246,9 @@ def check(module: Any) -> Any:
     if any(hasattr(module, name) for name in cleanup):
         problems.extend(name + ' is missing from the cleanup capability'
                         for name in cleanup if not hasattr(module, name))
+    if any(hasattr(module, name) for name in HOST_CALL):
+        problems.extend(name + ' is missing from the host-call capability'
+                        for name in HOST_CALL if not hasattr(module, name))
     if problems:
         label = getattr(module, "__name__", "the transport")
         raise ValueError(f"{label} does not meet the transport contract in scripts/transport_contract.py: "

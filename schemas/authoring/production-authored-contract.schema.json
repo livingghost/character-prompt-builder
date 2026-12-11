@@ -31,6 +31,37 @@
       "additionalProperties": false
     },
     "prompt_field": {"$ref": "#/$defs/field"},
+    "rendering": {
+      "description": "An explicitly commissioned rendering treatment and its exact expression in the positive prompt.",
+      "type": "object",
+      "required": ["selection", "prompt_expression"],
+      "properties": {
+        "selection": {
+          "type": "object",
+          "required": ["basis"],
+          "properties": {
+            "basis": {"$ref": "render-intent.schema.json#/properties/selection/properties/basis"}
+          },
+          "additionalProperties": false
+        },
+        "prompt_expression": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "recommendation_exclusions": {
+      "description": "Explicit user exclusions from the selected model's complete recommendation.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["field", "text", "quote"],
+        "properties": {
+          "field": {"enum": ["recommended_positive_prompt", "recommended_negative_prompt"]},
+          "text": {"type": "string", "minLength": 1},
+          "quote": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": false
+      }
+    },
     "negative": {
       "type": ["object", "null"],
       "properties": {

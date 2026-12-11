@@ -54,16 +54,16 @@ class InputPreflightTests(unittest.TestCase):
         self.assertFalse((self.root / 'work/other').exists())
 
     def test_inspection_carries_the_supplied_context_only_to_returned_actions(self):
-        from production_cli_arguments import add_input_arguments
-        parser = argparse.ArgumentParser()
-        add_input_arguments(parser.add_subparsers(dest='command', required=True))
         context = 'a' * 32
-        args = parser.parse_args(['inspect-inputs', '--root', str(self.root), '--reading-context', context])
         read = ['/python', '/skill/scripts/execution_routes.py', 'read', 'generation']
         report = {'next_actions': [{'argv': read, 'operation': 'read'}],
                   'fresh_context_action': {'argv': read, 'operation': 'read'}}
         with patch.object(production_inputs, 'inspect_inputs', return_value=report):
-            result = production_inputs.command(args, parser)
+            invocation = fixtures.run_entrypoint([sys.executable,
+                str(production_inputs.ROOT / 'scripts/production_workflow.py'), 'inspect-inputs',
+                '--root', str(self.root), '--reading-context', context, '--view', 'full'], cwd=self.root)
+        self.assertEqual(invocation.returncode, 0, invocation.stdout + invocation.stderr)
+        result = json.loads(invocation.stdout)
         self.assertEqual(result['next_actions'][0]['argv'][-2:], ['--reading-context', context])
         self.assertIn('--fresh-context', result['fresh_context_action']['argv'])
         self.assertEqual(result['reading_context']['id'], context)
@@ -109,6 +109,108 @@ class InputPreflightTests(unittest.TestCase):
         self.assertIsNone(report['repair_owner']['file'])
         self.assertEqual(report['preservation']['historical_run'], 'retained unchanged')
         self.assertNotIn('--from-run', report['repair_action']['argv'])
+
+    def test_initial_draft_validates_choices_before_opening_explicit_work(self):
+        root = self.root / 'new-studio'
+        root.mkdir()
+        (root / 'request.txt').write_text('A patient traveler holding a cup.', encoding='utf-8')
+        with self.assertRaises(ProductionError) as missing:
+            production_inputs.draft_inputs(root, None, 'work/missing-route', operation='compose',
+                artifact='image', execution='external', new_task='Draw the traveler.',
+                request_file='request.txt')
+        report = missing.exception.diagnostic.as_dict()
+        self.assertEqual(report['cause'], 'missing-route-selection')
+        self.assertEqual(report['repair_owner'], {'kind': 'invocation', 'option': '--route'})
+        self.assertIn('generation', report['available_routes'])
+        self.assertEqual(report['repair_action']['unanswered_selections'], ['route'])
+        self.assertIn('--new-task', report['repair_action']['argv'])
+        self.assertIn('request.txt', report['repair_action']['argv'])
+        self.assertIsNone(work_ledger.read_current(root))
+        self.assertFalse((root / 'work/missing-route').exists())
+        with self.assertRaises(ValueError):
+            production_inputs.draft_inputs(root, None, 'work/refused', operation='compose',
+                route='not-a-route', artifact='image', execution='external',
+                new_task='Draw the traveler.', request_file='request.txt')
+        self.assertIsNone(work_ledger.read_current(root))
+        self.assertFalse((root / 'work/refused').exists())
+        result = production_inputs.draft_inputs(root, None, 'work/initial', operation='compose',
+            route='generation', artifact='image', execution='external',
+            new_task='Draw the traveler.', request_file='request.txt')
+        task = work_ledger.read_current(root)
+        choices = c.load(root / result['choices_file'])
+        self.assertEqual(choices['authoring']['task']['task_id'], task['task_id'])
+        self.assertEqual(task['goal'], 'Draw the traveler.')
+        self.assertEqual(choices['authoring']['task']['artifact'], 'image')
+        self.assertEqual(choices['authoring']['task']['execution'], 'external')
+        self.assertFalse((root / 'production/records.sqlite3').exists())
+        before = c.encoded(task)
+        with self.assertRaises(ProductionError) as caught:
+            production_inputs.draft_inputs(root, None, 'work/conflict', operation='compose',
+                route='generation', artifact='image', execution='external',
+                new_task='Draw a different traveler.', request_file='request.txt')
+        self.assertEqual(caught.exception.diagnostic.code, 'WORK_TASK_ALREADY_OPEN')
+        self.assertEqual(c.encoded(work_ledger.read_current(root)), before)
+        self.assertFalse((root / 'work/conflict').exists())
+
+    def test_work_ledger_file_repairs_the_selector_without_rewriting_its_owner(self):
+        selected = work_ledger.task_path(self.root, self.task['task_id'])
+        relative = selected.relative_to(self.root).as_posix()
+        before = selected.read_bytes()
+        (self.root / 'request.txt').write_text('A quiet traveler beside a window.', encoding='utf-8')
+        with self.assertRaises(ProductionError) as caught:
+            production_inputs.draft_inputs(self.root, relative, 'work/wrong-owner', operation='compose',
+                route='generation', artifact='image', execution='external',
+                request_file='request.txt', stage='definition')
+        report = caught.exception.diagnostic.as_dict()
+        self.assertEqual(report['cause'], 'wrong-input-owner')
+        self.assertEqual(report['repair_owner'], {'kind': 'invocation', 'option': '--task'})
+        action = report['repair_action']
+        self.assertNotIn('--task', action['argv'])
+        for option, value in [('route', 'generation'), ('artifact', 'image'), ('execution', 'external'),
+                              ('task-id', self.task['task_id']), ('request-file', 'request.txt')]:
+            self.assertEqual(action['argv'][action['argv'].index('--' + option) + 1], value)
+        self.assertFalse(action['requires_author_input'])
+        repaired = fixtures.run_entrypoint(action['argv'], cwd=self.root)
+        self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+        choices = c.load(self.root / json.loads(repaired.stdout)['choices_file'])
+        self.assertEqual(choices['authoring']['task']['artifact'], 'image')
+        self.assertEqual(choices['authoring']['task']['execution'], 'external')
+        self.assertEqual(selected.read_bytes(), before)
+        self.assertFalse((self.root / 'work/wrong-owner').exists())
+
+        for work_selection in ({'task_id': '11111111-1111-4111-8111-111111111111'},
+                               {'new_task': 'Draw another traveler.'}):
+            with self.subTest(work_selection=work_selection):
+                with self.assertRaises(ProductionError) as explicit:
+                    production_inputs.draft_inputs(self.root, relative, 'work/explicit-owner',
+                        operation='compose', route='generation', artifact='image', execution='external',
+                        request_file='request.txt', **work_selection)
+                diagnostic = explicit.exception.diagnostic.as_dict()
+                argv = diagnostic['repair_action']['argv']
+                key, value = next(iter(work_selection.items()))
+                option = '--' + key.replace('_', '-')
+                self.assertEqual(argv[argv.index(option) + 1], value)
+                if key == 'new_task':
+                    self.assertNotIn('--task-id', argv)
+                self.assertEqual(selected.read_bytes(), before)
+
+    def test_rebuild_retains_declared_target_and_marks_only_unknown_selections(self):
+        runtime = {'state-file': '/selected/state.json', 'cache-dir': '/selected/cache',
+                   'managed-root': '/selected/packs', 'pack-root': ['/selected/source']}
+        selected = {'artifact': 'image', 'execution': 'external', 'model': 'selected-model',
+                    'service': 'selected-service', 'request-file': 'request.txt', 'feature': ['vocabulary']}
+        with self.assertRaises(ProductionError) as caught:
+            preflight.require_shape({}, schema_path=preflight.TASK_SCHEMA, file='incomplete.json',
+                root=self.root, operation='draft-inputs', selections=selected, runtime_arguments=runtime)
+        action = caught.exception.diagnostic.as_dict()['repair_action']
+        self.assertTrue(action['requires_author_input'])
+        self.assertEqual(action['unanswered_selections'], ['route'])
+        for option, value in {**selected, **runtime}.items():
+            expected = value[0] if isinstance(value, list) else value
+            self.assertEqual(action['argv'][action['argv'].index('--' + option) + 1], expected)
+        self.assertNotIn('prompt-only', action['argv'])
+        self.assertNotIn('authored', action['argv'])
+        self.assertIn('<route>', action['argv'])
 
     def test_public_cli_serializes_nested_schema_repairs_in_full_and_summary(self):
         cli = Path(__file__).with_name('production_workflow.py')

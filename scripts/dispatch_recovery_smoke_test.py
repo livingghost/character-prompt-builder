@@ -934,8 +934,7 @@ class SecondServiceTests(unittest.TestCase):
         cases.write(self.root/'provider-task-list.txt','Synthetic provider task export: no task with this identifier.\n')
         authority=store.authority(self.root,workflow.load_run(self.root,self.run)[1]['task']['task_id'])
         statement.update(actor=authority['issuer'],reason='The provider task list holds no task for this request.',
-                         evidence={'path':'provider-task-list.txt','locator':'whole export',
-                                   'sha256':c.sha256_file(self.root/'provider-task-list.txt')})
+                         evidence=[{'path':'provider-task-list.txt','locator':'whole export'}])
         cases.write(self.root/'outcome.json',statement)
         settled=execution.resume(self.root,self.run,outcome_file='outcome.json')['runs'][0]
         self.assertEqual((settled['submission'],settled['next_action']['command']),('not_executed','repeat'))

@@ -1479,7 +1479,8 @@ def require_valid(report: PackValidation) -> PackValidation:
 
 def default_settings(
     *,
-    extra_roots: Sequence[Path] = (),
+    extra_roots: Sequence[str | Path] = (),
+    discovery_roots: Sequence[str | Path] | None = None,
     state_file: Path | None = None,
     cache_dir: Path | None = None,
     managed_root: Path | None = None,
@@ -1501,12 +1502,13 @@ def default_settings(
     # Personal packs live beside the state, outside the Skill directory, so a
     # Skill update that replaces its own packs/ leaves them in place.
     managed = (managed_root or resolved_state_file.parent / "packs").resolve()
-    roots: list[Path] = [ROOT / "packs", managed]
-    roots.extend(Path(value) for value in extra_roots)
+    if discovery_roots is not None and extra_roots:
+        raise PackError("Select additional pack roots or a complete discovery root list.")
+    roots = discovery_roots if discovery_roots is not None else (ROOT / "packs", managed, *extra_roots)
     unique: list[Path] = []
     seen: set[str] = set()
     for root in roots:
-        resolved = root.resolve()
+        resolved = Path(root).resolve()
         key = os.path.normcase(str(resolved))
         if key not in seen:
             seen.add(key)
@@ -1557,10 +1559,11 @@ def _under_state_lock(operation):
 def pack_runtime_arguments(
     settings: runtime_paths.PackSettings, *, pack_roots: Sequence[Path] | None = None,
 ) -> list[str]:
-    """Reproduce the selected runtime, including every explicit discovery root."""
+    """Use exact discovery roots by default, or explicit additions to the receiving installation."""
     roots = settings.roots if pack_roots is None else pack_roots
     return runtime_paths.selection_arguments(settings.state_file.resolve(), settings.cache_dir.resolve(),
-                                            settings.managed_root.resolve(), (root.resolve() for root in roots))
+                                            settings.managed_root.resolve(), (root.resolve() for root in roots),
+                                            resolved=pack_roots is None)
 
 
 def pack_cli_command(settings: runtime_paths.PackSettings) -> str:

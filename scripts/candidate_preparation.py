@@ -11,6 +11,8 @@ from pathlib import Path
 
 import candidate_quantity as quantity
 import execution_contract as c
+from production_diagnostics import ProductionError
+import read_context
 import request_contract as rc
 
 
@@ -88,10 +90,34 @@ def apply_child(projected: dict, plan: dict, child: dict) -> dict:
     return record
 
 
-def _source_dependencies(compiled) -> list[dict]:
+def _source_dependencies(prepared) -> list[dict]:
     return [{key: item[key] for key in ('space', 'path', 'sha256')}
-            for item in compiled.prepared['dependencies']
+            for item in prepared['dependencies']
             if item['space'] in {'studio', 'absolute'}]
+
+
+def _child_publication(root: Path, manifest: dict, child: dict, *, recover: bool):
+    """Read the selected child and finish its own published registration when requested."""
+    from production_compiler import recover_publication, require_publication_authoring
+    from production_operations import read_run
+
+    run = child['run']
+    expected = {'choices_ref': manifest['choices'],
+                'quantity': {**manifest['quantity_plan'], 'selected_child': child}}
+    try:
+        loaded = read_run(root, run)
+    except ProductionError as exc:
+        if exc.diagnostic.code != 'RUN_NOT_REGISTERED':
+            raise
+        if not recover:
+            raise ProductionError('RUN_NOT_REGISTERED',
+                'This reserved candidate child was published and its registration remains pending.',
+                phase='publication-recovery', run=run, candidate_set=manifest['set_id'],
+                required_action=f'Run recover-publication --run {run}, then continue the saved plan.') from exc
+        recover_publication(root, run, expected_authoring=expected)
+        return read_run(root, run)
+    require_publication_authoring(loaded.prepared, expected)
+    return loaded
 
 
 def prepare_partition(root: Path, choices: str, plan: dict, *, identity: str, source_ref: dict | None = None) -> dict:
@@ -123,23 +149,15 @@ def prepare_partition(root: Path, choices: str, plan: dict, *, identity: str, so
     for child in manifest['children']:
         directory = operations.run_dir(root, child['run'], exists=False)
         if directory.exists():
-            try:
-                loaded = operations.read_run(root, child['run'])
-            except ValueError:
-                compiler.recover_publication(root, child['run'])
-                loaded = operations.read_run(root, child['run'])
-            held = loaded.prepared.get('authoring') or {}
-            if held.get('choices_ref') != choices_ref or (held.get('quantity') or {}).get('selected_child') != child:
-                raise ValueError('reserved child belongs to different candidate inputs')
-            current = [{'space': item['space'], 'path': item['path'], 'sha256': item['sha256']}
-                       for item in loaded.prepared['dependencies'] if item['space'] in {'studio', 'absolute'}]
+            loaded = _child_publication(root, manifest, child, recover=True)
+            current = _source_dependencies(loaded.prepared)
             completed.append({'run': child['run'], 'recovered': True})
         else:
             compiled = inputs.compile_choices(root, choices, persist=True, identity=child['run'],
                                               quantity_child=child)
             if not compiled.report.get('publishable'):
                 raise CompilationError(compiled.report)
-            current = _source_dependencies(compiled)
+            current = _source_dependencies(compiled.prepared)
             compiled_children.append(compiled)
         if dependency_basis is not None and current != dependency_basis:
             raise ValueError('candidate children acquired different source bytes; retain published children and prepare changed work separately')
@@ -159,6 +177,7 @@ def prepare_partition(root: Path, choices: str, plan: dict, *, identity: str, so
     return result
 
 
+@read_context.operation
 def recover_partition(root: Path, identity: str, *, prepare_missing: bool = True) -> dict:
     """Read the saved set; complete missing preparation without resending images."""
     import production_operations as operations
@@ -176,13 +195,7 @@ def recover_partition(root: Path, identity: str, *, prepare_missing: bool = True
         if not operations.run_dir(root, child['run'], exists=False).exists():
             missing = True
             continue
-        loaded = operations.read_run(root, child['run'])
-        held = loaded.prepared.get('authoring') or {}
-        quantity_record = held.get('quantity') or {}
-        if held.get('choices_ref') != manifest['choices'] or quantity_record.get('selected_child') != child:
-            raise ValueError('candidate-set manifest differs from its retained child input')
-        if {key: quantity_record.get(key) for key in plan} != plan:
-            raise ValueError('candidate-set quantities differ from their prepared owner')
+        _child_publication(root, manifest, child, recover=prepare_missing)
     if missing:
         if not prepare_missing:
             raise ValueError('candidate-set still has unprepared children')

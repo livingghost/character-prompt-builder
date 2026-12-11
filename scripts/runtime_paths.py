@@ -6,11 +6,21 @@ from pathlib import Path
 from collections.abc import Iterable
 
 
-def selection_arguments(state_file, cache_dir, managed_root, pack_roots: Iterable) -> list[str]:
-    """Format resolved pack locations for another invocation."""
-    arguments = ['--state-file', str(state_file), '--cache-dir', str(cache_dir), '--managed-root', str(managed_root)]
-    for root in pack_roots:
-        arguments.extend(('--pack-root', str(root)))
+def selection_options(state_file, cache_dir, managed_root, pack_roots: Iterable, *,
+                      resolved: bool = False) -> dict:
+    """Export the root selection without changing how the receiving command resolves it."""
+    option = 'discovery-root' if resolved else 'pack-root'
+    return {'state-file': str(state_file), 'cache-dir': str(cache_dir), 'managed-root': str(managed_root),
+            option: [str(root) for root in pack_roots]}
+
+
+def selection_arguments(state_file, cache_dir, managed_root, pack_roots: Iterable, *,
+                        resolved: bool = False) -> list[str]:
+    selection = selection_options(state_file, cache_dir, managed_root, pack_roots, resolved=resolved)
+    arguments = []
+    for option, value in selection.items():
+        for item in value if isinstance(value, list) else [value]:
+            arguments.extend(('--' + option, item))
     return arguments
 
 @dataclass(frozen=True)

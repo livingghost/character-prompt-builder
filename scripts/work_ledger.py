@@ -318,7 +318,8 @@ def record_plan_stage(root: Path, task_id: str, stage: str, plan_id: str, eviden
 
 
 @mutation
-def finish_plan(root: Path, task_id: str, plan_id: str, results: dict, verification: dict) -> dict:
+def finish_plan(root: Path, task_id: str, plan_id: str, results: dict, verification: dict, *,
+                run_finish: dict | None = None) -> dict:
     """Close the exact plan owner after its results and independently planned work."""
     import execution_contract as c
     with ledger_lock(root):
@@ -332,18 +333,23 @@ def finish_plan(root: Path, task_id: str, plan_id: str, results: dict, verificat
         matching = [row for row in read_ledger(root) if row.get('event') == 'finished'
                     and row.get('task_id') == task_id]
         if matching:
-            if len(matching) != 1 or matching[0].get('plan_completion') != proof:
+            if len(matching) != 1:
                 raise ValueError('Work completion already names different exact results.')
-            stamp = matching[0]['at']
+            finished = matching[0]
+            if finished.get('plan_completion') != proof:
+                if run_finish is None or 'plan_completion' in finished:
+                    raise ValueError('Work completion already names different exact results.')
+                _check_run_finish(task, run_finish, matching)
+                if task.get('work_state') == 'completed':
+                    _clear_finished_pointer(root, task_id)
+                    return task
+                _require_finishable_work(task)
         else:
             _require_finishable_work(task)
-            stamp = now()
-            append(root, {'at': stamp, 'task_id': task_id, 'event': 'finished', 'text': task['goal'],
-                          'plan_completion': proof})
-        task.update(work_state='completed', closed_at=stamp, plan_completion=proof)
-        save_task(root, task)
-        _clear_finished_pointer(root, task_id)
-        return task
+            finished = {'at': now(), 'task_id': task_id, 'event': 'finished', 'text': task['goal'],
+                        'plan_completion': proof}
+            append(root, finished)
+        return _save_finished_task(root, task, finished)
 
 
 @mutation
@@ -514,6 +520,17 @@ def _clear_finished_pointer(root: Path, task_id: str) -> None:
             write_current(root, None)
 
 
+def _save_finished_task(root: Path, task: dict, finished: dict) -> dict:
+    """Project the durable finished entry back to its task snapshot."""
+    task.update(work_state='completed', closed_at=finished['at'])
+    for field in ('production_run', 'completion_scope', 'prepared_input', 'plan_completion'):
+        if field in finished:
+            task[field] = finished[field]
+    save_task(root, task)
+    _clear_finished_pointer(root, task['task_id'])
+    return task
+
+
 def _require_finished_steps(task: dict[str, Any]) -> None:
     left = [step for step in task.get("steps") or [] if not step.get("done_at")]
     if left:
@@ -564,13 +581,18 @@ def _finish_journal(root: Path, run: str, task: dict[str, Any], completion: dict
     expected = _finish_identity(run, scope, completion)
     matching = [entry for entry in read_ledger(root) if entry.get('event') == 'finished'
                 and entry.get('task_id') == task['task_id']]
+    _check_run_finish(task, expected, matching)
+    return matching
+
+
+def _check_run_finish(task: dict, expected: dict, matching: list[dict]) -> None:
     fields = ('production_run', 'completion_scope', 'completion_sha256', 'prepared_input')
-    if matching and (len(matching) != 1 or any(matching[0].get(key) != expected.get(key) for key in fields)):
+    if matching and (len(matching) != 1 or 'plan_completion' in matching[0]
+                     or any(matching[0].get(key) != expected.get(key) for key in fields)):
         raise ValueError('task completion journal conflicts with the exact run evidence')
     if task.get('work_state') == 'completed' and (not matching or any(
             task.get(key) != expected.get(key) for key in ('production_run', 'completion_scope', 'prepared_input'))):
         raise ValueError('closed task completion journal conflicts with its saved completion')
-    return matching
 
 
 def finish_state(root: Path, run: str, *, scope: str = 'production-result', loaded=None) -> dict[str, Any]:
@@ -656,12 +678,7 @@ def _finish_verified(root: Path, run: str, *, scope: str) -> dict[str, Any]:
         append(root, finished)
     else:
         finished = matching[0]
-    task.update(work_state='completed', closed_at=finished['at'], production_run=run)
-    if scope == 'prepared-input':
-        task.update(completion_scope=scope, prepared_input=completion)
-    save_task(root, task)
-    _clear_finished_pointer(root, task_id)
-    return task
+    return _save_finished_task(root, task, finished)
 
 
 @mutation

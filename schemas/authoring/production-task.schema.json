@@ -1160,7 +1160,8 @@
             "properties": {
               "production_spec": {},
               "state_graphs": {},
-              "negative_provenance": {}
+              "negative_provenance": {},
+              "continuity": {}
             },
             "additionalProperties": false
           }

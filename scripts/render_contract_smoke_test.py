@@ -718,7 +718,11 @@ class ExternalPackGuidanceTests(unittest.TestCase):
         self.assertEqual(card['readiness']['validation_evidence']['status'], 'required')
         self.assertEqual(card['readiness']['request_check']['status'], 'not-performed')
         argv = row['next_action']['argv']
-        self.assertEqual(argv[-len(self.selectors('extra')):], self.selectors('extra'))
+        resolved = [*self.selectors('extra')[:6],
+            '--discovery-root', str((r.ROOT / 'packs').resolve()),
+            '--discovery-root', str((self.root / 'extra/managed').resolve()),
+            '--discovery-root', str(self.pack.resolve())]
+        self.assertEqual(argv[-len(resolved):], resolved)
         inspected = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
             encoding='utf-8', timeout=60)
         self.assertEqual(inspected.returncode, 0, inspected.stdout + inspected.stderr)

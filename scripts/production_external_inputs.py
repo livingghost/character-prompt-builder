@@ -19,6 +19,10 @@ from production_diagnostics import choice_required
 
 FIELDS = frozenset({'image_input', 'request', 'media_slots', 'source_files', 'source_uploads', 'reference_delivery'})
 REQUEST_FIELDS = ('model_field', 'prompt_field', 'negative_field', 'count_field', 'operation_field')
+LOCAL_TRANSPORT_KEYS = frozenset({'local_file'})
+UPLOADED_TRANSPORT_KEYS = frozenset({'value', 'evidence'})
+TRANSPORT_LOCATION_KEYS = frozenset({'field'})
+UPLOADED_TRANSPORT_OPTIONAL = frozenset({'field', 'uploaded_file'})
 # The section that explains the editable request, its media choices and their upload evidence.
 REQUEST_GUIDE = {'document_path': 'references/runtime/production-external-inputs.md#edit-the-request-and-media-choices'}
 
@@ -27,6 +31,76 @@ def template() -> dict:
     """Leave the model, native interface and real evidence explicitly unselected."""
     return {'image_input': None, 'request': None, 'media_slots': [],
             'source_files': {}, 'source_uploads': [], 'reference_delivery': None}
+
+
+def transport_contract() -> dict:
+    """Describe the editable transport fields owned by this request builder."""
+    return {'validator_source': 'scripts/production_external_inputs.py:build',
+        'representations': [
+            {'required_keys': sorted(LOCAL_TRANSPORT_KEYS), 'optional_keys': sorted(TRANSPORT_LOCATION_KEYS),
+             'template': {'local_file': True}},
+            {'required_keys': sorted(UPLOADED_TRANSPORT_KEYS), 'optional_keys': sorted(UPLOADED_TRANSPORT_OPTIONAL),
+             'template': {'value': None, 'evidence': {'path': None, 'locator': None}, 'uploaded_file': None}}],
+        'field_meaning': 'field is the actual native media path, expressed as object keys and array indices.',
+        'upload_record_owner': 'record-external-upload derives value, evidence and uploaded_file from the actual saved response and pinned carrier.',
+        'remaining_checks': 'The request builder checks actual source bytes, reference scope, provider mappings and upload evidence together.'}
+
+
+def upload_actions(root: Path, choices_path: str, reference: str, carrier: str,
+                   carrier_sha256: str, *, offset: int = 0) -> dict:
+    """Derive exact local actions for an authored carrier and its real response."""
+    from cli_invocation import python_argv, shown
+    c.text(reference, 'external reference id')
+    c.sha(carrier_sha256)
+    response = (Path(choices_path).parent / 'uploads' /
+        (c.content_id({'reference': reference, 'carrier_sha256': carrier_sha256}) + '.json')).as_posix()
+    common = ['--root', str(root), '--choices', choices_path, '--reference', reference,
+              '--carrier', carrier, '--carrier-sha256', carrier_sha256]
+
+    def action(command, arguments, reason):
+        argv = python_argv(Path(__file__).resolve().parents[1] / 'scripts/production_workflow.py',
+                           command, *common, *arguments)
+        return {'operation': command, 'command': command, 'argv': argv, 'shown': shown(argv),
+                'reason': reason, 'external_effect': False}
+
+    return {'reference': reference, 'carrier': carrier, 'carrier_sha256': carrier_sha256,
+        'response_file': response,
+        'payload_action': action('external-upload-payload', ['--offset', str(offset)],
+            'Read the next exact carrier bytes for the selected provider upload.'),
+        'record_action': action('record-external-upload', ['--response', response],
+            'After the actual provider upload, save its unaltered response at response_file and record it with this action.'),
+        'host_step': 'Use the actual upload interface from the selected provider evidence. Save the complete returned response at response_file. The record action derives the returned media value and file bindings.'}
+
+
+def direct_reference_source(choices: dict, reference: dict, index: int) -> dict | None:
+    """Resolve a direct carrier through its existing editable source owner."""
+    if (choices.get('external') or {}).get('reference_delivery') is not None:
+        return None
+    if reference.get('id') == 'upscale-source':
+        return {'file': ((choices.get('authoring') or {}).get('upscale') or {}).get('source'),
+                'choices_pointer': '/authoring/upscale/source'}
+    return {'file': reference.get('file'),
+            'choices_pointer': '/external/image_input/references/' + str(index) + '/file'}
+
+
+def registered_host_fields(target) -> dict | None:
+    """The selected offering's mapping, when the transport supplies one."""
+    mapper = getattr(target.transport, 'external_host_fields', None)
+    if not callable(mapper) or target.offering is None:
+        return None
+    return mapper(target.model, target.offering, target.parameter_schema)
+
+
+def host_output_count(target, fields: dict, request: Any) -> tuple[int, str]:
+    """Resolve the editable native count or the current operation's default."""
+    count_field = fields['count_field']
+    if target.model.get('operation_kind') == 'upscale':
+        return fields['count'], 'upscale'
+    from candidate_quantity import default_count, positive_count
+    if count_field is not None and rc.present(request, count_field):
+        location = 'external.request' + ''.join(f'[{json.dumps(part)}]' for part in count_field)
+        return positive_count(rc.get(request, count_field), label=location), 'native-request'
+    return default_count(requested=None, is_new_generation=True), 'new-generation-default'
 
 
 def derive_host_choices(selection: dict | None, target, out_dir: str, files: dict,
@@ -40,10 +114,7 @@ def derive_host_choices(selection: dict | None, target, out_dir: str, files: dic
     """
     if not isinstance(selection, dict) or isinstance(selection.get('image_input'), str):
         return selection
-    mapper = getattr(target.transport, 'external_host_fields', None)
-    if not callable(mapper) or target.offering is None:
-        return selection
-    fields = mapper(target.model, target.offering, target.parameter_schema)
+    fields = registered_host_fields(target)
     if fields is None:
         return selection
     result = copy.deepcopy(selection)
@@ -62,9 +133,7 @@ def derive_host_choices(selection: dict | None, target, out_dir: str, files: dic
         return result
     media_field = fields.pop('media_field')
     media_array = fields.pop('media_array')
-    if target.model.get('operation_kind', 'generation') != 'upscale':
-        from candidate_quantity import default_count
-        fields['count'] = default_count(requested=None, is_new_generation=True)
+    fields['count'], _ = host_output_count(target, fields, result.get('request'))
     if target.parameter_schema is not None:
         raw = c.encoded(target.parameter_schema)
         name = 'target/provider-schema.json'
@@ -123,13 +192,12 @@ def derive_host_choices(selection: dict | None, target, out_dir: str, files: dic
 
 def restore_host_upscale(choices: dict, saved_plan: dict, saved_request: dict, target) -> None:
     """Reopen an existing mapped upscale from its captured request and image."""
-    mapper = getattr(target.transport, 'external_host_fields', None)
     model = saved_plan.get('model') or {}
-    if (not callable(mapper) or model.get('catalog_status') != 'defined' or
+    if (model.get('catalog_status') != 'defined' or
             c.digest(c.encoded(target.model)) != (model.get('evidence') or {}).get('sha256') or
             target.model.get('operation_kind') != 'upscale'):
         return
-    fields = mapper(target.model, target.offering, target.parameter_schema)
+    fields = registered_host_fields(target)
     saved_external = saved_plan.get('external_request') or {}
     rows = saved_plan.get('references') or []
     mappings = saved_external.get('reference_fields') or []
@@ -194,18 +262,23 @@ def upload_payload(root: Path, choices_path: str, reference: str, carrier_file: 
         raise ValueError('the selected carrier changed while its upload payload was acquired')
     if offset > len(raw):
         raise ValueError('upload chunk offset exceeds the selected carrier size')
-    source = (choices.get('authoring') or {}).get('upscale') or {}
-    original = source.get('source') if reference == 'upscale-source' else rows[0].get('file')
+    source_owner = direct_reference_source(choices, rows[0], plan['references'].index(rows[0]))
+    original = source_owner.get('file') if source_owner is not None else None
     if original is not None and external.get('reference_delivery') is None:
         expected = stable_read(c.local(root, original), original)
         if c.digest(expected) != digest:
             raise ValueError('the carrier differs from the currently selected source image')
     presentation = image_presentation(raw)
     end = min(offset + 49152, len(raw))
+    navigation = upload_actions(root, choices_path, reference, carrier_file, digest)
+    next_action = (upload_actions(root, choices_path, reference, carrier_file, digest,
+                                 offset=end)['payload_action'] if end < len(raw) else None)
     return {'reference': reference, 'carrier': carrier_file, 'carrier_sha256': digest,
             'size': len(raw), 'media_type': presentation['media_type'], 'offset': offset,
             'next_offset': end if end < len(raw) else None,
-            'base64': base64.b64encode(raw[offset:end]).decode('ascii'), 'external_effect': False}
+            'base64': base64.b64encode(raw[offset:end]).decode('ascii'), 'external_effect': False,
+            'next_action': next_action, 'response_file': navigation['response_file'],
+            'record_action': navigation['record_action'], 'host_step': navigation['host_step']}
 
 
 def record_upload(root: Path, choices_path: str, reference: str, carrier_file: str,
@@ -544,6 +617,7 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
     external = selected['external_request']
     external.pop('recommendation_exclusions', None)
     external.pop('authoring_policy', None)
+    external.pop('render_intent', None)
     fields = external.pop('reference_fields')
     references = selected['references']
     if not isinstance(fields, list) or [row['reference'] for row in fields] != [row['id'] for row in references]:
@@ -567,6 +641,9 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
         if external.get(field) is not None:
             unpin(external[field])
     native = copy.deepcopy(request)
+    adapter = image_input.external_transport(plan)
+    if adapter is not None:
+        native = adapter.editable_external_request(native)
     for index, (row, binding) in enumerate(zip(references, fields, strict=True)):
         local = binding.get('local_file') is True
         keys = ('field', 'local_file') if local else ('field', 'value', 'evidence')
@@ -638,6 +715,14 @@ def read_selection(selection: dict, reader, root: Path) -> tuple[dict, dict]:
     choices = draft(existing, reader.json(request_file), prepared=prepared,
         package_root=c.local(root, prepared_path).parent if prepared_path else None, root=root)
     return choices, source
+
+
+def request_source_location(selection: dict, reader, inline_source: dict | None = None) -> dict | None:
+    """Locate the selected native request without adding another saved input owner."""
+    if isinstance(selection.get('image_input'), str):
+        plan = reader.json(reader.select(selection['image_input']))
+        return {'file': plan['external_request']['file'], 'pointer': []}
+    return inline_source
 
 
 def relocate_sources(selection: dict, paths: dict[str, str]) -> dict:
@@ -901,10 +986,14 @@ def _media(request: Any, rows: list[dict], slots: list[list], external: dict) ->
 
 
 def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
-          delivery: bytes, *, derived_files: dict[str, bytes] | None = None) -> tuple[dict[str, bytes], dict]:
+          delivery: bytes, *, derived_files: dict[str, bytes] | None = None,
+          prompt_source: dict | None = None,
+          request_source: dict | None = None) -> tuple[dict[str, bytes], dict]:
     """Build and validate one exact request; leave publication to its caller."""
     root = Path(root)
+    selected_input = selection
     selection, source = read_selection(selection, reader, root)
+    request_source = request_source_location(selected_input, reader, request_source)
     derived_files = dict(derived_files or {})
     generated = {(Path(out_dir) / name).as_posix(): raw for name, raw in derived_files.items()}
     pins = {}
@@ -959,6 +1048,8 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
     if not isinstance(request, (dict, list)):
         raise ValueError('external request controls must be a JSON object or array')
     external = plan['external_request']
+    vocabulary_sources = (image_input.vocabulary_input_sources(external,
+        prompt_source=prompt_source, request_source=request_source) if request_source is not None else None)
     if any(key in external for key in ('file', 'sha256', 'reference_fields', 'request', 'request_sha256', 'schema_validation', 'prompt_check', 'reference_text')):
         raise ValueError('external request files and reference_fields are derived from the authored input')
     measured(plan['model']['evidence'])
@@ -1046,7 +1137,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
             carrier = carrier_map[identifier]
             transport = copy.deepcopy(transports.get(identifier))
             if isinstance(transport, dict) and 'local_file' in transport:
-                c.exact(transport, {'local_file'} | ({'field'} if 'field' in transport else set()),
+                c.exact(transport, LOCAL_TRANSPORT_KEYS | (set(transport) & TRANSPORT_LOCATION_KEYS),
                         'external local file transport')
                 if transport['local_file'] is not True:
                     raise ValueError('external local file transport requires local_file: true')
@@ -1056,8 +1147,8 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
             if transport is None or any(transport.get(key) is None for key in ('value', 'evidence')):
                 reason = 'has no recorded upload: its provider media value or upload evidence is missing.'
             else:
-                required = {'value', 'evidence'}
-                optional = {'field', 'uploaded_file'}
+                required = UPLOADED_TRANSPORT_KEYS
+                optional = UPLOADED_TRANSPORT_OPTIONAL
                 c.exact(transport, required | (set(transport) & optional), 'external reference transport')
                 c.text(transport['value'], 'external uploaded reference value')
                 selected_file = transport.get('uploaded_file')
@@ -1079,7 +1170,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
                 if shared is not None:
                     transport, reason = shared, None
             if reason is None:
-                c.exact(transport, {'value', 'evidence'} | (set(transport) & {'field', 'uploaded_file'}),
+                c.exact(transport, UPLOADED_TRANSPORT_KEYS | (set(transport) & UPLOADED_TRANSPORT_OPTIONAL),
                         'external reference transport')
                 transport.pop('uploaded_file', None)
                 measured(transport['evidence'])
@@ -1092,7 +1183,8 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
                     'external.image_input.references to {"value": RETURNED_MEDIA_VALUE, "evidence": {"path": '
                     'SAVED_RESPONSE_FILE, "locator": SECTION}, "uploaded_file": UPLOADED_FILE}, naming the file '
                     'actually uploaded, and prepare the same choices again.',
-                    REQUEST_GUIDE, carrier={key: carrier[key] for key in ('path', 'sha256', 'media_type')}))
+                    REQUEST_GUIDE, reference=identifier,
+                    carrier={key: carrier[key] for key in ('path', 'sha256', 'media_type')}))
         if pending:
             image_input._model_contract(plan['model'])
             return files, {'source': source, 'state': 'reference-upload-required',
@@ -1114,11 +1206,13 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
             return generated[path] if path in generated else reader.read(reader.select(path))
 
         model_record, offering = image_input._model_contract(plan['model'])
-        from model_authoring_policy import binding as bind_authoring, bound_parameters, request_source, resolve
+        intent = image_input.external_render_intent(task, read)
+        from model_authoring_policy import (binding as bind_authoring, bound_parameters,
+                                            request_source as model_request_source, resolve)
         policy = resolve(model_record)
         if policy is not None:
-            resolution = (external.get('render_intent') or {}).get('resolution_request')
-            actual = request_source(task, read) if resolution is not None else None
+            resolution = (intent or {}).get('resolution_request')
+            actual = model_request_source(task, read) if resolution is not None else None
             authoring = bind_authoring(policy, offering, resolution=resolution, request=actual)
             external['authoring_policy'] = authoring
             configured = bound_parameters(authoring, request, resolution=resolution)
@@ -1130,14 +1224,15 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         bind(external['count_field'], external['count'], 'external_request.count')
         prepared_set = c.decode(files['prepared-reference-set.json']) if canonical else None
         request, reference_text = image_input.resolve_request_text(plan, external, request,
-            prompt=delivery.decode('utf-8'), prepared=prepared_set)
+            prompt=delivery.decode('utf-8'), prepared=prepared_set, prompt_source=prompt_source)
         if reference_text is not None:
             external['reference_text'] = reference_text
         raw = c.encoded(request)
         external.update(file=(Path(out_dir) / 'external-request.json').as_posix(), sha256=c.digest(raw))
         generated[external['file']] = raw
 
-        binding = image_input.validate(plan, validation_root, read=read, task=task)
+        binding = image_input.validate(plan, validation_root, read=read, task=task, render_intent=intent,
+                                      prompt_source=prompt_source, vocabulary_sources=vocabulary_sources)
         image_input._request(binding, binding['external_request'], request, prompt=delivery.decode('utf-8'))
         files.update({'external-request.json': raw, 'image-input.json': c.encoded(plan)})
         return files, {'source': source, 'state': 'materialized', 'unresolved': [],

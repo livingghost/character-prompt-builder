@@ -120,7 +120,7 @@ def _reading_action(root, task, plan, scope, settings, options, *, draft=None, r
     import route_reading
     from cli_invocation import python_argv, shown
     runtime = {'state_file': str(settings.state_file), 'cache_dir': str(settings.cache_dir),
-               'managed_root': str(settings.managed_root), 'extra_roots': [str(path) for path in settings.roots]}
+               'managed_root': str(settings.managed_root), 'discovery_roots': [str(path) for path in settings.roots]}
     index = route_reading.read_page(route=task['route'], features=task['features'], studio=root,
         operation='prepare', execution=task['execution'], model=plan['model'], service=plan['service'],
         authoring_scope=scope, runtime=runtime, navigation=True,
@@ -172,7 +172,7 @@ def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dic
     task = source.prepared['task']
     if task['execution'] == 'external' and task.get('route') != 'upscale':
         return _external_prompt_draft(root, source, destination, reading_options=reading_options,
-                                      reason=reason, task_id=task_id)
+                                      settings=settings, reason=reason, task_id=task_id)
     plan = source.artifacts.get('execution-plan.json') or {}
     if task['execution'] != 'dispatcher' or 'prompt' not in plan.get('mutable_fields', {}):
         raise ProductionError('VARIANT_NOT_APPLICABLE', 'The selected run has no editable dispatcher prompt.',
@@ -215,10 +215,11 @@ def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dic
 
 
 def _external_prompt_draft(root: Path, source, destination: str, *, reading_options: dict,
-                           reason: str | None, task_id: str | None) -> dict:
+                           settings, reason: str | None, task_id: str | None) -> dict:
     """Open external wording through its ordinary saved-input amendment owner."""
     import production_inputs
     import production_choice_edits
+    import production_input_adapters as adapters
     import route_reading
     from cli_invocation import python_argv, shown
     from production_saved_inputs import CapturedInputs, SavedReferenceReader
@@ -238,7 +239,8 @@ def _external_prompt_draft(root: Path, source, destination: str, *, reading_opti
     prompt_text = prompt.decode('utf-8')
     draft = production_inputs.draft_inputs(root, None, out_dir,
         from_run=source.prepared['run'], task_id=task_id, operation='amend', stage='rendition',
-        change_scope={'change': ['rendition.prompt'], 'retain': []})
+        change_scope={'change': ['rendition.prompt'], 'retain': []},
+        runtime_arguments=adapters.runtime_arguments(settings) if settings is not None else None)
     choices_path = (Path(out_dir) / 'choices.json').as_posix()
     choices = c.load(c.local(root, choices_path))
     selector = copy.deepcopy(choices['authoring']['delivery'])

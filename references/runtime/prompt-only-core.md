@@ -280,6 +280,26 @@ Resolve each investigated question with
 (repeat `--adopted` for each inspected record used),
 `--composed TEXT --reason TEXT` for an authored resolution, or
 `--unused REASON` when the investigation contributes no selected instruction.
+When several questions have already been considered, record their separate
+authored decisions in one operation. The array below assumes each named question
+was actually investigated and `low angle` was inspected for `camera`:
+
+```bash
+python scripts/prompt_retrieval.py lookups.json --marks-json '[
+  {"element":"camera", "adopted":["low angle"]},
+  {"element":"lighting", "composed":"soft light", "reason":"Use this light for the chosen scene."},
+  {"element":"palette", "unused":"The chosen scene does not use this investigation."}
+]'
+```
+
+Alternatively use `--marks-file FILE` with a UTF-8 JSON array of the same
+objects. Each element appears once; use either `adopted` (an array of inspected
+IDs), `composed` with `reason`, or `unused` with its reason. No decision is
+inferred. The command validates every decision before one atomic update. Invalid
+input leaves the record unchanged; its diagnostic identifies the array index and
+question when available. Single and grouped calls return the marked outcomes as an array,
+plus any remaining unresolved work. The choices can still be entered singly.
+
 Composed wording can use inspected knowledge. A tag rendition still requires
 its searched vocabulary selection. Another lookup reopens that question, so
 conclude its outcome after its investigations. A failed necessary investigation

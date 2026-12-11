@@ -30,14 +30,15 @@ COMMAND_HELP = {
     'record-external-upload': 'Apply an already saved provider upload response to its exact authored image reference without resending.',
     'external-upload-payload': 'Read a bounded, checked part of the selected upload carrier for the host bridge without sending it.',
     'draft-principal-approval': 'Retain an actual instruction and bind an unanswered approval draft to this exact run and request.',
+    'draft-initial-authority': 'Open the first editable authority declaration for this prepared run, preserving existing answers and deriving its requirements.',
     'draft-authority-update': 'Draft additional execution, reviewed selection or selected canonical-use grants under an already registered authority, deriving run bindings and predecessor.',
     'execute': 'Apply the separate execution decisions, then dispatch or hand the exact request to its external host once.',
-    'resume': 'Recover the same execution without sending it again where a send has started; --watch keeps asking '
-              'while the provider task is pending.',
-    'draft-outcome': "Write the statement to fill when the provider's records hold no task for a started send.",
+    'resume': 'Recover the saved execution. A claimed external call shows its task lookup when supported. --watch polls pending '
+              'dispatcher tasks.',
+    'draft-outcome': "Write an evidenced non-execution statement for a claimed dispatcher or external host call.",
     'status': 'Report each run by preparation, readiness, submission, capture, review and disposition.',
     'authority-import': 'Import a work task\'s first complete authority declaration, or update its registered authority with the observed predecessor.',
-    'recover-publication': 'Register a verified publication whose registration was interrupted.',
+    'recover-publication': 'Register the intact saved run or candidate child after its publication was interrupted.',
     'staging-cleanup': "List one ended operation's unpublished staging, unclaimed journals and unrecoverable publications.",
     'logs': 'List automatic operation logs, or aggregate recorded calls, reading, edits and time with --summary.',
     'logs-export': 'Copy operation logs to a new directory with a manifest of what it includes.',
@@ -46,8 +47,10 @@ COMMAND_HELP = {
     'handoff': 'Record a conversation or manual handoff that happened under an exact direction authorization.',
     'external-intent': 'Show the exact submission operation that an external host call needs authorized.',
     'claim-external': 'Commit the boundary before an external host invokes its tool under an exact authorization.',
-    'receive-external': 'Receive actual response files and images, derive their receipt and settle the existing host call.',
+    'receive-external': 'Receive actual response files and images and settle the existing host call. Responses from '
+                        'a registered host-call adapter must match the prepared task identity.',
     'workspace': 'Read the exact input, decision basis, candidate observation or review context without editing records.',
+    'read-report': 'Read complete retained report values in bounded pages; prompt-check separates chosen meanings from their search histories.',
     'draft-authorization': 'Write an unanswered authorization request for one exact operation intent.',
     'authorize': 'Record a completed authorization request for one exact operation of a run.',
     'capture': 'Record a received result file as a candidate of the run.',
@@ -111,7 +114,7 @@ OPTION_HELP = {
     'out': 'New studio-relative file to write; an existing file is never replaced.',
     'out_dir': 'New studio-relative directory to write.',
     'decisions_file': 'Completed execution decision file from draft-execution, or - for stdin.',
-    'outcome_file': "Statement from draft-outcome that the provider's records hold no task for the started send, or - for stdin.",
+    'outcome_file': "Statement from a recorded outcome actor that the exact claimed call did not execute; evidence contains path/locator selections whose hashes are derived. Use draft-outcome, or - for stdin. Uncertain calls remain unresolved.",
     'grant': 'ID of the grant the drafted decisions use.',
     'expected_event': 'Digest of the current authority event that this import replaces; omit for the first import.',
     'failed': 'Only operations that failed or did not finish.',
@@ -170,7 +173,7 @@ STDIN_INPUTS = ('decisions_file', 'file', 'request', 'intent', 'outcome_file', '
 FILE_ARGUMENTS = STDIN_INPUTS + ('task', 'choices', 'artifact', 'artifacts', 'response_file', 'submission_file',
                                'source_row', 'instruction_file', 'approval_evidence', 'value_file')
 
-SUMMARY_COMMANDS = frozenset({'status', 'check', 'prepare', 'save', 'authority-import', 'draft-execution',
+SUMMARY_COMMANDS = frozenset({'status', 'check', 'prepare', 'save', 'authority-import', 'draft-execution', 'draft-initial-authority',
     'execute', 'resume', 'draft-inputs', 'stage-inputs', 'inspect-inputs', 'build-inputs', 'acquire-source', 'edit-choices',
     'draft-principal-approval', 'draft-authority-update', 'draft-acceptance', 'draft-adoption',
     'workspace', 'draft-review', 'variant', 'repeat'})
@@ -178,6 +181,7 @@ SUMMARY_COMMANDS = frozenset({'status', 'check', 'prepare', 'save', 'authority-i
 
 def build_parser():
     """The complete command interface, each command and option with its one-sentence help."""
+    from route_reading import PRODUCTION_CONTEXT_COMMANDS, add_context_arguments
     parser = _operation_context.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     add_input_arguments(sub)
@@ -188,11 +192,27 @@ def build_parser():
     for name in COMMAND_HELP:
         p = sub.add_parser(name, help=COMMAND_HELP[name], description=COMMAND_HELP[name])
         p.add_argument('--root', type=Path, required=name not in {'logs', 'logs-export', 'logs-cleanup'})
-        if name not in {'plan', 'advance', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices', 'record-external-upload', 'external-upload-payload'}:
+        if name not in {'plan', 'advance', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices', 'record-external-upload', 'external-upload-payload', 'read-report'}:
             p.add_argument('--run', required=True)
-        if name in {'plan', 'advance'}:
-            from route_reading import add_context_arguments
+        if name in PRODUCTION_CONTEXT_COMMANDS:
             add_context_arguments(p)
+        if name == 'read-report':
+            from production_report_view import REPORT_PAGE_BYTES
+            p.add_argument('--report', required=True, help='Studio-relative full_report path returned by an operation summary; the saved report remains unchanged.')
+            p.add_argument('--report-sha256', help='Expected complete report digest, carried by generated read and continuation actions.')
+            p.add_argument('--projection', choices=['full', 'prompt-check'], default='full',
+                help='Read the exact selected JSON value, or prompt-check with complete selected definitions, shared categories and links to chosen entries\' search histories. Unresolved entries retain candidates.')
+            p.add_argument('--pointer', default='', help='Exact JSON Pointer within the saved report; use /prompt_check for its prompt check, or follow an evidence action.')
+            p.add_argument('--unit', type=int, default=0, help='View unit returned by next_action or replay_action.')
+            p.add_argument('--offset', type=int, default=0, help='UTF-8 byte offset within that unit, returned by its continuation.')
+            p.add_argument('--page-bytes', type=int, default=REPORT_PAGE_BYTES,
+                help=f'Maximum complete JSON output bytes including navigation, default {REPORT_PAGE_BYTES}; at least 1024. No source text is omitted. Lower the budget and replay if the host truncates a page.')
+            p.epilog = ('Follow next_action until progress.complete is true. A page may contain part of a long original; '
+                'its unit pointer, hash, total size and byte range identify the continuation. Use replay_action for '
+                'an output the host did not fully display. This read performs no search, choice, review, authority '
+                'change or route-reading issuance. Full report and per-entry search evidence remain separately readable. '
+                'See references/runtime/production-workflow.md#continue-according-to-the-actual-result.')
+        if name in {'plan', 'advance'}:
             p.add_argument('--file', help='Studio-relative work request for plan, or the plan.json to inspect/refresh/advance. '
                 'Omit to continue the active task\'s plan; plan otherwise writes a small unanswered request.')
             p.epilog = ('A request selects source and result once. Source names choices, run, request, batch, '
@@ -219,6 +239,15 @@ def build_parser():
                 p.add_argument('--answer-json',
                     help='Complete authored answer as an inline JSON object. Saves through the plan owner before continuing; '
                          'does not invent authority, review, selection or completion.')
+            p.epilog += (' After individually reviewing the candidates of one input, its comparison answer uses '
+                'keep as an array of displayed numbers ([] means none), use as one kept number or null, and actor '
+                'and reason for explicit nonselection. Set use to a kept number to select it; null defers selection '
+                'even when just one candidate is kept. For one actual candidate, its existing curation answer includes '
+                'candidate_decision.use, default true; set it false and name the deciding actor to keep none. '
+                'No selection keeps the work open for revision and never resends. '
+                'Result counts distinguish requested, returned and acquired; a terminal shortfall leaves work required '
+                'while permitting selection from acquired candidates. '
+                'The named destination retains its separate authority and adoption decisions.')
         if name in {'status', 'logs', 'logs-export'}:
             p.add_argument('--run')
         if name == 'logs':
@@ -280,6 +309,11 @@ def build_parser():
         if name == 'draft-principal-approval':
             p.add_argument('--instruction-file', required=True, help='Studio-relative UTF-8 file with the actual instruction, retained verbatim.')
             p.add_argument('--actor', required=True, help='The actual instructing principal; drafting does not assert approval.')
+        if name == 'draft-initial-authority':
+            p.epilog = ('--out names this task\'s editable initial declaration. An existing file is reopened unchanged. '
+                'The report supplies required_validation_mode and unanswered fields. Complete issuer, evidence, '
+                'actor, permission scope and stop conditions from the actual instruction, then follow next_action. '
+                'Drafting records no authority or execution. Use draft-authority-update after authority is registered.')
         if name == 'draft-authority-update':
             from reference_contract import INTENDED_INFLUENCES
             p.add_argument('--approval-evidence', help='Studio-relative file containing actual approval evidence for this run; absent evidence leaves decisions unanswered.')
@@ -291,8 +325,8 @@ def build_parser():
             p.add_argument('--registration-record')
             p.add_argument('--pack-dir', type=Path)
             p.epilog = ('Requires registered authority. For the first declaration, use '
-                'production_document_contracts.py explain authority to find its schema and template, then '
-                'authority-import without --expected-event. This command preserves existing grants and derives '
+                'draft-initial-authority --root STUDIO --run RUN --out FILE, complete its unanswered choices, then '
+                'follow its authority-import action without --expected-event. This command preserves existing grants and derives '
                 'the predecessor for an additional grant from the current registered authority.')
         if name == 'resume':
             from execution_watch_options import WATCH_LIMIT_SECONDS
@@ -312,8 +346,16 @@ def build_parser():
                                 f'leaves it; {WATCH_LIMIT_SECONDS} when left out.')
         if name in {'draft-outcome', 'draft-execution', 'logs-export', 'draft-review', 'draft-selection',
                     'draft-authorization', 'draft-disposition', 'draft-acceptance', 'draft-adoption',
-                    'draft-principal-approval', 'draft-authority-update'}:
-            p.add_argument('--out', required=True)
+                    'draft-principal-approval', 'draft-authority-update', 'draft-initial-authority'}:
+            p.add_argument('--out', required=True, help='Editable initial authority file to create or reopen.'
+                if name == 'draft-initial-authority' else None)
+        if name == 'draft-outcome':
+            p.epilog = ('The draft binds run, claim and outcome. Fill actor from the execution\'s recorded '
+                        'outcome_actors, reason, and evidence: [{"path": "FILE", "locator": "SCOPE"}]. '
+                        'The runtime retains actual bytes and derives hashes. This can record an external host '
+                        'call never invoked or a provider request proved not executed; it cannot infer that '
+                        'from an error or an inconclusive lookup. Apply with resume --outcome-file; it never '
+                        'authorizes another call or replaces a saved result.')
         if name in {'draft-execution', 'draft-authorization', 'draft-acceptance', 'draft-adoption'}:
             p.add_argument('--grant', required=name == 'draft-authorization')
         if name == 'draft-acceptance':
@@ -326,8 +368,10 @@ def build_parser():
         if name == 'authority-import':
             p.add_argument('--file', required=True)
             p.add_argument('--expected-event')
-            p.epilog = ('For the first import, author the complete declaration from actual instruction evidence; '
-                'production_document_contracts.py explain authority gives its schema and template. Omit '
+            p.epilog = ('For a prepared run\'s first declaration, follow draft-initial-authority and complete its '
+                'unanswered choices from actual instruction evidence. evidence.path selects a Studio-relative or '
+                'explicit absolute file; import retains its exact bytes and derives a local reference without '
+                'changing the authored declaration or its permission choices. Omit '
                 '--expected-event until authority is registered. For later changes, use the exact predecessor '
                 'in status.authority.update_action; a run-bound addition also retains that predecessor in its draft.')
         if name == 'staging-cleanup':
@@ -398,6 +442,9 @@ def build_parser():
                            help='input and decision describe the prepared request without --candidate; '
                                 'observe exposes --candidate before the assessment basis, and review adds that basis.')
             p.add_argument('--candidate', help='Candidate event ID for observe or review.')
+            p.epilog = ('For current Skill originals follow reading.read_action. The decision summary shows prompt-check '
+                        'findings and vocabulary counts. Use full_report_action and the displayed JSON locations for '
+                        'the complete reading index and saved prompt analysis.')
         if name == 'receive-external':
             p.add_argument('--response', dest='response_file', required=True, help='Actual saved host response file inside the Studio.')
             p.add_argument('--artifact', dest='artifacts', action='append', default=[],
@@ -407,7 +454,8 @@ def build_parser():
             p.add_argument('--image-pointer', dest='image_pointers', action='append', type=json.loads, default=[],
                            help='JSON array of keys/indices selecting a base64 image or image data URL in the response; repeat as needed.')
             p.add_argument('--output-id-pointer', dest='output_id_pointers', action='append', type=json.loads, default=[],
-                           help='JSON key/index array selecting each actual provider output ID from the saved response; repeat in provider order.')
+                           help='JSON key/index array selecting each actual provider output ID from the saved response; '
+                                'repeat in provider order from the first receipt so partial responses accumulate by identity.')
             p.add_argument('--acquired-output-id-pointer', dest='acquired_output_id_pointers', action='append', type=json.loads, default=[],
                            help='JSON selector for each listed --artifact and --image-pointer, in that combined order; use when acquisition order differs or is partial.')
             p.add_argument('--returned-outputs-pointer', type=json.loads,
@@ -425,7 +473,10 @@ def build_parser():
                 'the same --run and --response; no new host call is needed. For an inline image in the actual saved '
                 'response, --image-pointer selects its base64 or image data URL directly. Use --output-id-pointer '
                 'and --output-seed-pointer to retain exact provider identifiers and seeds. --returned-outputs-pointer '
-                'counts every provider return, even when a local artifact could not be acquired.')
+                'counts every entry in this response, even when a local artifact could not be acquired. '
+                'output_counts combines saved responses by provider ID; response_output_counts describes only this receipt. '
+                'A final provider response keeps missing downloads recoverable on the same run. Different responses '
+                'without stable IDs leave the distinct returned total null; no extra generation is started.')
         if name == 'draft-authorization':
             p.add_argument('--intent', required=True)
         if name in {'revision-intent', 'revise'}:
@@ -496,8 +547,12 @@ def _report_diagnostics(result: dict) -> tuple[list[dict], bool]:
     return diagnostics, unclassified
 
 
-def _print_report(args, result: dict, *, runtime_arguments: dict | None = None) -> None:
+def _print_report(args, result: dict, *, runtime_arguments: dict | None = None,
+                  context_options: dict | None = None) -> None:
     """Select presentation without changing the outcome of the actual operation."""
+    if context_options is not None:
+        from route_reading import decorate_context
+        result = decorate_context(result, **context_options)
     operation = _operation_context.current()
     if operation is not None:
         diagnostics, unclassified = _report_diagnostics(result)
@@ -517,7 +572,7 @@ def _print_report(args, result: dict, *, runtime_arguments: dict | None = None) 
         from production_report_view import present
         result = present(args.root, result, command=args.command,
             run=getattr(args, 'run', None), choices=getattr(args, 'choices', None),
-            runtime_arguments=runtime_arguments)
+            runtime_arguments=runtime_arguments, context_options=context_options)
     if opening_read is not None:
         import route_reading
         from route_reading_output import PromptDraftOutput
@@ -666,14 +721,23 @@ def main() -> int:
         return 0
     import execution_contract as c
     from production_diagnostics import ProductionError
+    from route_reading import PRODUCTION_CONTEXT_COMMANDS, resolve_context_options
     name = args.command
     runtime_arguments = None
+    context_options = None
     try:
+        if name in PRODUCTION_CONTEXT_COMMANDS:
+            try:
+                context_options = resolve_context_options(args)
+            except ValueError as exc:
+                raise ProductionError('INPUT_ARGUMENT_INVALID', str(exc), phase='arguments',
+                    required_action='Use the current --reading-context ID or start with --fresh-context. '
+                                    'See --help for accepted source-page limits.') from exc
         # The user's explicit CLI root may be a volume/system alias. Resolve that
         # choice once, then recheck the canonical ancestors at every internal use.
         # Paths beneath it never gain permission to follow symbolic links.
         args.root = root = c._root(args.root.resolve()) if args.root is not None else None
-        if getattr(args, 'out', None) is not None:
+        if getattr(args, 'out', None) is not None and name != 'draft-initial-authority':
             _new_output(root, args.out)
         if root is not None:
             _studio_arguments(root, args)
@@ -688,14 +752,11 @@ def main() -> int:
                 runtime_arguments = registered_runtime_arguments(root, args.choices)
         if name in {'plan', 'advance'}:
             import production_work_plan
-            import route_reading
-            context_options = route_reading.resolve_context_options(args)
             result = (production_work_plan.create(root, args.file,
                           request=production_work_plan.request_from_arguments(root, args)) if name == 'plan'
                       else production_work_plan.advance(root, args.file, answer_file=args.answer_file,
                           **({} if args.answer_json is None else {
                               'answer': c.decode(args.answer_json.encode('utf-8'))})))
-            result = route_reading.decorate_context(result, **context_options)
         elif name in CRAFT_COMMANDS:
             import craft_consultation
             result = craft_consultation.command(args, parser)
@@ -727,6 +788,9 @@ def main() -> int:
                 operation=args.operation, value_file=args.value_file,
                 edits=None if args.edits_json is None else decode(args.edits_json.encode('utf-8')),
                 edits_file=args.edits_file, **inline)
+        elif name == 'draft-initial-authority':
+            from production_authority_drafts import open_initial_authority
+            result = open_initial_authority(root, args.run, args.out)
         elif name in {'draft-principal-approval', 'draft-authority-update'}:
             from production_execution import draft_principal_approval, draft_authority_update
             result = (draft_principal_approval(root, args.run, args.instruction_file, args.actor)
@@ -880,6 +944,11 @@ def main() -> int:
         elif name == 'workspace':
             from production_workspace import workspace
             result = workspace(root, args.run, phase=args.phase, candidate=args.candidate)
+        elif name == 'read-report':
+            from production_report_view import read_report
+            result = read_report(root, args.report, report_sha256=args.report_sha256,
+                projection=args.projection, pointer=args.pointer, unit=args.unit,
+                offset=args.offset, page_bytes=args.page_bytes)
         elif name == 'capture':
             import production_operations as operations
             result = operations.capture(root, args.run, args.artifact, args.note)
@@ -949,15 +1018,16 @@ def main() -> int:
             result = operations.status(root, args.run)
         status = 0 if result.get('ok', True) else result_exit(result.get('diagnostics') or [],
             failure=EXIT_EXECUTION if name in {'execute', 'resume'} else EXIT_INPUT)
-        _print_report(args, result, runtime_arguments=runtime_arguments)
+        _print_report(args, result, runtime_arguments=runtime_arguments, context_options=context_options)
         return status
     except (ValueError, OSError, UnicodeError, KeyError, TypeError) as exc:
         if isinstance(exc, CompilationError):
-            _print_report(args, exc.report, runtime_arguments=runtime_arguments)
+            _print_report(args, exc.report, runtime_arguments=runtime_arguments, context_options=context_options)
             return result_exit(exc.report['diagnostics'])
         diagnostic = from_exception(exc, phase='cli')
         if not getattr(exc, 'reading_result_written', False):
-            _print_report(args, {'ok': False, 'diagnostics': [diagnostic]}, runtime_arguments=runtime_arguments)
+            _print_report(args, {'ok': False, 'diagnostics': [diagnostic]}, runtime_arguments=runtime_arguments,
+                          context_options=context_options)
         return exit_code(diagnostic['code'])
 
 

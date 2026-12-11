@@ -153,6 +153,105 @@ class CommonAuthoringTests(input_cases.SourceInputFixture, unittest.TestCase):
                 self.assertEqual((self.root / plan).read_bytes(), original)
 
 
+class GenerationMaterializationTests(unittest.TestCase):
+    def setUp(self):
+        from input_evidence import InputEvidence
+        self.temporary = tempfile.TemporaryDirectory(prefix='cpb-generation-materialization-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.reader = InputEvidence(self.root)
+        self.task = {'task_id': 'synthetic-continuity', 'production_id': 'synthetic-continuity',
+            'route': 'generation', 'features': [], 'execution': 'external', 'artifact': 'image',
+            'sources': [], 'delivery': {'path': 'prompt.txt', 'translation_notes': None}}
+        (self.root / 'prompt.txt').write_text('A synthetic recurring subject.', encoding='utf-8')
+
+    def materialize(self, selected):
+        return authored.materialize(self.root, self.task, selected, self.reader, 'built')
+
+    def test_new_external_continuity_is_materialized_without_an_earlier_generation_mapping(self):
+        import production_input_preflight
+        selected = authored.draft(self.root, self.task, self.reader)
+        selected['generation'] = {'continuity': {'subject': 'recurring'}}
+        choices = {'authoring': selected, 'external': {'request': {}}, 'task_changes': {}}
+        self.assertEqual(production_input_preflight.generation_fields(self.root, choices, self.task), [])
+        original_task = copy.deepcopy(self.task)
+        original_choices = copy.deepcopy(selected)
+        built, files, delivery = self.materialize(selected)
+        self.assertEqual(built['generation'], {'continuity': {'subject': 'recurring'}})
+        self.assertEqual(files['delivery.txt'], delivery)
+        self.assertEqual(built['delivery']['path'], 'built/delivery.txt')
+        self.assertEqual(self.task, original_task)
+        self.assertEqual(selected, original_choices)
+        built['generation']['continuity']['subject'] = 'later-edit'
+        self.assertEqual(selected, original_choices)
+
+    def test_current_choices_preserve_replace_or_clear_retained_continuity(self):
+        self.task['generation'] = {'continuity': {'subject': 'recurring'}}
+        original_task = copy.deepcopy(self.task)
+        for continuity in ({'subject': 'recurring'}, {'subject': 'another-state'}, {}):
+            with self.subTest(continuity=continuity):
+                selected = authored.draft(self.root, self.task, self.reader)
+                selected['generation']['continuity'] = continuity
+                built, _, _ = self.materialize(selected)
+                self.assertEqual(built['generation']['continuity'], continuity)
+                self.assertEqual(self.task, original_task)
+
+    def test_continuity_change_preserves_current_dispatcher_controls(self):
+        self.task['execution'] = 'dispatcher'
+        self.task['generation'] = {'count': 3, 'seed': 7, 'continuity': {'subject': 'recurring'}}
+        selected = authored.draft(self.root, self.task, self.reader)
+        selected['references'] = None
+        selected['generation']['continuity'] = {'subject': 'another-state'}
+        built, _, _ = self.materialize(selected)
+        self.assertEqual(built['generation'],
+                         {'count': 3, 'seed': 7, 'continuity': {'subject': 'another-state'}})
+        self.assertEqual(self.task['generation']['continuity'], {'subject': 'recurring'})
+
+    def test_no_reference_choices_clear_the_retained_projection_for_each_executor(self):
+        retained = self.root / 'retained-reference-set.json'
+        original_bytes = b'{"retained": "source evidence"}\n'
+        retained.write_bytes(original_bytes)
+        for execution in ('external', 'dispatcher'):
+            with self.subTest(execution=execution):
+                self.task['execution'] = execution
+                self.task['generation'] = {
+                    'references': retained.name, 'continuity': {'subject': 'recurring'}}
+                selected = authored.blank(self.task)
+                selected['documents'] = {}
+                selected['generation'] = {'continuity': {'subject': 'recurring'}}
+                self.assertIsNone(selected['references'])
+                original_task = copy.deepcopy(self.task)
+                original_choices = copy.deepcopy(selected)
+                built, files, _ = self.materialize(selected)
+                self.assertEqual(built['generation'], {'continuity': {'subject': 'recurring'}})
+                self.assertNotIn('prepared-reference-set.json', files)
+                self.assertEqual(self.task, original_task)
+                self.assertEqual(selected, original_choices)
+                self.assertEqual(retained.read_bytes(), original_bytes)
+
+    def test_empty_choices_do_not_create_an_unused_generation_mapping(self):
+        for execution, route in (('external', 'generation'), ('external', 'upscale'),
+                                 ('authored', 'development'), ('dispatcher', 'upscale')):
+            with self.subTest(execution=execution, route=route):
+                self.task.update(execution=execution, route=route)
+                selected = authored.blank(self.task)
+                selected['upscale'] = None
+                built, _, _ = self.materialize(selected)
+                self.assertNotIn('generation', built)
+
+    def test_an_existing_empty_generation_mapping_remains_present(self):
+        self.task['generation'] = {}
+        built, _, _ = self.materialize(authored.blank(self.task))
+        self.assertEqual(built['generation'], {})
+
+    def test_invalid_generation_values_are_not_treated_as_absent(self):
+        for value in (None, [], 0, ''):
+            with self.subTest(value=value):
+                self.task['generation'] = value
+                with self.assertRaisesRegex(ValueError, 'task.generation must be an object'):
+                    self.materialize(authored.blank(self.task))
+
+
 class InitialCLITests(unittest.TestCase):
     def setUp(self):
         import production_fixtures
@@ -235,6 +334,10 @@ class InitialCLITests(unittest.TestCase):
 
     def test_external_upscale_upload_records_actual_response_and_pinned_source(self):
         from PIL import Image
+        from uuid import UUID
+        import image_input
+        import production_operations as workflow
+
         source = self.root.parent / 'external-upscale.png'
         Image.effect_noise((384, 256), 100).convert('RGB').save(source)
         result = self.call(['draft-inputs', '--root', str(self.root), '--route', 'upscale',
@@ -252,36 +355,38 @@ class InitialCLITests(unittest.TestCase):
         import base64
         assembled, offset, chunks = '', 0, 0
         digest = c.sha256_file(self.root / carrier)
+        navigation = self.call(['explain-inputs', '--root', str(self.root), '--choices', choices_path,
+            '--field', 'external.image_input.references'])['fields'][0]['transport_action_groups'][0]
+        payload_action = navigation['payload_action']
         while True:
-            args = ['external-upload-payload', '--root', str(self.root), '--choices', choices_path,
-                '--reference', 'upscale-source', '--carrier', carrier, '--offset', str(offset)]
-            if chunks:
-                args += ['--carrier-sha256', digest]
-            chunk = self.call(args)
+            chunk = self.call(payload_action['argv'][2:])
             self.assertEqual((chunk['offset'], chunk['carrier_sha256'], chunk['media_type']),
                              (offset, digest, 'image/png'))
             assembled += chunk['base64']
             chunks += 1
             if chunk['next_offset'] is None:
+                self.assertIsNone(chunk['next_action'])
                 break
             offset = chunk['next_offset']
+            payload_action = chunk['next_action']
+            self.assertEqual(payload_action['argv'][-2:], ['--offset', str(offset)])
         self.assertGreater(chunks, 1)
         self.assertEqual(base64.b64decode(assembled, validate=True), source.read_bytes())
         media = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
         response = {'content': [{'type': 'text', 'text': 'Media stored:\n\n' +
                                  json.dumps({'taskType': 'mediaStorage', 'mediaUUID': media})}],
                     'structuredContent': None, 'isError': False}
-        (self.root / 'upload-response.json').write_bytes(c.encoded(response))
-        self.call(['record-external-upload', '--root', str(self.root), '--choices', choices_path,
-            '--reference', 'upscale-source', '--carrier', carrier, '--response', 'upload-response.json',
-            '--carrier-sha256', digest])
+        response_path = self.root / chunk['response_file']
+        response_path.parent.mkdir(parents=True, exist_ok=True)
+        response_path.write_bytes(c.encoded(response))
+        self.call(chunk['record_action']['argv'][2:])
         choices = c.load(self.root / choices_path)
         transport = choices['external']['image_input']['references'][0]['transport']
         self.assertEqual((transport['value'], transport['uploaded_file']), (media, carrier))
         self.assertEqual(choices['external']['source_uploads'][0]['carrier_sha256'], digest)
         before = (self.root / choices_path).read_bytes()
         self.call(['record-external-upload', '--root', str(self.root), '--choices', choices_path,
-            '--reference', 'upscale-source', '--carrier', carrier, '--response', 'upload-response.json',
+            '--reference', 'upscale-source', '--carrier', carrier, '--response', chunk['response_file'],
             '--carrier-sha256', 'a' * 64], code=2)
         self.assertEqual((self.root / choices_path).read_bytes(), before)
 
@@ -299,18 +404,37 @@ class InitialCLITests(unittest.TestCase):
         choices['reading']['reading_key'] = reading['reading_key']
         (self.root / choices_path).write_bytes(c.encoded(choices))
         self.env['CPB_READS_LEDGER'] = str(ledger)
+
+        def assert_prepared_call(result):
+            self.assertTrue(result['ok'], result)
+            task_uuid = result['request_preview']['taskUUID']
+            parsed = UUID(task_uuid)
+            self.assertEqual(parsed.version, 4)
+            self.assertEqual(str(parsed), task_uuid)
+            expected = {'model': 'runware:504@1', 'upscaleFactor': 4, 'inputs': {'image': media},
+                        'taskUUID': task_uuid}
+            loaded = workflow.read_run(self.root, result['run'])
+            binding = loaded.consumer['image_input']
+            self.assertEqual(result['request_preview'], expected)
+            self.assertEqual(c.load(loaded.directory / 'request-preview.json'), expected)
+            self.assertEqual(loaded.artifacts['execution-plan.json']['request'], expected)
+            self.assertEqual(binding['external_request']['request'], expected)
+            delivery = image_input.external_delivery(binding, run_directory=loaded.directory,
+                                                      read_object=loaded.evidence.read)
+            self.assertEqual(delivery['request'], expected)
+            self.assertEqual(delivery['recovery'], {'tool': 'get_task_details', 'arguments': {'taskUUID': task_uuid}})
+            return task_uuid
+
         prepared = self.call(['prepare', '--root', str(self.root), '--choices', choices_path])
-        self.assertTrue(prepared['ok'], prepared)
-        self.assertEqual(prepared['request_preview'], {'model': 'runware:504@1', 'upscaleFactor': 4,
-                                                        'inputs': {'image': media}})
+        first_uuid = assert_prepared_call(prepared)
         reopened = self.call(['draft-inputs', '--root', str(self.root), '--from-run', prepared['run'],
                               '--out-dir', 'work/external-upscale-reopened'])
         restored = c.load(self.root / reopened['choices_file'])
         self.assertEqual(restored['authoring']['upscale']['scale_factor'], 4)
         self.assertEqual((self.root / restored['authoring']['upscale']['source']).read_bytes(), source.read_bytes())
+        self.assertNotIn('taskUUID', restored['external']['request'])
         repeated = self.call(['prepare', '--root', str(self.root), '--choices', reopened['choices_file']])
-        self.assertTrue(repeated['ok'], repeated)
-        self.assertEqual(repeated['request_preview'], prepared['request_preview'])
+        self.assertNotEqual(assert_prepared_call(repeated), first_uuid)
 
 
 class DispatcherAuthoringTests(input_cases.DispatcherInputFixture, unittest.TestCase):

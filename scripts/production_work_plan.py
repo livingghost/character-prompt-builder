@@ -192,6 +192,24 @@ def _runtime(value: dict):
     return PackSettings(**value)
 
 
+def input_runtime_arguments(root: Path, task_id: str, choices: str) -> dict | None:
+    """Read the runtime owned by the plan that created this exact draft."""
+    task = _task(root, task_id)
+    path = task.get('production_plan')
+    if path is None:
+        return None
+    _, plan, definition = _load(root, path)
+    if plan['task_id'] != task_id:
+        raise ValueError('The input owner and production plan belong to different tasks.')
+    selected_path = c.local(root, choices, exists=False).relative_to(c._root(root)).as_posix()
+    for item in definition['items']:
+        source = plan['items'][item['name']].get('source') or {}
+        if 'request' in item['source'] and source.get('choices') == selected_path:
+            from production_input_adapters import runtime_arguments
+            return runtime_arguments(_runtime(plan['runtime']))
+    return None
+
+
 def _task(root: Path, task_id: str) -> dict:
     import work_ledger
     return c.load(work_ledger.task_path(root, task_id))
@@ -829,6 +847,10 @@ def record_candidate_set(root: Path, choices: str, result: dict) -> None:
 def _recover_prepared(root: Path, entry: dict, task_id: str) -> None:
     """Continue a reserved or explicitly prepared current input before rereading edits."""
     import production_operations as operations
+    if entry.get('run') is not None and entry.get('quantity_children'):
+        from candidate_preparation import recover_partition
+        _bind_candidate_set(entry, recover_partition(root, entry['run']))
+        return
     if entry.get('run') is not None or not entry['source'].get('choices'):
         return
     reserved = entry.get('reserved_run')
@@ -954,8 +976,56 @@ def _initial_authority(root: Path, directory: Path, entry: dict, loaded, *,
     return True
 
 
+def _result_pending(loaded) -> bool:
+    """Use each execution owner's terminal and acquisition evidence before comparing outputs."""
+    import production_execution as execution
+    if loaded.prepared['task']['execution'] == 'external':
+        return execution.external_settlement_open(loaded)
+    claims = [row for row in loaded.rows if row['event'] == 'dispatch-claim']
+    if not claims:
+        return False
+    import execution_lifecycle as lifecycle
+    claim = claims[-1]
+    authorizations = claim['data']['authorizations']
+    state = (lifecycle.by_authorization(loaded.lifecycle, loaded.prepared, loaded.prepared['run'], authorizations[0])
+             if authorizations else None)
+    receipts = [row['data'] for row in loaded.rows
+                if row['event'] == 'dispatch-results' and row['data']['claim'] == claim['sha256']]
+    captures = [row for row in loaded.rows
+                if row['event'] == 'capture-status' and row['data']['claim'] == claim['sha256']]
+    return (state is None or state['status'] != 'complete' or not receipts or not captures
+            or not receipts[-1]['provider_complete']
+            or len(receipts[-1]['files']) != receipts[-1]['returned_count'])
+
+
+def _result_counts(root: Path, run: str, loaded) -> dict | None:
+    """Read counts from the execution status and bind them to its formal result."""
+    import production_execution as execution
+    mode = loaded.prepared['task']['execution']
+    if mode not in {'dispatcher', 'external'}:
+        return None
+    status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
+    if status.get('integrity') != 'intact':
+        raise ValueError('The result status is unavailable; repair its execution records before comparison.')
+    counts = status.get('output_counts')
+    event_type = 'dispatch-results' if mode == 'dispatcher' else 'execution-result'
+    reports = [item for item in loaded.rows if item['event'] == event_type]
+    if counts is None or not reports:
+        raise ValueError('The terminal result has no output-count evidence in execution status.')
+    result = {'run': run, 'event': reports[-1]['sha256'], 'event_type': event_type,
+              **copy.deepcopy(counts)}
+    if mode == 'dispatcher':
+        captures = [item for item in loaded.rows if item['event'] == 'capture-status'
+                    and item['data']['claim'] == reports[-1]['data']['claim']]
+        if not captures:
+            raise ValueError('The terminal result has no capture status.')
+        result['capture_event'] = captures[-1]['sha256']
+        result['diagnostics'] = copy.deepcopy(status.get('capture_diagnostics') or [])
+    return result
+
+
 def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
-         plan_answers: tuple[Path, dict] | None = None) -> bool:
+         plan_answers: tuple[Path, dict] | None = None, collect_candidates: bool = False) -> bool:
     import production_operations as operations
     import production_execution as execution
     run, prepared, rows = entry['run'], loaded.prepared, loaded.rows
@@ -995,7 +1065,7 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
     started = bool(events.intersection({'dispatch-claim', 'external-claim'}))
     external_terminal = (prepared['task']['execution'] == 'external' and started
                          and not execution.external_settlement_open(loaded))
-    if external_terminal and not candidates:
+    if external_terminal and not candidates and not collect_candidates:
         run_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
         external_record = entry['answers'].get('external-result')
         entry.update(phase='recovery', status='blocked', current={
@@ -1005,7 +1075,11 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
             **({'answer_file': external_record['file'], **copy.deepcopy(external_record['context'])}
                if external_record else {})})
         return False
-    if not candidates or execution.external_settlement_open(loaded):
+    if collect_candidates and started and not candidates and not _result_pending(loaded):
+        entry['evidence']['output_counts'] = [_result_counts(root, run, loaded)]
+        entry.update(phase='candidates-reviewed', status='pending', current=None)
+        return True
+    if not candidates or _result_pending(loaded):
         if started:
             if prepared['task']['execution'] == 'external':
                 draft = {'choices': {'response': None, 'artifacts': [], 'image_pointers': [],
@@ -1025,8 +1099,15 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
                     return False
                 receipt_identity = c.content_id({'answer': answers,
                     'response': c.sha256_file(c.local(root, answers['response']))})
-                if (record.get('received_sha256') != receipt_identity or
-                        record.get('settlement', {}).get('final') is not True):
+                # The same saved answer can become receivable after a previously
+                # missing returned file is downloaded. Re-enter the existing
+                # receipt owner only when that named file actually appears.
+                same_final = (record.get('received_sha256') == receipt_identity and
+                              record.get('settlement', {}).get('final') is True)
+                recovered_file = same_final and any(
+                    c.local(root, item['artifact'], exists=False).is_file()
+                    for item in record.get('context', {}).get('acquisition_failures', []))
+                if not same_final or recovered_file:
                     received = operations.receive_external(root, run, response_file=answers['response'],
                         artifacts=answers.get('artifacts', []), image_pointers=answers.get('image_pointers', []),
                         output_id_pointers=answers.get('output_id_pointers', []),
@@ -1074,7 +1155,7 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
             entry['evidence']['execution'] = {'run': run}
         loaded = operations.read_run(root, run)
         candidates = [row for row in loaded.rows if row['event'] == 'candidate']
-        if (prepared['task']['execution'] == 'external' and not candidates
+        if (prepared['task']['execution'] == 'external' and not candidates and not collect_candidates
                 and not execution.external_settlement_open(loaded)):
             refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
             external_record = entry['answers'].get('external-result')
@@ -1085,7 +1166,11 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
                 **({'answer_file': external_record['file'], **copy.deepcopy(external_record['context'])}
                    if external_record else {})})
             return False
-        if not candidates or execution.external_settlement_open(loaded):
+        if collect_candidates and not candidates and not _result_pending(loaded):
+            entry['evidence']['output_counts'] = [_result_counts(root, run, loaded)]
+            entry.update(phase='candidates-reviewed', status='pending', current=None)
+            return True
+        if not candidates or _result_pending(loaded):
             refreshed_status = next(item for item in execution.status(root, run)['runs'] if item['run'] == run)
             external_record = entry['answers'].get('external-result')
             entry.update(phase='recovery', status='pending', current={
@@ -1096,45 +1181,172 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
                 **({'host_request': entry['host_request']} if entry.get('host_request') else {})})
             return False
 
+    if any(row['event'] in {'dispatch-claim', 'external-claim'} for row in loaded.rows):
+        counts = _result_counts(root, run, loaded)
+        if counts is not None:
+            entry['evidence']['output_counts'] = [counts]
     # The author chooses among actual alternatives; ordering is never selection.
     reviewed_candidates = candidates
-    if entry.get('candidate') is not None:
+    if entry.get('candidate') is not None and not collect_candidates:
         reviewed_candidates = [row for row in candidates if row['sha256'] == entry['candidate']]
         if not reviewed_candidates:
             raise ValueError('The selected candidate must belong to this exact retained run.')
     for candidate in reviewed_candidates:
         if not _review(root, directory, entry, run, candidate['sha256']):
             return False
+    if collect_candidates:
+        entry.update(phase='candidates-reviewed', status='pending', current=None)
+        return True
     if entry.get('candidate') is None:
         if len(candidates) == 1:
             entry['candidate'] = candidates[0]['sha256']
         else:
-            draft = {'choices': {'candidate': None}, 'candidates': [
-                {'number': index, 'candidate': row['sha256'],
-                 'evaluation': operations.candidate_state(root, run, row['sha256'])}
-                for index, row in enumerate(candidates, 1)],
-                'instructions': 'Choose one reviewed result by its displayed number.'}
-            answers, record = _answer(root, directory, entry, 'candidate', draft)
-            if answers is None:
-                _waiting(entry, 'selection', record, reason='Choose the result that satisfies this commissioned use.')
+            chosen = _compare_candidates(root, directory, entry,
+                [(run, candidate) for candidate in candidates], spec['result'])
+            if chosen is None:
                 return False
-            number = answers['candidate']
-            if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(candidates):
-                raise ValueError('Select one displayed candidate number.')
-            entry['candidate'] = candidates[number - 1]['sha256']
+            entry['candidate'] = chosen['candidate']
     source = {'kind': 'production', 'run': run, 'candidate': entry['candidate']}
-    return _curate(root, directory, entry, source, spec['result'])
+    return _curate(root, directory, entry, source, spec['result'],
+                   allow_nonselection=len(candidates) == 1 and not entry['evidence'].get('comparison'))
 
 
-def _curate(root: Path, directory: Path, entry: dict, source: dict, destination: dict) -> bool:
+def _candidate_disposition(root: Path, item: dict, disposition: str, actor: str, reason: str) -> dict:
+    import production_operations as operations
+    c.text(actor, 'candidate comparison actor')
+    c.text(reason, 'candidate comparison reason')
+    loaded = operations.read_run(root, item['run'])
+    value = {'input_sha256': loaded.prepared['input_sha256'], 'candidate': item['candidate'],
+        'disposition': disposition, 'actor': actor, 'reason': reason, 'review': item['review']}
+    receipt = operations.disposition_value(root, item['run'], value)
+    return {'run': item['run'], 'candidate': item['candidate'],
+            'disposition': disposition, 'event': receipt['sha256']}
+
+
+def _compare_candidates(root: Path, directory: Path, entry: dict,
+                        candidates: list[tuple[str, dict]], destination: dict, *,
+                        result_runs: list[str] | None = None) -> dict | None:
+    """Record one author's comparison across the actual reviewed outputs of one input."""
+    import production_operations as operations
+    displayed, binding, results = [], [], []
+    for run in dict.fromkeys(result_runs if result_runs is not None else [run for run, _ in candidates]):
+        loaded = operations.read_run(root, run)
+        counts = _result_counts(root, run, loaded)
+        if counts is not None:
+            results.append(counts)
+    entry['evidence']['output_counts'] = copy.deepcopy(results)
+    for number, (run, row) in enumerate(candidates, 1):
+        loaded = operations.read_run(root, run)
+        candidate = row['sha256']
+        state = operations.candidate_state(root, run, candidate, loaded=loaded)
+        if not state['review'] or state['unassessed_criteria']:
+            raise ValueError('Review every actual candidate before comparing this set.')
+        binding.append({'run': run, 'candidate': candidate, 'review': state['review']})
+        displayed.append({'number': number, 'run': run, 'candidate': candidate,
+            'files': [{'path': str(loaded.directory / 'objects' / item['sha256']),
+                       'sha256': item['sha256']} for item in row['data']['files']],
+            'evaluation': state, 'revision': {'run': run, 'candidate': candidate,
+                'document_path': 'references/runtime/production-variation.md#input-variants-and-intentional-repeats'}})
+    draft = {'choices': {'keep': None, 'use': None, 'actor': '', 'reason': ''},
+        'binding': {'candidates': binding, 'results': results, 'destination': copy.deepcopy(destination)},
+        'candidates': displayed, 'result_counts': results,
+        'instructions': 'Review the displayed candidates together. Set keep to their numbers, including [] when '
+            'none is kept. Any number may remain on the shortlist. Set use to one kept number only when this '
+            'destination needs a specific result; leave it null to defer that choice. Reason explains the '
+            'comparison and any chosen use; actor and reason record explicit nonselection. Selection is '
+            'separate from formal adoption. Requested, returned and acquired counts remain distinct; '
+            'a shortfall does not fulfill the requested candidate count.'}
+    previous = entry['answers'].get('candidate-comparison')
+    if previous is not None and previous.get('binding') != draft['binding']:
+        _renew_answer(root, directory, entry, 'candidate-comparison', draft)
+        return None
+    answers, record = _answer(root, directory, entry, 'candidate-comparison', draft)
+    if answers is None:
+        _waiting(entry, 'selection', record, reason='Compare the actual reviewed candidates from this one input.')
+        return None
+    c.exact(answers, {'keep', 'use', 'actor', 'reason'}, 'candidate comparison')
+    keep, use = answers['keep'], answers['use']
+    if not isinstance(keep, list) or any(type(number) is not int or not 1 <= number <= len(binding) for number in keep):
+        raise ValueError('keep must be an array of displayed candidate numbers; use [] for none.')
+    if len(set(keep)) != len(keep):
+        raise ValueError('keep must not repeat a candidate number.')
+    if use is not None and (type(use) is not int or use not in keep):
+        raise ValueError('use must be null or one of the kept candidate numbers.')
+    if use is not None:
+        c.text(answers['reason'], 'candidate comparison and selected-use reason')
+    decisions = []
+    for number, item in enumerate(binding, 1):
+        state = operations.candidate_state(root, item['run'], item['candidate'])
+        disposition = ('not_selected' if number not in keep else
+                       'pending' if state['disposition'] == 'not_selected' else None)
+        if disposition is not None:
+            decisions.append(_candidate_disposition(root, item, disposition, answers['actor'], answers['reason']))
+            displayed[number - 1]['evaluation'] = operations.candidate_state(root, item['run'], item['candidate'])
+    snapshot = {'binding': draft['binding'], 'answer': answers}
+    file = directory / ('candidate-comparison-' + c.content_id(snapshot) + '.json')
+    if not file.exists():
+        c.atomic(file, c.encoded(snapshot))
+    entry['evidence']['comparison'] = {'file': _relative(root, file), 'sha256': c.sha256_file(file),
+        'dispositions': decisions}
+    if use is None:
+        record['context']['candidates'] = displayed
+        reason = ('No candidate was kept. The reviewed inputs and nonselection are retained; revise the exact '
+                  'source or change this decision without sending another request.' if not keep else
+                  'The shortlist is retained. Choose one kept candidate for this destination or revise the work.')
+        _waiting(entry, 'selection', record, reason=reason)
+        return None
+    return binding[use - 1]
+
+
+def _single_candidate_choice(draft: dict) -> None:
+    draft['choices']['candidate_decision'] = {'use': True, 'actor': None}
+    draft['answer_contract']['fields']['candidate_decision'] = (
+        'The existing use is selected when use is true. To keep no candidate, set use false and give '
+        'the actual deciding actor; the existing reason explains the nonselection. '
+        'No approval or adoption is implied by nonselection.')
+
+
+def _curate(root: Path, directory: Path, entry: dict, source: dict, destination: dict, *,
+            allow_nonselection: bool = False) -> bool:
     import production_curation
     record = entry['answers'].get('curation')
     draft = (production_curation.draft(root, source, destination) if record is None else
              {'choices': {}, 'binding': record['binding'], **record['context']})
+    if record is None and allow_nonselection:
+        _single_candidate_choice(draft)
+        if entry['evidence'].get('output_counts'):
+            draft['result_counts'] = copy.deepcopy(entry['evidence']['output_counts'])
+    if record is None and entry['evidence'].get('comparison'):
+        comparison = entry['evidence']['comparison']
+        path = c.local(root, comparison['file'])
+        if c.sha256_file(path) != comparison['sha256']:
+            raise ValueError('The retained candidate comparison changed.')
+        reason = c.load(path)['answer'].get('reason')
+        if isinstance(reason, str) and reason.strip():
+            draft['choices']['reason'] = reason
     answers, record = _answer(root, directory, entry, 'curation', draft)
     if answers is None:
         _waiting(entry, 'curation', record, reason='Record the actual choice and approval for this destination once.')
         return False
+    if allow_nonselection:
+        answers = copy.deepcopy(answers)
+        decision = answers.pop('candidate_decision', None)
+        c.exact(decision, {'use', 'actor'}, 'candidate decision')
+        if type(decision['use']) is not bool:
+            raise ValueError('candidate_decision.use must be true or false.')
+        if not decision['use']:
+            import production_operations as operations
+            state = operations.candidate_state(root, source['run'], source['candidate'])
+            item = {'run': source['run'], 'candidate': source['candidate'], 'review': state['review']}
+            entry['evidence']['nonselection'] = _candidate_disposition(
+                root, item, 'not_selected', decision['actor'], answers.get('reason'))
+            record['context']['candidate'] = {'run': source['run'], 'candidate': source['candidate'],
+                'evaluation': operations.candidate_state(root, source['run'], source['candidate']),
+                'revision': {'run': source['run'], 'candidate': source['candidate'],
+                    'document_path': 'references/runtime/production-variation.md#input-variants-and-intentional-repeats'}}
+            _waiting(entry, 'selection', record, reason='The candidate was not selected. Its review and source remain '
+                     'available for revision; change this decision or revise the work without resending.')
+            return False
     from catalog_retrieval.runtime import selected_pack_settings
     receipt = production_curation.apply(root, directory / 'curation-records', answers,
         binding=record['binding'], settings=selected_pack_settings() if destination['scope'] == 'catalog' else None)
@@ -1206,8 +1418,9 @@ def _batch(root: Path, directory: Path, entry: dict, spec: dict, *,
 
 def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
                    plan_answers: tuple[Path, dict] | None = None) -> bool:
-    """Continue each independently prepared child through its own result owners."""
+    """Review child results independently, then compare the shared candidate set."""
     import production_operations as operations
+    prepared_only = spec['result']['scope'] == 'prepared-input'
     waiting = []
     for name, child in entry['quantity_children'].items():
         if child['status'] == 'complete':
@@ -1215,21 +1428,42 @@ def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
         target = directory / ('candidate-call-' + name)
         target.mkdir(parents=True, exist_ok=True)
         try:
-            _run(root, target, child, spec, loaded=operations.read_run(root, child['run']),
-                 plan_answers=plan_answers)
+            ready = _run(root, target, child, spec, loaded=operations.read_run(root, child['run']),
+                         plan_answers=plan_answers, collect_candidates=not prepared_only)
             child.pop('diagnostic', None)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             child['status'] = 'blocked'
             child['diagnostic'] = from_exception(exc, phase='work-plan-candidate',
                 required_action='Repair this child at its saved answer or exact run; other requests remain independent.')
             child['current'] = {**(child.get('current') or {}), 'diagnostic': child['diagnostic']}
-        if child['status'] != 'complete':
+            ready = False
+        if not ready:
             waiting.append((name, child))
     if not waiting:
-        entry['evidence']['result'] = {'candidate_set': entry['candidate_set'],
-            'children': {name: child['evidence'] for name, child in entry['quantity_children'].items()}}
-        entry.update(phase='complete', status='complete', current=None)
-        return True
+        if prepared_only:
+            entry['evidence']['result'] = {'candidate_set': entry['candidate_set'],
+                'children': {name: child['evidence'] for name, child in entry['quantity_children'].items()}}
+            entry.update(phase='complete', status='complete', current=None)
+            return True
+        candidates = []
+        for child in entry['quantity_children'].values():
+            loaded = operations.read_run(root, child['run'])
+            candidates.extend((child['run'], row) for row in loaded.rows if row['event'] == 'candidate')
+        if not candidates:
+            entry.update(phase='recovery', status='blocked', current={
+                'reason': 'The completed child requests produced no acquired candidates. Inspect each saved result; '
+                          'a new request requires its own authorization.',
+                'result_counts': [item for child in entry['quantity_children'].values()
+                                  for item in child['evidence'].get('output_counts', [])]})
+            return False
+        chosen = _compare_candidates(root, directory, entry, candidates, spec['result'],
+            result_runs=[child['run'] for child in entry['quantity_children'].values()])
+        if chosen is None:
+            return False
+        entry['candidate'] = chosen['candidate']
+        entry['selected_child_run'] = chosen['run']
+        source = {'kind': 'production', 'run': chosen['run'], 'candidate': chosen['candidate']}
+        return _curate(root, directory, entry, source, spec['result'])
     name, child = waiting[0]
     entry.update(phase='candidate-set', status=child['status'], current={
         **(child.get('current') or {}), 'child': name, 'child_run': child['run'],
@@ -1251,8 +1485,26 @@ def _finish(root: Path, state: dict, definition: dict) -> None:
              for name, value in state['items'].items()})
     if not all(entry['status'] == 'complete' for entry in state['items'].values()):
         return
-    for spec in definition['items']:
-        _verify_entry(root, state['items'][spec['name']], spec, state['task_id'])
+    run_finishes = [_verify_entry(root, state['items'][spec['name']], spec, state['task_id'])
+                    for spec in definition['items']]
+    shortfalls = []
+    def find_shortfalls(name, entry):
+        # A new input owns its requested count. A later plan explicitly using a
+        # retained run may ask only for that existing result, not the earlier count.
+        results = entry.get('evidence', {}).get('output_counts', []) if entry['source'].get('choices') else []
+        for result in results:
+            requested, acquired = result['requested_outputs'], result['acquired_outputs']
+            if type(requested) is int and type(acquired) is int and acquired < requested:
+                shortfalls.append({'item': name, **copy.deepcopy(result)})
+        for panel, child in entry.get('panels', {}).items():
+            find_shortfalls(name + '/' + panel, child)
+    for name, entry in state['items'].items():
+        find_shortfalls(name, entry)
+    if shortfalls:
+        state['status'] = 'work-required'
+        state['remaining_work'] = {'steps': [], 'questions': [], 'blocked_on': [], 'output_shortfalls': shortfalls}
+        state.pop('work_input', None)
+        return
     work_ledger.record_plan_stage(root, state['task_id'], 'results', state['plan_id'],
         {name: value['evidence'] for name, value in state['items'].items()})
     import studio_activity
@@ -1305,22 +1557,97 @@ def _finish(root: Path, state: dict, definition: dict) -> None:
                                    'blocked_on': work.get('blocked_on')}
         return
     work_ledger.finish_plan(root, state['task_id'], state['plan_id'],
-        {name: value['evidence'] for name, value in state['items'].items()}, state['verification'])
+        {name: value['evidence'] for name, value in state['items'].items()}, state['verification'],
+        run_finish=run_finishes[0] if len(run_finishes) == 1 else None)
     state['status'] = 'complete'
     state.pop('remaining_work', None)
     state.pop('work_input', None)
 
 
-def _verify_entry(root: Path, entry: dict, spec: dict, task_id: str | None = None) -> None:
-    """Check formal result owners before counting a saved plan flag as progress."""
+def _verify_comparison(root: Path, entry: dict, spec: dict, children: dict, task_id: str) -> None:
+    """Verify one retained comparison against the exact runs and formal decisions."""
+    import production_operations as operations
+    comparison = entry['evidence'].get('comparison') or {}
+    file = c.local(root, comparison.get('file'))
+    if c.sha256_file(file) != comparison.get('sha256'):
+        raise ValueError('The retained candidate comparison changed.')
+    snapshot = c.load(file)
+    bound, answer = snapshot['binding']['candidates'], snapshot['answer']
+    kept = answer['keep']
+    use = answer['use']
+    selected_run = entry.get('selected_child_run', entry['run'])
+    if (type(use) is not int or use not in kept or not 1 <= use <= len(bound) or
+            bound[use - 1]['run'] != selected_run or bound[use - 1]['candidate'] != entry.get('candidate')):
+        raise ValueError('The selected use differs from the retained candidate comparison.')
+    if snapshot['binding']['destination'] != spec['result']:
+        raise ValueError('The candidate comparison belongs to another destination.')
+    if snapshot['binding']['results'] != entry['evidence'].get('output_counts', []):
+        raise ValueError('The retained candidate counts differ from the comparison.')
+    actual = set()
+    for run, child in children.items():
+        loaded = _require_run_source(root, child, task_id)
+        if loaded.prepared['task']['task_id'] != task_id:
+            raise ValueError('A compared candidate belongs to another work task.')
+        actual.update((run, row['sha256']) for row in loaded.rows if row['event'] == 'candidate')
+    named = [(item['run'], item['candidate']) for item in bound]
+    if len(set(named)) != len(named) or set(named) != actual:
+        raise ValueError('The comparison does not contain the complete actual candidate set.')
+    for result in snapshot['binding']['results']:
+        if result['run'] not in children or result['event_type'] not in {'dispatch-results', 'execution-result'}:
+            raise ValueError('A candidate-count result belongs to another input.')
+        loaded = operations.read_run(root, result['run'])
+        if result != _result_counts(root, result['run'], loaded):
+            raise ValueError('The candidate counts differ from the execution status and result evidence.')
+    for item in bound:
+        if item['run'] not in children:
+            raise ValueError('The comparison names a candidate from another input.')
+        loaded = _require_run_source(root, children[item['run']], task_id)
+        if loaded.prepared['task']['task_id'] != task_id:
+            raise ValueError('A compared candidate belongs to another work task.')
+        operations.find(loaded.rows, 'candidate', item['candidate'])
+        review = operations.find(loaded.rows, 'review', item['review'])
+        if review['data']['candidate'] != item['candidate']:
+            raise ValueError('A comparison review belongs to another candidate.')
+    rejected = {(item['run'], item['candidate']) for number, item in enumerate(bound, 1) if number not in kept}
+    recorded = set()
+    for item in comparison.get('dispositions', []):
+        if item['run'] not in children:
+            raise ValueError('A comparison disposition belongs to another input.')
+        loaded = operations.read_run(root, item['run'])
+        event = operations.find(loaded.rows, 'disposition', item['event'])
+        if (event['data']['disposition']['candidate'] != item['candidate'] or
+                event['data']['disposition']['disposition'] != item['disposition']):
+            raise ValueError('A retained comparison disposition changed.')
+        if item['disposition'] == 'not_selected':
+            recorded.add((item['run'], item['candidate']))
+    if rejected != recorded:
+        raise ValueError('The retained nonselection records do not match the comparison.')
+    record = entry.get('answers', {}).get('curation')
+    if record is None or record['binding']['source'] != {
+            'kind': 'production', 'run': selected_run, 'candidate': entry.get('candidate')}:
+        raise ValueError('The candidate set lacks its exact selected use.')
+
+
+def _verify_entry(root: Path, entry: dict, spec: dict, task_id: str | None = None) -> dict | None:
+    """Verify the item and return its exact direct finish identity when equivalent."""
+    scope = spec['result']['scope']
     if entry.get('quantity_children'):
         from candidate_preparation import recover_partition
         report = recover_partition(root, entry['run'], prepare_missing=False)
         if {str(row['child']): row['run'] for row in report['children']} != {
                 name: child['run'] for name, child in entry['quantity_children'].items()}:
             raise ValueError('candidate-set plan does not name its exact prepared children')
-        for child in entry['quantity_children'].values():
-            _verify_entry(root, child, spec, task_id)
+        if scope == 'prepared-input':
+            for child in entry['quantity_children'].values():
+                _verify_entry(root, child, spec, task_id)
+            return
+        children = {child['run']: child for child in entry['quantity_children'].values()}
+        _verify_comparison(root, entry, spec, children, task_id)
+        record = entry['answers']['curation']
+        import production_curation
+        directory = c.local(root, record['file']).parent / 'curation-records'
+        result = production_curation.verify(root, directory, binding=record['binding'])
+        entry['current_use'] = result['current_use']
         return
     if 'panels' in entry:
         import sheet_batch
@@ -1334,22 +1661,56 @@ def _verify_entry(root: Path, entry: dict, spec: dict, task_id: str | None = Non
     loaded = None
     if entry.get('run') is not None and task_id is not None:
         loaded = _require_run_source(root, entry, task_id)
+    if entry.get('evidence', {}).get('output_counts'):
+        if loaded is None:
+            import production_operations as operations
+            loaded = operations.read_run(root, entry['run'])
+        if entry['evidence']['output_counts'] != [_result_counts(root, entry['run'], loaded)]:
+            raise ValueError('The retained output counts differ from execution status.')
     record = entry.get('answers', {}).get('curation')
     if record is not None:
+        if entry['evidence'].get('comparison'):
+            _verify_comparison(root, entry, spec, {entry['run']: entry}, task_id)
         import production_curation
         directory = c.local(root, record['file']).parent / 'curation-records'
         result = production_curation.verify(root, directory, binding=record['binding'])
         entry['current_use'] = result['current_use']
+        if (scope in {'delivery-only', 'studio-slot'} and result['scope'] == scope
+                and loaded is not None and loaded.prepared['task']['task_id'] == task_id
+                and result['source'] == {'kind': 'production', 'run': entry['run'], 'candidate': entry['candidate']}
+                and 'slot_use' not in result['result']):
+            completion = next((row for row in loaded.rows if row['event'] == 'completion'), None)
+            selected = result['result']['selection']['selection']
+            if (completion is not None and completion['data']['scope'] == scope
+                    and completion['data'].get('selection') == selected):
+                import production_operations as operations
+                import work_ledger
+                completion = operations.verify_completion(root, entry['run'], task_id)
+                return work_ledger._finish_identity(entry['run'], 'production-result', completion)
         return
     if entry.get('run'):
         import production_operations as operations
         if loaded is None:
             loaded = operations.read_run(root, entry['run'])
-        if spec['result']['scope'] == 'prepared-input':
+        owner = loaded.prepared['task']['task_id']
+        if scope == 'prepared-input':
             import work_ledger
-            work_ledger._prepared_input_evidence(loaded)
+            evidence = work_ledger._prepared_input_evidence(loaded)
+            if owner == task_id:
+                return work_ledger._finish_identity(entry['run'], scope, evidence)
         else:
-            operations.verify_completion(root, entry['run'], loaded.prepared['task']['task_id'])
+            completion = operations.verify_completion(root, entry['run'], owner)
+            recorded = entry['evidence'].get('result', {}).get('completion') or {}
+            if (scope == 'save' and owner == task_id and completion['data']['scope'] == 'authored'
+                    and recorded.get('sha256') == completion['sha256']):
+                destination = spec['result'].get('path')
+                if destination is not None:
+                    receipt = completion['data']['delivery']
+                    if receipt is None or operations.find(loaded.rows, 'authored-delivery', receipt)[
+                            'data']['delivery'].get('path') != destination:
+                        return
+                import work_ledger
+                return work_ledger._finish_identity(entry['run'], 'production-result', completion)
         return
     raise ValueError('Completed work lacks a formal result to verify.')
 
@@ -1549,6 +1910,8 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
             shown['previous_sources'] = [copy.deepcopy(value['source']) for value in entry['source_history']]
         if entry.get('current_use'):
             shown['current_use'] = entry['current_use']
+        if entry.get('evidence', {}).get('output_counts'):
+            shown['result_counts'] = copy.deepcopy(entry['evidence']['output_counts'])
         if entry.get('current'):
             shown['current'] = current_view(entry, number, spec['name'])
         if entry.get('diagnostic'):
@@ -1557,7 +1920,11 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
         result['items'].append(shown)
     if state.get('remaining_work'):
         result['remaining_work'] = copy.deepcopy(state['remaining_work'])
-        result['required_action'] = ('Finish the listed independent work. Bind a step to prepared, results or verified '
+        result['required_action'] = (
+            'The requested number of candidates was not acquired. The selected result and actual counts are retained; '
+            'revise the work or arrange any further generation under its own authorization.'
+            if state['remaining_work'].get('output_shortfalls') else
+            'Finish the listed independent work. Bind a step to prepared, results or verified '
             'only when that recorded result actually fulfills its meaning.')
         if state.get('work_input'):
             result['current'] = copy.deepcopy(state['work_input'])
@@ -1623,7 +1990,9 @@ def _refresh_entry(root: Path, directory: Path, entry: dict, spec: dict, *, task
                         for key in ('answer_file', 'reason', 'host_request')
                         if key in (value.get('current') or {})}}
                     for other, value in waiting[1:]]})
-        return
+            return
+        if 'curation' not in entry.get('answers', {}):
+            return
     if 'panels' in entry:
         for name, child in entry['panels'].items():
             _refresh_entry(root, directory / name, child, spec, task_id=task_id, path=path)
@@ -1677,6 +2046,8 @@ def _refresh_entry(root: Path, directory: Path, entry: dict, spec: dict, *, task
             draft = curation.draft(root, record['binding']['source'], spec['result'])
             if draft['binding'] == record['binding']:
                 return
+        if 'candidate_decision' in (record.get('context', {}).get('answer_contract', {}).get('fields') or {}):
+            _single_candidate_choice(draft)
         _renew_answer(root, directory, entry, 'curation', draft)
         return
     record = entry['answers'].get('execution')

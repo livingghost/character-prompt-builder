@@ -9,6 +9,29 @@ judges meaning; the input owners derive paths, hashes and repeated bindings.
 
 ### Discover input structures
 
+A work ledger task owns the goal and progress. `--task-id ID` selects that
+work; `--task FILE` selects an authored production task, whose image, source
+and execution fields have a different contract. A plan manages these owners
+through its current action. A work ledger file is not an editable production
+task and remains unchanged when that selector is corrected.
+
+For direct initial authoring, select the actual route, artifact and execution,
+and name the new work in the same operation:
+
+```bash
+python scripts/production_workflow.py draft-inputs --root STUDIO --operation compose --route generation --artifact image --execution external --request-file request.txt --new-task "Draw the requested character." --out-dir work/input
+```
+
+The existing task owner opens the work after the draft has been prepared and
+registers its recovery before publishing the files. Early input refusal opens
+no task; a publication failure leaves the registered work available through
+its returned recovery action. An already open task is not replaced. Omit
+`--new-task` to continue the open work; `--task-id` can select its exact ID.
+The goal names the work, while the request file retains the actual commission.
+Scaffold repairs preserve declared request, target, execution and runtime
+selections. An unanswered route, artifact or execution remains an explicit
+choice in the returned action instead of becoming a different kind of work.
+
 `draft-inputs` shows `authoring_guide` for the current choices.
 `inspect-inputs` exposes `context.input.authoring_guide_action`. Follow it or run
 `explain-inputs --field authoring` to open the field guide at the current Studio
@@ -37,6 +60,11 @@ python scripts/production_document_contracts.py validate negative_provenance STU
 The complete catalogue remains available by omitting `--field` when the host
 can receive it. If a response is truncated, retrieve the affected field again
 before using its contents.
+
+For a dispatcher use `--field authoring.generation` for the candidate count
+and subject continuity. Choose the total for the commissioned depiction and
+each subject's continuing identity scope independently. The field guide names
+the new-generation default and how to retain or override an explicit total.
 
 `--field` selects a display; its container pointer is not permission to replace
 that parent. For example, `--field task_changes` exposes the
@@ -428,12 +456,17 @@ The equivalent basis value is:
 ```
 
 `retain` accepts `identity`, `source-authority`, `depiction`, `rendition`,
-`finish`, `target`, `controls`, `references` and `recording`. It fixes the compared
+`finish`, `target`, `execution`, `controls`, `references` and `recording`. It fixes the compared
 values of that owner. Use `rendition.prompt` for the primary prompt alone. Revising other delivery text changes `rendition`;
 carry retained scene meaning through the current depiction and source scope.
 Retaining `finish`
-preserves the rendering declaration while permitting numeric parameter edits.
-Retaining `controls` also preserves that declaration. The changed owners select
+preserves the rendering choices while permitting numeric parameter edits.
+A render intent's `resolution_request` supplies the instruction and dimensions
+for `controls.parameters`; it is compared there when owned by generation
+choices, a selected Production Specification or an applied external
+`render-intent` source. An applied rendering document contributes to those
+controls rather than to image-reference selection. Retaining `controls`
+preserves both the rendering choices and that resolution instruction. The changed owners select
 the following knowledge; combined edits receive the union of complete sections
 for the decisions made at the current stage. With a known current target,
 writing guidance, prompt channels, consumed-reference wording and native request
@@ -452,6 +485,7 @@ source comparison keeps its conservative knowledge requirements.
 | `rendition`, `rendition.prompt` | `amend-rendition`: actual prompt and negative text, weighting, dictionary evidence and writing guidance. |
 | `controls`, `controls.parameters`, `controls.render-intent` | `amend-controls`: supported controls and the authored rendering declaration. A numeric-only edit does not reopen finishing design. |
 | `target` | `retarget`: the new model edition, offering, grammar, reference transport and request evidence. |
+| `execution` | `amend-execution`: the executor, native operation or artifact kind, with current handoff, input binding, authority, model controls and retained media. Verified unchanged wording and input grammar remain retained. |
 | `recording`, `recording.slot` | `amend-recording`: the existing Studio or sheet destination, subject mapping and retained provenance. |
 
 The runtime compares the selected editable values and acquired source bytes
@@ -464,9 +498,40 @@ for that meaning, source application and the whole-subject review.
 The current route and features select their applicable contracts independently
 of those content profiles. A route or feature selection is reported as an
 observed `route` change; it does not establish changes to every content owner.
-The target owner compares the actual target, execution kind and artifact kind.
-Moving between workflow routes with the same model, service, wire operation
-and execution kind does not by itself select `retarget`.
+The target owner compares the selected model, offering and input contract.
+The execution owner compares the executor, native operation and artifact kind.
+For the same catalog model and offering, moving between dispatcher and external
+execution compares the acquired model evidence, registered native field mapping
+and exact provider schema before treating the input contract as unchanged.
+A manual, changed or unreadable contract retains broader target knowledge.
+Changed prompt text, negative text, controls, source evidence or reference uses
+retain their independent owners and expand the required reading accordingly.
+
+Use `--change execution --retain target --retain rendition` for an authorized
+executor change that keeps those selected owners. Its first stage is `prepare`;
+read the complete current execution, native-input, authority and selected-model
+material before binding the request. The route does not reacquire unchanged
+writing or weighting guides solely because the executor changed. It still
+requires the complete input and rendition review and supplies no submission
+permission. A changed model or writing contract uses `--change target`.
+The public `retarget` command continues to record changed execution lineage,
+including executor changes, with its explicit reason and parent run.
+Moving between workflow routes with the same selected owners does not by
+itself select either amendment profile.
+
+For this execution-only preparation, read the current-stage workflow and the
+exact execution, input and source-owner contracts. The dispatcher package
+procedure applies when the current executor is `dispatcher`; an external
+request uses the external-input procedure. Reference transport and hosted
+carrier procedures apply to actual selected image sources, including retained
+media; unresolved source selection keeps them required. A proved empty media
+selection does not require acquiring or authoring reference delivery.
+Composing or rewriting the frame belongs to a changed definition, depiction
+or rendition. The current-stage reading procedure supplies the public read,
+binding and fresh-context recovery actions; detailed manual range-reading
+tutorials remain available at their linked owner for that separate repair.
+These deferred procedures do not remove complete model guidance, actual
+source interpretation, current authority or exact native-input checks.
 
 For a changed definition or depiction, `sparse-retrieval` selects the same
 complete general construction sections as ordinary depiction authoring.
@@ -491,7 +556,7 @@ proposed candidate, as described under source acquisition. Selecting
 The plan starts at the first needed stage and exposes `remaining_stages` and
 `next_stage`. Definition changes begin at `definition`; depiction or reference
 changes begin at `depiction`; wording, controls and retargeting begin at
-`rendition`; recording-only changes begin at `prepare`. The selected profiles
+`rendition`; execution-only and recording-only changes begin at `prepare`. The selected profiles
 persist across stages, so moving to `depiction` alone adds no unrelated design
 template or species architecture. Later stages carry the saved construction
 through their complete original translation and preservation sections. They do
@@ -503,7 +568,7 @@ the profiles.
 
 Preparation independently rederives the scope from the actual saved task,
 basis and sources. It retains exact request, source, identity, authority and
-review-structure validation. Controls-only and recording-only edits retain
+review-structure validation. Execution-only, controls-only and recording-only edits retain
 current model-card checks at preparation, while unchanged prompt wording does
 not require rereading the writing resources. A changed target or wording
 requires those resources again. Changing the recording destination grants no
@@ -573,9 +638,10 @@ in that response. A later page, index or status view over delivered ranges relie
 on retaining their earlier text. The index reports these state meanings, and
 `read --help` lists them.
 
-Generated stage actions use `--all --view text` to show the remaining originals
-in one invocation. JSON and explicit byte limits use pages. Follow the returned
-continuation when reading a paged response. `actions.index` exposes this same complete source
+Generated stage actions use `--all --view text --page-bytes auto` to deliver the
+remaining originals in bounded pages. Read each page, then follow its
+`next_action` until a non-null `reading` establishes complete delivery. Explicit
+page and host byte limits remain available. `actions.index` exposes this same complete source
 index when its scope or individual sections need inspection. Input inspection
 continues an unfinished page first, then offers all remaining required material
 in bounded pages after a selected section ends.
@@ -739,13 +805,15 @@ remain resolvable there. Both ledgers retain their existing history.
 ##### Reuse complete knowledge in this context
 
 Start the current uninterrupted model context with `--fresh-context` on the
-saved plan or a reading command. Its returned `reading_context` identifies only
-that live context. Follow the returned plan and reading actions: they carry
-`--reading-context ID` and automatically select complete readings delivered in
-that context through this Studio's ledger. The plan does not retain this ID as
-knowledge. An ordinary invocation without either option infers no context from
-saved work. After compaction, a new agent or loss of source context, start with
-`--fresh-context` again rather than copying the earlier ID.
+saved plan, a reading command, or a phase command such as `inspect-inputs`.
+The returned `reading_context` identifies that live context. Follow returned
+plan, stage, reading and repair actions unchanged. They carry
+`--reading-context ID` so the reader can select complete earlier deliveries
+from this Studio's ledger. Use the same ID when invoking a direct phase
+command yourself. Saved work supplies the selected authoring scope, and the
+current invocation supplies the context. After compaction, a handoff or loss
+of source context, start with `--fresh-context` and read the complete current
+scope.
 
 The automatic selection derives from successful complete deliveries, never an
 index or incomplete page sequence. `reuse_selection` reports its selected and
@@ -757,12 +825,13 @@ review and curation keep their current operation and destination selectors when
 using the same context, so shared knowledge is reused while every additional
 requirement still arrives as text.
 
-For another operation in the same active context, use the actual next draft's
-reading action and append `context_reuse.arguments` from a completed result.
-`context_reuse.operations` offers inspection of the current operation; it does
-not choose the next operation, destination or candidate. The arguments carry
-the selected context ID, or repeatable `--known-reading KEY` selections when no
-context was declared. Explicit keys remain available for individual repair and
+For another operation in the same active context, select the actual next
+draft and follow its reading action. A direct stage or preparation invocation
+accepts `--reading-context ID` and carries it into its returned actions. For
+an independently assembled low-level read, `context_reuse.arguments` carries
+the selected context ID or repeatable `--known-reading KEY` selections when
+no context was declared. `context_reuse.operations` inspects the current
+operation. The author selects the next operation, destination and candidate. Explicit keys remain available for individual repair and
 inspection. The reader compares exact source kind,
 path, content and resource/model scope, together with the original delivery
 witness, then delivers every missing or changed required range. Document
@@ -826,7 +895,19 @@ derives the compiled task target from that selection.
 
 ## Use the delivered knowledge
 
-Read interface guidance; resolve the optional `prompt-writing-guide` and read the complete selected guide before final rendition. Preserve authored meaning while applying its syntax and target evidence. Inspect complete selected knowledge records for actual construction questions. A selected specification records the depiction; its fields do not prescribe sentence order or independent criteria of success. For character reuse, resolve actual reference coverage and stage targets.
+Read interface guidance and resolve the optional `prompt-writing-guide`.
+Then read the complete selected guide before final rendition. Preserve authored
+meaning while applying target syntax and evidence. Inspect complete selected records
+for actual construction questions. Use the specification for the depiction,
+the interface guidance for wording and order, and the commission and adopted
+sources for independent criteria. Resolve reference coverage and stage targets
+for character reuse.
+
+Use the [whole-input readback](prompt-writing-guide.md#read-the-rendition-back-before-it-is-sent)
+to compare the character scale and readable action in the actual rendition
+with the chosen depiction. When making both legible requires changing the
+construction, return to `depiction` to resolve the relationship within the
+request. Carry that choice through the rendition.
 
 The selected-model read provides `prompt_authoring` from the model record.
 Follow its composition guidance and
@@ -1398,7 +1479,10 @@ different branches resolve their models within their own selected runtimes.
 The builders register each output location before publication. Recovery can
 therefore find a directory that was published before its caller returned.
 The reader records committed page ranges and the saved cursor. Recovery offers
-the existing continuation or replay action and preserves completed delivery records. Its separate fresh-context action delivers the complete current knowledge again. Merely inspecting saved state does not issue another key or claim that the present agent read it.
+the continuation or replay action when you supply the original live context.
+The fresh-context action delivers the complete current knowledge again. Inspecting
+saved state locates previous deliveries. Running its reading action delivers the
+bodies and issues a new key.
 Unanswered choices remain unanswered, and a saved check is diagnostic history;
 preparation and execution still evaluate their actual current inputs and authority.
 

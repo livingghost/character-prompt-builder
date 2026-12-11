@@ -16,7 +16,9 @@ def add_change_scope_arguments(parser) -> None:
              'The declaration belongs to work-basis.json and does not replace source or identity validation.')
     parser.add_argument('--change', action='append', choices=CHANGE_SCOPES,
         help='Declare this intended amendment; repeat to combine changes. The reader also inspects actual '
-             'editable differences and adds their required knowledge. Requires amend of an existing input.')
+             'editable differences and adds their required knowledge. execution changes the executor, operation '
+             'or artifact kind; target changes the model, offering or input contract. A verified same-contract '
+             'execution change retains wording and starts at prepare. Requires amend of an existing input.')
 
 
 def change_scope_from_arguments(args) -> dict | None:
@@ -31,6 +33,7 @@ def change_scope_from_arguments(args) -> dict | None:
 
 
 def add_input_arguments(subparsers) -> None:
+    from route_reading import PRODUCTION_CONTEXT_COMMANDS, add_context_arguments
     for name in sorted(INPUT_COMMANDS):
         parser = subparsers.add_parser(name, help={
             'inspect-inputs': 'Inspect current work inputs, or an explicitly selected retained source.',
@@ -40,16 +43,19 @@ def add_input_arguments(subparsers) -> None:
             'stage-inputs': 'Continue definition, depiction, rendition or prepare while retaining the editable files.',
             'build-inputs': 'Resolve authored choices into complete inputs without running production.'}[name])
         parser.add_argument('--root', type=Path, required=True)
+        if name in PRODUCTION_CONTEXT_COMMANDS:
+            add_context_arguments(parser)
         if name == 'stage-inputs':
             from production_reading_scope import STAGES
             parser.add_argument('--choices', required=True, help='Studio-relative choices.json to continue.')
             parser.add_argument('--stage', required=True, choices=STAGES,
                 help='Select the actual work: definition establishes sources and character; depiction develops the picture; '
                      'rendition writes its prompt; prepare binds the completed input for saving or generation preparation.')
-            parser.epilog = ('Selected source files and earlier results remain intact. Read the returned current-stage '
-                'action before changing its content. Pass --reading-context to the returned read or advance action; '
-                'select --view on inspect-inputs. After a context reset, inspect this same choices file and reread '
-                'the current stage; an earlier delivery receipt does not carry knowledge into a new context.')
+            parser.epilog = ('Read the returned current-stage action before changing its content. '
+                'Explicit pack-runtime selectors apply to these editable choices and their returned actions; '
+                'omit them to inherit the registered draft runtime. '
+                'Supply the current --reading-context to carry it into the returned actions. '
+                'After a context reset, use inspect-inputs --fresh-context on the same choices and read its current stage.')
             add_pack_runtime_arguments(parser)
             continue
         if name == 'compare-inputs':
@@ -63,6 +69,8 @@ def add_input_arguments(subparsers) -> None:
                                 'or authoring.references.additional_references; follow returned child contracts '
                                 'for exact schemas and editable owner pointers. Container selectors are not '
                                 'permission to replace the parent. Omit for the field and source index.')
+            parser.epilog = ('For an external request, select its target and use --field external to see any '
+                'registered field mapping, the current candidate total and where to edit independent native controls.')
             continue
         source = parser.add_mutually_exclusive_group()
         source.add_argument('--task', help='Studio-relative authored production task JSON.')
@@ -70,14 +78,13 @@ def add_input_arguments(subparsers) -> None:
         if name == 'inspect-inputs':
             parser.add_argument('--choices', help='Inspect only this registered editable draft, including a retained '
                 'draft from an earlier work revision; leave the current work and plan selection unchanged.')
-            parser.add_argument('--reading-context', metavar='ID', help='Carry this uninterrupted reading context '
-                'into returned read and plan actions; inspection itself delivers no knowledge.')
             parser.epilog = ('Without a source selector, inspect every unfinished input of the current plan, or '
                 'every input registered since the current work revision was reopened. Earlier inputs remain '
                 'available through comparison actions. A later creation time does not choose one current branch. '
-                'Saved inputs use their registered producer runtime. An explicit pack runtime '
-                'supplies inputs with no registered runtime and is retained in their continuation actions; '
-                'inspection does not change the saved inputs or registration.')
+                'With --choices, an explicit pack runtime selects its current interpretation and continuation actions; '
+                'omit that runtime to inherit the registered producer. Without --choices, each registered input '
+                'keeps its own runtime and an explicit runtime supplies only unbound inputs. '
+                'inspection delivers no source bodies. Use --fresh-context to get reading actions for a new context.')
         if name == 'draft-inputs':
             from production_reading_scope import STAGES
             parser.epilog = ('To edit a captured candidate without a Studio slot, first create its draft with '
@@ -131,8 +138,8 @@ def add_input_arguments(subparsers) -> None:
                      'when this option is omitted.')
             parser.add_argument('--task-id', help='Existing work task ID; defaults to the open work task.')
             parser.add_argument('--new-task', metavar='GOAL',
-                help='Open a new work task for this selected saved source, captured upscale image or accepted image to '
-                     'edit; this goal names the work. Omit this option for another draft within the current open work. '
+                help='Open and register work after preparing this initial or selected-source draft, before publication; '
+                     'this goal names the work. Omit this option for another draft within the current open work. '
                      'Give its current actual instruction with --request-file.')
             parser.add_argument('--operation', choices=('compose', 'amend'),
                 help='Both operations seed actual selected content. Compose opens identity-source selection; amend '
@@ -183,6 +190,7 @@ VARIATION_HELP = {
     'retarget': 'Prepare a run from another one against a reassessed target or the current pack runtime.'}
 
 def add_variation_arguments(subparsers) -> None:
+    from route_reading import PRODUCTION_CONTEXT_COMMANDS, add_context_arguments
     for name in ('variant', 'repeat', 'retarget'):
         parser = subparsers.add_parser(name, help=VARIATION_HELP[name], description=VARIATION_HELP[name])
         parser.add_argument('--root', type=Path, required=True, help='The studio directory that owns the run.')
@@ -192,9 +200,9 @@ def add_variation_arguments(subparsers) -> None:
         add_pack_runtime_arguments(parser)
         if name in {'variant', 'repeat'}:
             parser.add_argument('--task-id', help='Explicitly use this open work task, including for a source from completed work.')
-        if name == 'variant':
-            from route_reading import add_context_arguments
+        if name == 'variant' or name in PRODUCTION_CONTEXT_COMMANDS:
             add_context_arguments(parser)
+        if name == 'variant':
             edits = parser.add_mutually_exclusive_group(required=True)
             edits.add_argument('--draft-prompt', metavar='FILE',
                                help='Open the saved prompt under work/. Read the displayed instructions and remaining originals. Supply --reason now for a ready-to-run preview_action after editing.')

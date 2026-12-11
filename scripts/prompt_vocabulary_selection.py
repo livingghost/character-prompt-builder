@@ -23,6 +23,44 @@ TERM_FIELDS = ('quality_terms', 'rating_terms', 'period_terms', 'dataset_terms',
 NEGATIVE_PROMPT_CATEGORIES = frozenset({'negative-prompts', 'negative-prompt-only'})
 
 
+def selected_vocabulary_entries(entries: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Retain complete chosen meanings and share identical category definitions.
+
+    Search inventories remain at their source. An unanswered entry keeps its
+    searches because they still belong to its current choice. This projection
+    does not select a sense or establish that a chosen word serves the request.
+    """
+    categories, selected = [], []
+    for original in entries:
+        choice = original.get('choice')
+        row = copy.deepcopy({key: value for key, value in original.items()
+                             if key != 'searches' or choice is None})
+        if isinstance(choice, dict) and choice.get('kind') == 'dictionary':
+            compact = copy.deepcopy({key: value for key, value in choice.items() if key != 'definitions'})
+            compact['definitions'] = []
+            for definition in choice.get('definitions', []):
+                category = {key: definition[key] for key in ('vocabulary', 'category', 'category_definition')}
+                if category not in categories:
+                    categories.append(copy.deepcopy(category))
+                compact['definitions'].append({'category_index': categories.index(category),
+                    'definition': copy.deepcopy({key: value for key, value in definition.items()
+                        if key not in ('vocabulary', 'category', 'category_definition')})})
+            row['choice'] = compact
+        selected.append(row)
+    return categories, selected
+
+
+class VocabularyContextMismatch(ValueError):
+    """Retain the exact failed comparisons for the caller that owns their inputs."""
+
+    def __init__(self, recorded: dict, current: dict):
+        self.differences = {key: {'recorded': recorded.get(key), 'current': current.get(key)}
+                            for key in dict.fromkeys([*current, *recorded])
+                            if key not in recorded or key not in current or recorded[key] != current[key]}
+        super().__init__('vocabulary selection belongs to different text, model, syntax or dictionary; '
+                         'changed: ' + ', '.join(self.differences) + '; search and select for this rendition')
+
+
 def _sha(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
                                     ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -94,35 +132,19 @@ def _recommended_rows(model_record: dict, prompt: str, negative: str, syntax: st
     """Identify rows whose every occurrence lies in one exact recommendation."""
     # Local import avoids a cycle: the rendering checker shares word_key above.
     from tag_rendering_policy import recommendation_spans, contains_span
-    spans = recommendation_spans(model_record, prompt, negative)
+    clauses = {channel: prompt_weighting.parse(value, syntax)['clauses']
+               for channel, value in [('positive', prompt), ('negative', negative)]}
+    spans = recommendation_spans(model_record, prompt, negative, clauses)
     occurrences = {}
     for channel, value in [('positive', prompt), ('negative', negative)]:
-        clauses = prompt_weighting.parse(value, syntax)['clauses']
-        tags = [tag for clause in clauses for tag in clause['tags']]
-        # A literal match beginning or ending inside another tag is not a
-        # complete recommendation in this parsed rendition.
-        accepted_spans = []
-        for span in spans[channel]:
-            crossing = False
-            for tag in tags:
-                start, end = tag['range']['start'], tag['range']['end']
-                while start < end and value[start].isspace():
-                    start += 1
-                while end > start and value[end - 1].isspace():
-                    end -= 1
-                if start < span[1] and end > span[0] and not contains_span(value, span, tag['range']):
-                    crossing = True
-                    break
-            if not crossing:
-                accepted_spans.append(span)
-        for clause in clauses:
+        for clause in clauses[channel]:
             for tag in clause['tags']:
                 term = word_key(tag['text'])
                 if not term:
                     continue
                 identifier = channel + ':' + str(clause['index']) + ':' + term
                 occurrences.setdefault(identifier, []).append(any(
-                    contains_span(value, span, tag['range']) for span in accepted_spans))
+                    contains_span(value, span, tag['range']) for span in spans[channel]))
     return {identifier for identifier, covered in occurrences.items() if all(covered)}
 
 
@@ -268,7 +290,7 @@ wording is already understood. Lexical coverage does not certify picture meaning
         error.vocabulary_search = current
         raise error
     if selection.get('context') != current['context']:
-        raise ValueError('vocabulary selection belongs to different text, model, syntax or dictionary; search and select for this rendition')
+        raise VocabularyContextMismatch(selection['context'], current['context'])
     if current['unresolved']:
         raise ValueError('choose an existing term or explain the authored wording after search: ' + ', '.join(current['unresolved']))
     if selection != current:

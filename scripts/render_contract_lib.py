@@ -361,14 +361,14 @@ def model_card(record: Mapping, offering: Mapping | None = None, *, readiness: d
     """Show prompt input, interface controls, and author preferences together."""
     from model_prompt_input import prompt_input_card
     from model_suitability import guidance_card
-    from model_authoring_policy import resolve as resolve_authoring_policy
+    from model_authoring_policy import guidance as authoring_guidance, resolve as resolve_authoring_policy
     from request_validation import model_readiness
     scale = ({'native_scale_factor': record.get('native_scale_factor'),
               'supported_scale_factors': copy.deepcopy(record.get('supported_scale_factors'))}
              if record.get('operation_kind') == 'upscale' else {})
     policy = resolve_authoring_policy(record, source=authoring_source)
     return {**_execution_card(record, offering), **prompt_input_card(record), **scale,
-            **({'authoring_policy': policy} if policy is not None else {}),
+            **({'authoring_policy': authoring_guidance(policy)} if policy is not None else {}),
             'prompt_style': record.get('prompt_style'),
             'ordering': copy.deepcopy(record.get('ordering')),
             'use_case_suitability': guidance_card(record, offering),

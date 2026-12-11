@@ -29,7 +29,9 @@ class AuthoredPromptTests(unittest.TestCase):
             'categories': [{'id': 'surface', 'name': 'Surface', 'description': 'Paper finish.',
                 'entries': [{'term': 'matte paper', 'aliases': ['uncoated paper'],
                              'description': 'Paper with a non-glossy surface.'},
-                            {'term': 'printed text', 'description': 'Text printed on a surface.'}]}]}))
+                            {'term': 'printed text', 'description': 'Text printed on a surface.'},
+                            {'term': 'oil paint', 'prompt_role': 'rendering-treatment',
+                             'description': 'An explicit choice of painting medium.'}]}]}))
         dialects = {'format': 'character-prompt-builder-prompt-dialects',
             'name': 'Synthetic families', 'description': 'Fictional input family.',
             'dialects': [{'id': 'fixture-paper', 'name': 'Paper fixture',
@@ -189,6 +191,60 @@ class AuthoredPromptTests(unittest.TestCase):
         self.files['body.txt'] = b'matte paper'
         with self.assertRaisesRegex(ValueError, 'PROMPT_VOCABULARY_REQUIRED'):
             authored_prompt.check(task, self.files.__getitem__)
+
+    def test_tag_save_carries_grounded_rendering_without_selecting_an_image_operation(self):
+        prompt = 'matte paper, oil paint'
+        negative = 'oil paint'
+        task = self.task(mode='tag-based', prompt=prompt, negative=negative)
+        selected = vocabulary.search_selection(prompt=prompt, negative=negative,
+            model_record=c.decode(self.files['model.json']))
+        self.files['retrieval.json'] = c.encoded({'vocabulary': selected})
+        task['authored']['target']['vocabulary_record'] = 'retrieval.json'
+        with self.assertRaisesRegex(ValueError, 'oil paint.*basis'):
+            authored_prompt.check(task, self.files.__getitem__)
+        quote = 'Render the paper as an oil painting.'
+        self.files.update({'brief.txt': quote.encode(), 'work-basis.json': c.encoded({'request': quote})})
+        task.update(work_basis='work-basis.json', sources=[{'id': 'request:' + c.digest(quote.encode()),
+            'path': 'brief.txt', 'disposition': 'applied', 'role': 'brief'}])
+        task['authored']['rendering'] = {'selection': {'basis': {'kind': 'user-request', 'quote': quote}},
+                                        'prompt_expression': 'oil paint'}
+        from production_operations import schema_check
+        schema_check(task['authored'], 'authored-contract')
+        bound = authored_prompt.check(task, self.files.__getitem__)
+        self.assertEqual(bound['prompt_sha256'], c.digest(prompt.encode()))
+        authored_prompt.validate_bound(task, bound, self.files.__getitem__)
+        from authoring_work import acquire_source
+        amendment = 'Keep the original medium and bring more light into the picture.'
+        old_id = task['sources'][0]['id']
+        self.files['brief.txt'] = amendment.encode()
+        self.files['work-basis.json'] = c.encoded({'request': amendment,
+            'sources': {old_id: acquire_source(quote, origin={'kind': 'current-request'})}})
+        task['sources'][0]['id'] = 'request:' + c.digest(amendment.encode())
+        amended = authored_prompt.check(task, self.files.__getitem__)
+        authored_prompt.validate_bound(task, amended, self.files.__getitem__)
+        task['authored']['rendering']['selection']['basis']['quote'] = 'Painted some other way.'
+        with self.assertRaisesRegex(ValueError, 'basis quote'):
+            authored_prompt.validate_bound(task, amended, self.files.__getitem__)
+
+    def test_tag_save_keeps_complete_recommendations_unless_actual_request_excludes_text(self):
+        task = self.task(mode='tag-based', prompt='matte paper', negative='printed text',
+            model_fields={'recommended_positive_prompt': 'oil paint'})
+        selected = vocabulary.search_selection(prompt='matte paper', negative='printed text',
+            model_record=c.decode(self.files['model.json']))
+        self.files['retrieval.json'] = c.encoded({'vocabulary': selected})
+        task['authored']['target']['vocabulary_record'] = 'retrieval.json'
+        with self.assertRaisesRegex(ValueError, 'recommended_positive_prompt must be preserved'):
+            authored_prompt.check(task, self.files.__getitem__)
+        quote = 'Leave oil paint out of the model recommendation.'
+        task['authored']['recommendation_exclusions'] = [
+            {'field': 'recommended_positive_prompt', 'text': 'oil paint', 'quote': quote}]
+        with self.assertRaisesRegex(ValueError, 'literal instruction'):
+            authored_prompt.check(task, self.files.__getitem__)
+        self.files.update({'brief.txt': quote.encode(), 'work-basis.json': c.encoded({'request': quote})})
+        task.update(work_basis='work-basis.json', sources=[{'id': 'request:' + c.digest(quote.encode()),
+            'path': 'brief.txt', 'disposition': 'applied', 'role': 'brief'}])
+        bound = authored_prompt.check(task, self.files.__getitem__)
+        authored_prompt.validate_bound(task, bound, self.files.__getitem__)
 
     def test_saved_target_rechecks_grammar_and_refuses_missing_or_recorded_problem(self):
         task = self.task(syntax='compel', model_fields={'execution_profile': self.profile('compel')})

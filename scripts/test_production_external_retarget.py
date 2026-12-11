@@ -237,9 +237,31 @@ class ExternalRetargetTests(unittest.TestCase):
         self.assertIn('references/runtime/production-authoring', missing_docs)
 
     def test_catalog_external_saved_prompt_compares_the_saved_catalog_selection(self):
+        from catalog_retrieval.runtime import using_pack_runtime
+        from pack_manager import default_settings, initialize_pack, write_lock
+
         # Prepare an actual catalog-backed external run without submitting it.
-        model = next(entry.record for entry in load_pack_catalog().entries
-                     if entry.kind == 'model' and entry.record['id'] == 'gpt-image-2.5-flare')
+        model = copy.deepcopy(next(entry.record for entry in load_pack_catalog().entries
+                     if entry.kind == 'model' and entry.record['id'] == 'gpt-image-2.5-flare'))
+        model.update(id='synthetic-external-runtime-model', label='Synthetic isolated catalog model', aliases=[])
+        runtime = fixtures.scratch_home_dir(self.base / 'selected-runtime')
+        pack = runtime / 'model-pack'
+        manifest = initialize_pack(pack, name='Synthetic external variant runtime')
+        (pack / 'records/models.json').write_bytes(c.encoded({'kind': 'model', 'records': [model]}))
+        manifest['content']['resource_globs'] = ['resources/**/*']
+        (pack / 'pack.json').write_bytes(c.encoded(manifest))
+        for row in model['offerings']:
+            resource = pack / row['schema_snapshot']
+            resource.parent.mkdir(parents=True, exist_ok=True)
+            schema = c.load(Path(__file__).resolve().parents[1] / 'packs/commons' / row['schema_snapshot'])
+            schema['model_id'] = model['id']
+            resource.write_bytes(c.encoded(schema))
+        write_lock(pack)
+        state = c.load(runtime / 'pack-state.json')
+        state['enabled_packs'].append(manifest['pack_id'])
+        (runtime / 'pack-state.json').write_bytes(c.encoded(state))
+        settings = default_settings(state_file=runtime / 'pack-state.json',
+            cache_dir=runtime / 'cache', managed_root=runtime / 'packs', extra_roots=[pack])
         offering = next(row for row in model['offerings'] if row['service'] == 'runware')
         plan = c.load(self.root / 'image-input.json')
         write(self.root, 'catalog-evidence.json', model)
@@ -258,9 +280,22 @@ class ExternalRetargetTests(unittest.TestCase):
                        positivePrompt=request.pop('prompt'),
                        numberResults=plan['external_request']['count'])
         write(self.root, 'request.json', request)
-        parent = workflow.prepare(self.root, 'task.json')
-        opened = variation.draft_prompt(self.root, parent['run'], 'work/catalog/next.txt', reading_options={})
+        with using_pack_runtime(settings):
+            parent = workflow.prepare(self.root, 'task.json')
+            opened = variation.draft_prompt(self.root, parent['run'], 'work/catalog/next.txt',
+                reading_options={}, settings=settings)
         path = opened['choices_file']
+
+        # The returned continuation retains that selection in a fresh process,
+        # even when its ambient home enables only the shipped default packs.
+        cold_home = fixtures.scratch_home_dir(self.base / 'cold-home')
+        inspected = subprocess.run(opened['next_action']['argv'], cwd=self.root,
+            env={**os.environ, 'CPB_HOME': str(cold_home), 'PYTHONDONTWRITEBYTECODE': '1'},
+            capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(inspected.returncode, 0, inspected.stdout[-3000:] + inspected.stderr)
+        self.assertFalse([row for row in json.loads(inspected.stdout)['diagnostics']
+                          if row.get('field') == 'target'], inspected.stdout[-5000:])
+
         scope, task, original = reading_scope.from_choices(self.root, path, include_choices=True)
         context = c.load(self.root / Path(path).parent / 'context.json')
         basis = c.load(self.root / Path(path).parent / 'work-basis.json')
@@ -289,9 +324,14 @@ class ExternalRetargetTests(unittest.TestCase):
                 changed['target'][field] = value
                 write(self.root, path, changed)
                 selected, selected_task = reading_scope.from_choices(self.root, path)
-                self.assertIn('retarget', selected['profiles'])
-                if field != 'execution_mode':
+                if field in {'model', 'service'}:
+                    self.assertIn('retarget', selected['profiles'])
                     self.assertIn('target-change', selected['conditions'])
+                else:
+                    self.assertIn('amend-execution', selected['profiles'])
+                    self.assertIn('execution', selected['observed_changes'])
+                    self.assertNotIn('retarget', selected['profiles'])
+                    self.assertNotIn('target-change', selected['conditions'])
                 broad = execution_routes.resolve(selected_task['route'], selected_task['features'],
                                                  execution='external', authoring_scope=selected)
                 self.assertIn('references/runtime/production-authoring', {row['document_id'] for row in broad['reads']})
@@ -305,8 +345,8 @@ class ExternalRetargetTests(unittest.TestCase):
         self.assertIn('target', selected['observed_changes'])
         self.assertIn('retarget', selected['profiles'])
 
-        # An unreadable old selection or contradictory saved execution facts
-        # cannot be used as proof that the current selection is the same.
+        # An unreadable old selection or a different saved offering retains
+        # target knowledge. A native operation value has its execution owner.
         unreadable = copy.deepcopy(basis)
         unreadable['baseline']['target'] = {'kind': 'acquired', 'model_file': 'missing-model.json',
                                              'service': 'runware'}
@@ -314,6 +354,9 @@ class ExternalRetargetTests(unittest.TestCase):
             basis=unreadable, context=context)['conditions'])
         contradictory = copy.deepcopy(context)
         contradictory['derived_from']['source_run']['target_identity']['operation'] = 'different-operation'
+        self.assertNotIn('target-change', reading_scope.selection(self.root, original, task,
+            basis=basis, context=contradictory)['conditions'])
+        contradictory['derived_from']['source_run']['target_identity']['service'] = 'different-service'
         self.assertIn('target-change', reading_scope.selection(self.root, original, task,
             basis=basis, context=contradictory)['conditions'])
         self.assertEqual(store.event_rows(self.root, parent['run']), [])

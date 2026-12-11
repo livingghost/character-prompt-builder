@@ -360,15 +360,24 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
             (self.root / self.choices_path).write_text('{}', encoding='utf-8')
             return result
         with patch.object(adapters, 'build_validation', side_effect=altered):
-            with self.assertRaises(ValueError):
-                self.build()
+            result = self.build()
+        self.assertFalse(result['ok'])
+        diagnostic = result['diagnostics'][0]
+        self.assertIn('input reference bytes differ', diagnostic['message'])
+        self.assertEqual(diagnostic['original_diagnostic']['message'], diagnostic['message'])
+        self.assertTrue(diagnostic['next_action']['argv'])
         self.assertFalse((self.root / 'built').exists())
         self.assertFalse(list(self.root.glob('.production-inputs-*')))
 
     def test_failed_publish_cleans_staging(self):
         with patch.object(c, 'publish_directory', side_effect=OSError('Synthetic rename failure')):
-            with self.assertRaises(OSError):
-                self.build()
+            result = self.build()
+        self.assertFalse(result['ok'])
+        diagnostic = result['diagnostics'][0]
+        self.assertEqual(diagnostic['code'], 'ARTIFACT_PUBLISH_FAILED')
+        self.assertEqual(diagnostic['message'], 'Synthetic rename failure')
+        self.assertEqual(diagnostic['original_diagnostic']['message'], diagnostic['message'])
+        self.assertTrue(diagnostic['next_action']['argv'])
         self.assertFalse((self.root / 'built').exists())
         self.assertFalse(list(self.root.glob('.production-inputs-*')))
 
@@ -445,6 +454,15 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
         self.assertTrue({'target.model', 'authoring.generation.render_intent', 'target.service'} <= set(fields))
         self.assertIsNone(draft['choices']['authoring']['generation'].get('render_intent'))
         self.assertNotIn('validation', fields)
+        from candidate_quantity import DEFAULT_NEW_GENERATION_COUNT
+        from production_authoring import blank
+        from production_input_guide import explain
+        self.assertEqual(blank(task)['generation']['count'], DEFAULT_NEW_GENERATION_COUNT)
+        self.assertIn('generation', draft['authoring_guide']['input_contracts'])
+        generation = explain(self.root, draft['choices_file'], field='authoring.generation')['fields'][0]
+        self.assertIn(f'default of {DEFAULT_NEW_GENERATION_COUNT}', generation['required_action'])
+        self.assertIn('one-off', generation['required_action'])
+        self.assertIn('Repeat uses the saved count', generation['required_action'])
         self.assertEqual(tool.inspect_inputs(self.root, 'task.json')['required_choices'], ['reading'])
         self.assertEqual(adapters.build_visual(None, task, InputEvidence(self.root), self.root), (None, {}))
         self.assertEqual(adapters.build_validation(None, task, InputEvidence(self.root), self.root), (None, {}))

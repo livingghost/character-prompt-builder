@@ -447,8 +447,7 @@ class ExecutionTests(unittest.TestCase):
         fixtures.write(self.root / 'provider-task-list.txt', 'Synthetic provider task export: no task with this identifier.\n')
         authority = store.authority(self.root, workflow.load_run(self.root, self.run)[1]['task']['task_id'])
         statement.update(actor=authority['issuer'], reason='The provider task list holds no task for this request.',
-                         evidence={'path': 'provider-task-list.txt', 'sha256': c.sha256_file(self.root / 'provider-task-list.txt'),
-                                   'locator': 'whole export'})
+                         evidence=[{'path': 'provider-task-list.txt', 'locator': 'whole export'}])
         fixtures.write(self.root / 'outcome.json', statement)
         with patch.object(transport_synthetic, 'send', side_effect=AssertionError('No retransmission')):
             result = execution.resume(self.root, self.run, outcome_file='outcome.json')

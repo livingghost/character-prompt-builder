@@ -20,6 +20,7 @@ SKILL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SKILL / 'scripts'))
 import production_fixtures as fixture
 import execution_contract as contract
+import request_scope
 from io_budget import environment_seconds
 from PIL import Image, ImageDraw
 
@@ -51,6 +52,7 @@ def run(out: Path) -> dict:
         request = workflow(rid, 'draft-authorization', '--grant', 'fixture-grant', '--intent', ip, '--out', rp)
         request['reason'] = 'Explicit synthetic fixture instruction; no user consent or paid generation is claimed.'
         if request.get('request_decision') is not None:
+            request['request_decision']['case'] = 'diagnostic' if rid == first else 'central-repair'
             fixture.assess_rendition(request['request_decision']['rendition_review'])
         write(rp, request)
         return workflow(rid, 'authorize', '--file', rp)['sha256']
@@ -80,6 +82,30 @@ def run(out: Path) -> dict:
     first_input = command('production_workflow.py', 'prepare', '--root', out, '--task', 'task.json')
     first = first_input['run']
     consumers = {first: first_input['consumer']}
+    consumer = contract.load(Path(consumers[first]))
+    diagnostic_scope = request_scope.build_external_case(consumer['image_input'],
+        recipient='synthetic raster fixture', identifier='diagnostic',
+        productions=[task['production_id']], variations={}, review_criteria=[])
+    repair_scope = copy.deepcopy(diagnostic_scope)
+    repair_scope['id'] = 'central-repair'
+    repair_scope['fixed']['prompt'] = 'Change only the central image region.\n'
+    text('repair-authority-basis.txt',
+        'Synthetic delegation: prepare and send the initial diagnostic and its central-region repair '
+        'to the local synthetic raster fixture, then review and select the repaired result. '
+        'The two exact prompts are "Use an unbroken field for the initial diagnostic fixture." '
+        'and "Change only the central image region.", each followed by one LF newline. '
+        'Keep the prepared production, model, request contract, recipient and one-output count; '
+        'supply no reference images. This fixture is not real user consent.\n')
+    authority = contract.load(out / task['authority'])
+    authority['evidence'] = {'path': 'repair-authority-basis.txt', 'locator': 'whole'}
+    authority['grants'][0].update(mode='delegated',
+        operations=['direction', 'edit', 'submit', 'select'],
+        targets=['purpose', 'delivery', 'decision:expression'],
+        request_scope={'plan': authority['evidence'], 'cases': [diagnostic_scope, repair_scope]})
+    write(task['authority'], authority)
+    current = workflow(first, 'status')['runs'][0]['authority']
+    command('production_workflow.py', 'authority-import', '--root', out,
+            '--file', task['authority'], '--expected-event', current['event_sha256'])
     def capture_and_review(rid, filename, corrected):
         intent = workflow(rid, 'handoff-intent', '--recipient', 'synthetic raster fixture', '--method', 'manual')
         workflow(rid, 'handoff', '--recipient', 'synthetic raster fixture', '--method', 'manual',

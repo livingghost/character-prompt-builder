@@ -448,7 +448,7 @@
             },
             "render_intent": {
               "$ref": "render-intent.schema.json",
-              "description": "Optional grounded rendering and primary geometry choices for this exact request."
+              "description": "Grounded rendering and geometry projected from the task's applied source into the prepared binding."
             },
             "authoring_policy": {
               "$ref": "model-authoring-policies.schema.json#/$defs/binding"

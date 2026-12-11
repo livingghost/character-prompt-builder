@@ -2,6 +2,20 @@
 
 Observe the actual artifact before comparing it with the commission and applicable sources. Record the evaluation and any actual repair or selection decision against that artifact. The author can perform this review; independent evaluation has a separately established input boundary.
 
+For a commission to establish or portray a character, begin with the person the
+image communicates: the recognizable appearance and the character or presence
+the viewer perceives. Explain how face, build, expression and clothing belong
+together, and whether differences among candidates preserve that individual or
+change the proposed identity. A new character proposal can establish a coherent
+person without a previously adopted reference. Compare an established character
+with its applicable definition and permitted variation. Assess setting, action
+and local detail by their contribution to this commissioned portrayal. A local
+uncertainty alone does not decide the whole character's value; an appealing face
+also does not erase a departure from an actual fixed requirement. Keep those
+judgments distinct in the existing observations and conclusion. Do not turn the
+author's incidental staging choices into the purpose of the review or another
+round of required generation.
+
 ## Review, disposition and selection
 
 Production owns the evaluation and disposition of its candidates.

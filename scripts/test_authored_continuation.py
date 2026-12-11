@@ -189,8 +189,12 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
 
     @staticmethod
     def resolved_runtime(values):
-        return {name: [str(Path(item).resolve()) for item in value] if isinstance(value, list)
-                else str(Path(value).resolve()) for name, value in values.items()}
+        from production_input_adapters import runtime_settings
+        return runtime_settings(values)
+
+    def action_runtime(self, args):
+        from pack_runtime_cli import resolve_pack_runtime
+        return resolve_pack_runtime(production_workflow_cli.build_parser(), args).settings
 
     def draft(self, directory='edit', *, source_run=None, registered=True):
         result = authoring_fixtures.authoring_inputs(self.root, self.task_path if source_run is None else None,
@@ -256,6 +260,80 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         return {'state-file': str(settings.state_file), 'cache-dir': str(settings.cache_dir),
                 'managed-root': str(settings.managed_root), 'pack-root': [str(pack)]}
 
+    def read_choices(self, choices_path, *, page_bytes):
+        command = [sys.executable, '-B', str(Path(production_workflow_cli.__file__).with_name('execution_routes.py')),
+            'read', '--root', str(self.root), '--choices', choices_path, '--all',
+            '--page-bytes', str(page_bytes), '--view', 'json']
+        completed = subprocess.run(command, cwd=self.root.parent, env=dict(os.environ),
+            capture_output=True, text=True, encoding='utf-8', check=False, timeout=45)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        return json.loads(completed.stdout)
+
+    def reading_registration(self, snapshot):
+        records = authoring._records(self.root, work_ledger.read_current(self.root)['task_id'], [])
+        return next(row for row in records if row['kind'] == 'route-reading'
+                    and row['details']['snapshot'] == snapshot), records
+
+    def test_recorded_receipt_display_does_not_resolve_its_runtime(self):
+        import route_reading
+        choices_path = self.draft()
+        delivered = self.read_choices(choices_path, page_bytes=10_000_000)
+        self.assertIsNotNone(delivered['reading'])
+        row, records = self.reading_registration(delivered['snapshot'])
+        before = self.source_snapshot()
+        with patch.object(route_reading, '_runtime_context',
+                          side_effect=AssertionError('A saved receipt does not acquire an executable runtime.')):
+            history = authoring._reading(self.root, row, records)
+        self.assertEqual(history['state'], 'recorded')
+        self.assertEqual(history['remaining_bytes'], 0)
+        self.assertEqual(history['next_actions'], [])
+        self.assertIn(str(self.root / delivered['reading']['record']), history['records'])
+        action = history['fresh_context_action']['argv']
+        self.assertEqual(action[action.index('--choices') + 1], choices_path)
+        self.assertNotIn('--restart', action)
+        self.assertNotIn('--known-reading', action)
+        snapshot = c.load(Path(row['details']['ledger']).parent / 'reading-snapshots' /
+                          delivered['snapshot'] / 'snapshot.json')
+        self.assertEqual(route_reading._runtime_context(snapshot['runtime']).settings,
+                         self.resolved_runtime(self.runtime_arguments))
+        self.assertEqual(set(snapshot['runtime']),
+                         {'state_file', 'cache_dir', 'managed_root', 'discovery_roots'})
+        self.assertEqual(self.source_snapshot(), before)
+
+    def test_partial_reading_reacquires_current_choices_when_its_runtime_is_unavailable(self):
+        import route_reading
+        choices_path = self.draft()
+        first = self.read_choices(choices_path, page_bytes=256)
+        self.assertGreater(first['remaining_bytes'], 0)
+        self.assertIsNone(first['reading'])
+        row, records = self.reading_registration(first['snapshot'])
+        choices = c.load(self.root / choices_path)
+        choices['authoring_stage'] = 'rendition'
+        c.atomic(self.root / choices_path, c.encoded(choices), replace=True)
+        before = self.source_snapshot()
+        with patch.object(route_reading, '_runtime_context',
+                          side_effect=ValueError('The saved runtime cannot be acquired.')):
+            history = authoring._reading(self.root, row, records)
+        self.assertEqual(history['state'], 'partial')
+        self.assertFalse(history['continuation_available'])
+        self.assertEqual(history['next_actions'], [history['fresh_context_action']])
+        self.assertEqual(self.source_snapshot(), before)
+        action = history['fresh_context_action']['argv']
+        self.assertIn('--choices', action)
+        self.assertNotIn('--restart', action)
+        self.assertNotIn('--known-reading', action)
+        completed = subprocess.run([*action, '--view', 'json'], cwd=self.root.parent,
+            env=dict(os.environ), capture_output=True, text=True, encoding='utf-8', check=False, timeout=45)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        fresh = json.loads(completed.stdout)
+        self.assertNotEqual(fresh['snapshot'], first['snapshot'])
+        self.assertEqual(fresh['metadata']['authoring_scope']['stage'], 'rendition')
+        self.assertEqual(fresh['metadata']['model']['id'], self.model)
+        self.assertEqual(fresh['progress']['reused_bytes'], 0)
+        self.assertGreater(fresh['progress']['delivered_bytes'], 0)
+        after = self.source_snapshot()
+        self.assertEqual({path: after[path] for path in before}, before)
+
     @cases.cold_case
     def test_cli_explicit_runtime_observes_unbound_inputs_and_keeps_the_reading_action(self):
         saved = workflow.prepare(self.root, self.task_path)
@@ -267,7 +345,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         self.assertIn('target-evidence-required', [row.get('reason') for row in missing['unresolved']])
         report = self.inspect_cli(choices_path, runtime_arguments=self.runtime_arguments)
         draft = next(row for row in report['inputs'] if row.get('choices') == choices_path)
-        self.assertIsNone(draft['runtime_arguments'])
+        self.assertEqual(self.resolved_runtime(draft['runtime_arguments']), self.resolved_runtime(self.runtime_arguments))
         self.assertEqual(self.resolved_runtime(draft['assembly_basis']['runtime_arguments']),
                          self.resolved_runtime(self.runtime_arguments))
         self.assertEqual(draft['route_scope']['model'], self.model)
@@ -275,17 +353,17 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         reading = next(row for row in draft['unresolved'] if row['code'] == 'TARGET_GUIDANCE_REQUIRED')
         action = reading['next_action']
         self.assertEqual(action['args']['model'], self.model)
-        for key, value in self.runtime_arguments.items():
-            self.assertEqual(self.resolved_runtime({key: action['args'][key]}),
-                             self.resolved_runtime({key: value}))
-            for item in value if isinstance(value, list) else [value]:
-                self.assertIn(str(Path(item).resolve()),
-                              [str(Path(arg).resolve()) for arg in action['argv']])
+        action_runtime = {key: action['args'][key] for key in
+                          ('state-file', 'cache-dir', 'managed-root', 'pack-root', 'discovery-root')
+                          if key in action['args']}
+        self.assertEqual(self.resolved_runtime(action_runtime), self.resolved_runtime(self.runtime_arguments))
+        for path in self.resolved_runtime(self.runtime_arguments).roots:
+            self.assertIn(str(path), action['argv'])
         self.assertTrue(report['pending'])
         self.assertEqual(self.source_snapshot(), original)
 
     @cases.cold_case
-    def test_cli_registered_runtime_keeps_precedence_and_restores_the_caller(self):
+    def test_cli_explicit_runtime_selects_named_choices_and_restores_the_caller(self):
         from catalog_retrieval import runtime
         choices_path = self.draft()
         self.change_guidance()
@@ -293,10 +371,11 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         original = self.source_snapshot()
         report = self.inspect_cli(choices_path, runtime_arguments=other)
         draft = next(row for row in report['inputs'] if row.get('choices') == choices_path)
-        self.assertNotIn('target-evidence-required', [row.get('reason') for row in draft['unresolved']])
-        reading = next(row for row in draft['unresolved'] if row['code'] == 'TARGET_GUIDANCE_REQUIRED')
-        for key, value in self.runtime_arguments.items():
-            self.assertEqual(reading['next_action']['args'][key], value)
+        self.assertIn('target-evidence-required', [row.get('reason') for row in draft['unresolved']])
+        self.assertEqual(self.resolved_runtime(draft['runtime_arguments']), self.resolved_runtime(other))
+        self.assertEqual(self.resolved_runtime(draft['assembly_basis']['runtime_arguments']),
+                         self.resolved_runtime(other))
+        self.assertEqual(authoring.registered_runtime_arguments(self.root, choices_path), self.runtime_arguments)
         runtime.configure_pack_runtime(None)
         caller = runtime.selected_pack_settings()
         parser = production_workflow_cli.build_parser()
@@ -318,8 +397,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         self.assertEqual(parsed.state_file, Path(self.runtime_arguments['state-file']))
         self.assertEqual(parsed.cache_dir, Path(self.runtime_arguments['cache-dir']))
         self.assertEqual(parsed.managed_root, Path(self.runtime_arguments['managed-root']))
-        self.assertEqual([path.resolve() for path in parsed.pack_root],
-                         [Path(value).resolve() for value in self.runtime_arguments['pack-root']])
+        self.assertEqual(self.action_runtime(parsed), self.resolved_runtime(self.runtime_arguments))
         self.assertEqual(self.source_snapshot(), original)
 
     def test_public_inspect_check_prepare_and_fresh_status_keep_the_selected_runtime(self):
@@ -357,7 +435,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         discovered = self.inspect_cli(choices_path)
         current = next(row for row in discovered['inputs'] if row.get('choices') == choices_path)
         self.assertEqual(current['unresolved'], [])
-        self.assertIsNone(current['runtime_arguments'])
+        self.assertEqual(current['runtime_arguments']['state-file'], self.runtime_arguments['state-file'])
         self.assertEqual(current['assembly_basis']['runtime_arguments']['state-file'],
                          self.runtime_arguments['state-file'])
         self.assertEqual({path: raw for path, raw in self.source_snapshot().items()
@@ -422,7 +500,7 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
             expected = other if option['choices'] == unbound else self.runtime_arguments
             args = production_workflow_cli.build_parser().parse_args(option['action']['argv'][2:])
             self.assertEqual(args.state_file, Path(expected['state-file']).resolve())
-            self.assertEqual([path.resolve() for path in args.pack_root], [Path(value).resolve() for value in expected['pack-root']])
+            self.assertEqual(self.action_runtime(args), self.resolved_runtime(expected))
         source_observations, catalog_observations = [], []
         source_run, target_runtime = inputs._source_run, production_target._runtime
         def observe_source(root, selected, *, read_run=None):
@@ -442,6 +520,71 @@ class RegisteredRuntimeContinuationTests(unittest.TestCase):
         self.assertCountEqual(catalog_observations,
             [Path(self.runtime_arguments['state-file']), Path(other['state-file'])])
         self.assertEqual(self.source_snapshot(), original)
+
+    def test_plan_draft_reopens_the_producers_resolved_pack_roots(self):
+        from dataclasses import replace
+        import shutil
+
+        import pack_manager
+        import production_work_plan as plans
+        from catalog_retrieval import runtime
+        from production_input_adapters import runtime_settings
+
+        settings = self.case['settings']
+        bundled = pack_manager.ROOT / 'packs'
+        previous = self.root.parent / 'previous-installation' / 'packs'
+        shutil.copytree(bundled / 'commons', previous / 'commons')
+        manifest_path = previous / 'commons' / 'pack.json'
+        manifest = c.load(manifest_path)
+        manifest['description'] = 'Commons in the earlier synthetic installation.'
+        c.atomic(manifest_path, c.encoded(manifest), replace=True)
+        earlier_settings = replace(settings, roots=tuple(previous if path == bundled else path
+                                                         for path in settings.roots))
+        cases.write(self.root / 'new-request.txt', 'A robot reads a map.')
+        with runtime.using_pack_runtime(earlier_settings):
+            plan = plans.create(self.root, request={'items': [{'name': 'map',
+                'source': {'request': 'new-request.txt', 'route': 'generation', 'execution': 'external',
+                           'model': self.model, 'service': 'synthetic', 'features': ['unlisted-interface']},
+                'result': {'scope': 'delivery-only'}}]})
+            item = plans.advance(self.root, plan['plan'])['items'][0]
+        choices_path = item['source']['choices']
+        task_id = work_ledger.read_current(self.root)['task_id']
+        registrations = self.root / 'work' / 'tasks' / task_id / 'authoring'
+        pointer = next(path for path in registrations.glob('draft-inputs-*.json')
+                       if c.load(path)['details']['directory'] == Path(choices_path).parent.as_posix())
+        registration = c.load(pointer)
+        self.assertEqual(tuple(Path(path) for path in registration['details']['runtime_arguments']['discovery-root']),
+                         earlier_settings.roots)
+
+        report = self.inspect_cli(choices_path)
+        draft = next(row for row in report['inputs'] if row.get('choices') == choices_path)
+        self.assertEqual(draft['route_scope']['model'], self.model)
+        self.assertNotIn('target-evidence-required', [row.get('reason') for row in draft['unresolved']])
+        action = draft['fresh_context_action']
+        argv = action['argv']
+        self.assertEqual(tuple(Path(argv[index + 1]) for index, argument in enumerate(argv)
+                               if argument == '--discovery-root'), earlier_settings.roots)
+        self.assertNotIn('--pack-root', argv)
+
+        exact = draft['assembly_basis']['runtime_arguments']
+        selected_settings = runtime_settings(exact)
+        self.assertEqual(selected_settings.roots, earlier_settings.roots)
+        discovered, issues = pack_manager.discover_packs(selected_settings)
+        self.assertEqual(discovered[pack_manager.COMMONS_PACK_ID].root, previous / 'commons')
+        self.assertNotIn('duplicate-pack-id', [issue.code for issue in issues])
+        conflicting = replace(selected_settings, roots=(*selected_settings.roots, bundled))
+        discovered, issues = pack_manager.discover_packs(conflicting)
+        self.assertNotIn(pack_manager.COMMONS_PACK_ID, discovered)
+        self.assertIn('duplicate-pack-id', [issue.code for issue in issues])
+
+        choices = self.root / choices_path
+        changed = c.load(choices)
+        changed['target']['model'] = 'missing-synthetic-model'
+        c.atomic(choices, c.encoded(changed), replace=True)
+        again = self.inspect_cli(choices_path)
+        draft = next(row for row in again['inputs'] if row.get('choices') == choices_path)
+        self.assertIn('target-evidence-required', [row.get('reason') for row in draft['unresolved']])
+        self.assertEqual(c.load(pointer), registration)
 
     def test_cli_inspection_rejects_partial_runtime_selection(self):
         choices_path = self.draft(registered=False)

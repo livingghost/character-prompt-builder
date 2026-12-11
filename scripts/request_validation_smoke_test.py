@@ -189,8 +189,12 @@ class OfferingSchemaTests(unittest.TestCase):
         self.assertEqual(self.derive(),self.build())
     def test_10_stale_snapshot_is_refused(self):
         with self.assertRaisesRegex(ValueError,'does not record this offering'):self.derive(observed_at='2026-02-02')
-    def test_11_registered_policy_is_not_derived(self):
-        with self.assertRaisesRegex(ValueError,'execution policy'):self.derive(reference_instruction_transport={'mode':'authored-rendition','contract':{'path':'reference.json','sha256':'a'*64}})
+    def test_standalone_schema_omits_unused_registered_reference_transport(self):
+        record = self.derive(reference_instruction_transport={'mode': 'authored-rendition',
+            'contract': {'path': 'reference.json', 'sha256': 'a' * 64}})
+        self.assertEqual(record['target'], self.target)
+        self.assertEqual(record['contract'], record['evidence'])
+        self.assertIsNone(record['execution_policy'])
     def test_12_transport_names_its_operation(self):
         with self.assertRaisesRegex(ValueError,'OPERATIONS'):self.derive(operations=None)
     def readers(self):
@@ -286,6 +290,16 @@ class OfferingSchemaTests(unittest.TestCase):
         self.assertEqual(caught.exception.diagnostic.code,'VALIDATION_POLICY_REQUIRED')
         self.assertEqual(caught.exception.diagnostic.pointer,'$.validation.execution_policy')
         self.assertEqual((self.root/path).read_bytes(),before)
+
+    def test_explicit_reference_transport_must_match_the_registered_offering(self):
+        path = self.policy()
+        declared = {'mode': 'native-fields', 'contract': {'path': 'registered.json', 'sha256': 'a' * 64}}
+        target = self.acquired_target(offering={**self.offering, 'reference_instruction_transport': declared})
+        from production_diagnostics import ProductionError
+        with self.assertRaises(ProductionError) as caught:
+            rv.acquire_target_choices(self.current_choices(policy=path), target, self.reader)
+        self.assertEqual(caught.exception.diagnostic.code, 'VALIDATION_POLICY_REQUIRED')
+        self.assertEqual(caught.exception.diagnostic.details['expected'], declared)
 
     def test_target_without_observed_schema_names_the_needed_evidence(self):
         offering={key:value for key,value in self.offering.items() if key!='schema_snapshot'}
@@ -408,6 +422,73 @@ class DelegationTests(unittest.TestCase):
     def test_22_same_request_receipt_ignores_ephemeral_task_id(self):
         first=rc.receipt_projection(self.rendered);self.request['task_id']='new-task';self.rendered=fixture.RequestContractTests.seal(self)
         self.assertEqual(first,rc.receipt_projection(self.rendered))
+
+    def test_fixed_controls_keep_scalar_types_through_nested_values(self):
+        self.layout['fields'].append({'id': 'selected_control', 'field': ['selected_control'], 'kind': 'parameter'})
+        for selected, changed in (
+                (False, 0), (True, 1), (1, 1.0),
+                ({'enabled': False}, {'enabled': 0}),
+                ([{'levels': [True, 1]}], [{'levels': [1, 1]}]),
+                ([1, 2], [2, 1])):
+            with self.subTest(selected=selected, changed=changed):
+                self.request['selected_control'] = selected
+                self.rendered = fixture.RequestContractTests.seal(self)
+                self.case = scope.build_case(self.rendered, identifier='comparison',
+                    productions=['series'], variations={}, review_criteria=[])
+                self.plan['cases'] = [self.case]
+                self.assertEqual(self.assess()['state'], 'delegated-ready')
+                self.request['selected_control'] = changed
+                self.rendered = fixture.RequestContractTests.seal(self)
+                result = self.assess()
+                self.assertEqual(result['state'], 'principal-decision-required')
+                self.assertIn({'code': 'fixed-field-changed', 'field': 'selected_control',
+                               'actual': changed, 'expected': selected}, result['scope_blockers'])
+
+    def test_finite_controls_compare_nested_types_and_exact_alternatives(self):
+        self.layout['fields'].append({'id': 'selected_control', 'field': ['selected_control'], 'kind': 'parameter'})
+        self.request['selected_control'] = {'enabled': [False], 'level': 1}
+        self.rendered = fixture.RequestContractTests.seal(self)
+        self.case = scope.build_case(self.rendered, identifier='comparison', productions=['series'],
+            variations={'selected_control': {'kind': 'values', 'values': [
+                {'enabled': [False], 'level': 1}, {'enabled': [True], 'level': 2}]}},
+            review_criteria=[])
+        self.plan['cases'] = [self.case]
+        for value, accepted in (
+                ({'level': 1, 'enabled': [False]}, True),
+                ({'enabled': [True], 'level': 2}, True),
+                ({'enabled': [0], 'level': 1}, False),
+                ({'enabled': [1], 'level': 2}, False),
+                ({'enabled': [False], 'level': 1.0}, False)):
+            with self.subTest(value=value):
+                self.request['selected_control'] = value
+                self.rendered = fixture.RequestContractTests.seal(self)
+                result = self.assess()
+                self.assertEqual(result['state'],
+                    'delegated-ready' if accepted else 'principal-decision-required')
+                if not accepted:
+                    self.assertIn({'code': 'variation-outside-scope', 'field': 'selected_control',
+                                   'actual': value}, result['scope_blockers'])
+
+    def test_described_production_selectors_keep_nested_scalar_types(self):
+        self.case['productions'] = [{'edition': [False]}]
+        self.assertEqual(self.assess(production={'edition': [False]})['state'], 'delegated-ready')
+        result = self.assess(production={'edition': [0]})
+        self.assertEqual(result['state'], 'principal-decision-required')
+        self.assertIn({'code': 'production-outside-scope', 'field': 'production',
+                       'actual': {'edition': [0]}}, result['scope_blockers'])
+
+    def test_exact_scope_accepts_frozen_values_without_mutation(self):
+        from owned_json import freeze
+        self.layout['fields'].append({'id': 'selected_control', 'field': ['selected_control'], 'kind': 'parameter'})
+        self.request['selected_control'] = {'enabled': [False], 'level': 1}
+        self.rendered = fixture.RequestContractTests.seal(self)
+        self.case = scope.build_case(self.rendered, identifier='comparison', productions=['series'],
+            variations={}, review_criteria=[])
+        self.plan['cases'] = [self.case]
+        self.plan, self.rendered = freeze(self.plan), freeze(self.rendered)
+        before = c.encoded([self.plan, self.rendered])
+        self.assertEqual(self.assess()['state'], 'delegated-ready')
+        self.assertEqual(c.encoded([self.plan, self.rendered]), before)
 
 if __name__=='__main__':
     import stdio_utf8
