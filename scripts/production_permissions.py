@@ -39,7 +39,8 @@ def validate(authority: Any, task_id: str) -> None:
     for grant in authority['grants']:
         c.exact(grant, {'id', 'actor', 'mode', 'operations', 'targets',
                         'protected_criteria', 'expires_at', 'request_scope', 'submission_validation_modes'} |
-                        ({'revoked_at'} if 'revoked_at' in grant else set()) | ({'effective_at'} if 'effective_at' in grant else set()), 'grant')
+                        ({'revoked_at'} if 'revoked_at' in grant else set()) | ({'effective_at'} if 'effective_at' in grant else set()) |
+                        ({'criteria_basis'} if 'criteria_basis' in grant else set()), 'grant')
         key = c.text(grant['id'], 'grant id')
         if key in ids:
             raise ValueError('duplicate grant id')
@@ -54,6 +55,9 @@ def validate(authority: Any, task_id: str) -> None:
                                modes=grant['submission_validation_modes'])
         strings(grant['targets'], 'grant targets', nonempty=True)
         strings(grant['protected_criteria'], 'protected criteria')
+        if 'criteria_basis' in grant:
+            from production_criteria_authority import validate_basis
+            validate_basis(grant)
         if grant['expires_at'] is not None:
             time_value(grant['expires_at'])
     if not isinstance(authority['stop_conditions'], list):

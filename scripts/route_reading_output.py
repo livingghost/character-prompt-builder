@@ -105,7 +105,8 @@ class TextReadingOutput:
                 next_action = None
             controls = {key: visible[key] for key in ('ok', 'snapshot', 'cursor', 'same_context_required', 'reading_context') if key in visible}
             controls.update(progress={key: visible.get('progress', {}).get(key) for key in
-                ('required_bytes', 'reused_bytes', 'delivered_bytes', 'remaining_bytes')},
+                ('required_bytes', 'reused_bytes', 'delivered_bytes', 'remaining_bytes',
+                 'fresh_context_bytes', 'same_context_new_bytes')},
                 reading=visible.get('reading'), choices_binding=visible.get('choices_binding'),
                 next_action=next_action)
             for key in ('warnings', 'warning', 'diagnostics', 'notices', 'limitations'):

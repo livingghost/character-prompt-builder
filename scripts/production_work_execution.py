@@ -8,6 +8,7 @@ import execution_contract as c
 
 
 def draft(root: Path, run: str) -> dict:
+    import production_decisions
     import production_execution as execution
     import production_operations as operations
     import production_store as store
@@ -49,6 +50,8 @@ def draft(root: Path, run: str) -> dict:
                 '--run', run, '--phase', 'input'),
                 'reason': 'Read the exact retained request and its supplied media before judging it.'},
             'requirements': value['authorization_requirements'],
+            'form_guidance': production_decisions.form_guidance(
+                request_field='request_decision', shared_field='stop_assessments'),
             **({'grant_options': options} if options else {}),
             'stop_conditions': copy.deepcopy(held.document['stop_conditions']),
             'instructions': 'Assess the exact saved request and its rendition. State the actual authorization reason once. '

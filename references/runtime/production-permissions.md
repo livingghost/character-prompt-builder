@@ -79,6 +79,45 @@ owner. Keep the new task's hard review requirements and every saved run intact.
 An already imported compact addition is retained evidence: draft a new update
 against current authority for another change.
 
+### Reselect protected requirements within the same task
+
+When the actual commission replaces protected requirements before the next run
+can be prepared, use the saved baseline and the intended current criteria:
+
+```text
+python scripts/production_workflow.py draft-authority-update --root STUDIO --run BASELINE_RUN --phase criteria --criteria-file work/draft/choices.json --approval-evidence changed-request.txt --out criteria-update.json
+python scripts/production_workflow.py authority-import --root STUDIO --file criteria-update.json --expected-event CURRENT_EVENT
+```
+
+`--criteria-file` accepts editable input choices, a direct production task or a
+complete criteria JSON array. The source run supplies the same work-task and
+production identity; a task or choices from another owner is refused. The draft
+pins the selected source bytes, proposed complete criteria and current authority
+predecessor. It reports the exact changes and only the affected current grants.
+In `criteria_reselection.replacements`, author each grant's `protected_criteria`
+and permission `reason` from the actual changed instruction. Retain unchanged
+protected ids and select replacement ids only from the proposed criteria.
+The tool does not infer which new criterion replaces a removed one.
+
+Import changes only those affected grants' protected criteria and records their
+exact `criteria_basis` for this production. Existing actor, operations, targets,
+request scope, expiry and stop conditions stay unchanged; every unrelated grant
+is retained byte for byte. The basis includes the saved source run and complete
+new protected definitions. Each operation using that reselected grant compares
+them with its task, including direction, edit and submission, so a newly selected requirement is protected immediately, including
+its first appearance. That grant applies to the named production; another
+production needs applicable authority. Later changes to the selected live file
+do not change an imported basis or the retained instruction evidence.
+
+Continue `check` or `prepare` on the same edited task after import. The former
+run, its review criteria, authority history and results remain intact. A stale
+predecessor, changed source, missing instruction evidence, omitted affected grant,
+removed unchanged protection or unexplained choice leaves current authority
+unchanged. Reimporting an old draft cannot reapply it against a new predecessor.
+A proposal that changes no currently protected requirement needs no reselection.
+`production_criteria_authority.py` owns this bounded source acquisition,
+reselection and exact effect-boundary comparison.
+
 ## Authorization and execution records
 
 ```text
@@ -138,6 +177,24 @@ fields from its acquired model input, supplied media, reference uses and host
 recipient. Its execution identity pins the external input contract; it does
 not claim to use a local dispatcher transport.
 
+The draft report's `form_guidance` lists the accepted conclusions and the
+required evidence fields before any execution. Its examples are synthetic
+illustrations outside the editable decision file. They do not answer its
+judgments. A rendition entry keeps `criterion`, `conclusion` and `reason`:
+
+```json
+{"criterion": "finished-image", "conclusion": "satisfied", "reason": "Synthetic example only: the request depicts the commissioned figure and action."}
+```
+
+A shared or operation-specific stop entry keeps `id`, boolean `clear` and a
+nonempty `evidence` string. `clear: true` still requires the evidence explaining
+why the actual current stop condition is clear. Unanswered drafts retain false
+and empty evidence. For example, this shape alone grants no permission:
+
+```json
+{"id": "synthetic-stop", "clear": true, "evidence": "Synthetic example only: the current instruction permits this trial within the stated limit."}
+```
+
 `draft-execution` produces one compact editing document for dispatcher and
 external image execution. Its `decisions` keep direction and submission separate.
 Select grants and write each operation's reason and request judgments. Author a
@@ -157,6 +214,24 @@ assessment. Drafts leave `clear` false and evidence empty. Their derived
 `stop_conditions_sha256` identifies the actual condition definitions. A changed
 definition, including changed text under the same id, requires reassessment.
 Do not update only that digest to reuse an earlier judgment.
+
+After importing changed stop conditions, regenerate the same execution draft:
+
+```text
+python scripts/production_workflow.py draft-execution --root STUDIO --run RUN --out execution-decisions.json --replace
+```
+
+Without `--replace`, an occupied output is kept and its diagnostic gives this
+repair action. Replacement requires an execution draft for the same saved run,
+input and request; another document or malformed file is kept and refused.
+The report's `previous_draft` locates the exact prior bytes retained as a content
+object. The new form uses current grant choices and condition definitions and
+leaves all approval, reason and stop assessments unanswered. Reassess those
+judgments from applicable evidence. No execution or authorization event changes.
+An old draft used with `execute` reports `AUTHORIZATION_MISMATCH`, names its old
+stop-condition digest and current definitions, and supplies the matching
+`draft-execution --out ... --replace` repair action.
+
 Consuming a recorded authorization also compares the stop definitions of its
 recorded authority event with current authority before an external step. A
 later authority event with unchanged definitions remains usable; changed text
@@ -464,9 +539,11 @@ the evidence and fills each grant's reason from the actual instruction. A
 nonempty file, completed form or derived target alone establishes no consent.
 
 Import checks the command's `--expected-event` and the draft's `expected_event`
-against the same current event within its transaction. It preserves every
+against the same current event within its transaction. An additional-grant update preserves every
 existing grant and stop definition, including revocations and captured scope
-evidence, and refuses a new grant that reuses an existing id. It derives the
+evidence, and refuses a new grant that reuses an existing id. A criteria
+reselection changes only the named affected grant protections under the exact
+source and instruction checks described above; unrelated terms remain current. It derives the
 complete declaration and stores the compact source with its authored reasons as
 evidence. Editing the issuer or required targets cannot change their derived
 meaning. Another authority update requires inspection and a new draft; changing

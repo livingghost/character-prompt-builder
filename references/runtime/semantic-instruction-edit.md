@@ -484,9 +484,13 @@ execution. A saved request JSON is not an actual host-call record.
 After interruption, use `status` or `resume` to recover the existing result.
 Capture uses prepared evidence even if live inputs later change. An image ID is
 uncaptured until its bytes have been saved and verified. A new trial has its own
-task, image input and request; include an edit plan when that trial edits a scene.
-The dispatcher's `variant` and `repeat` commands retain their declared input
-contracts. A changed external target uses `retarget` with reassessed editable
+run and exact request while retaining the applicable work task and image input;
+include an edit plan when that trial edits a scene. External `repeat` prepares
+the same saved input. `iterate --from RUN --out-dir work/TRIAL` continues one
+trial, optionally with an explicit prompt change or editable choices; the same
+directory recovers the same run and claim. Follow [saved-input variation](production-variation.md)
+for reading, current authority and actual-result reception. A changed external
+target uses `retarget` with reassessed editable
 choices or a complete task; it preserves the source run as lineage and checks
 the current semantic plan, source scope and exact target input together.
 

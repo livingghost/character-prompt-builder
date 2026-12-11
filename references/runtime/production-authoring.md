@@ -428,6 +428,15 @@ or depiction. Its complete model guidance remains current at every stage.
 Unchanged wording need not select a writing resource for a controls-only or
 recording-only amendment. The prompt-knowledge boundary remains required.
 
+For a small iteration, keep the current `--reading-context` on the returned
+actions. The reader delivers only newly required or changed complete bodies;
+unchanged sections keep their original delivery witnesses. To estimate the
+next read before displaying text, run the same choices-based read without
+`--all` or `--section`. Its index reports `progress.fresh_context_bytes` and
+`progress.same_context_new_bytes`, including selected model guidance. These
+counts are also present in the text view control. A new context rereads its
+complete applicable material; an index alone supplies no reading evidence.
+
 #### Declare a retained amendment
 
 For a retained input, declare the meaningful owners to retain and the changes
@@ -468,7 +477,13 @@ choices, a selected Production Specification or an applied external
 controls rather than to image-reference selection. Retaining `controls`
 preserves both the rendering choices and that resolution instruction. The changed owners select
 the following knowledge; combined edits receive the union of complete sections
-for the decisions made at the current stage. With a known current target,
+for the decisions made at the current stage. A prompt-only edit keeps its
+`rendition.prompt` classification when parameters or the recording slot also
+change. A changed negative, translation or vocabulary owner still expands
+the rendition scope. Reading selection unions the narrow prompt contract with
+the normal contracts of every other changed owner. Changing a numeric control
+therefore retains its control and final-input guidance without reopening
+unrelated prompt construction procedures. With a known current target,
 writing guidance, prompt channels, consumed-reference wording and native request
 construction belong to rendition and preparation. Exact carrier transport and
 external media bindings belong to preparation. These originals return completely
@@ -726,7 +741,8 @@ locates that export.
 
 The text view's final `READING CONTROL` supplies one `next_action`, the current
 `reading_context`, `same_context_required`, required/reused/delivered/remaining
-byte counts, the issued `reading` and `choices_binding`. A complete text read ends
+byte counts, `fresh_context_bytes`, `same_context_new_bytes`, the issued
+`reading` and `choices_binding`. A complete text read ends
 with its issued reading. A bounded page supplies its next action. The action carries the display, context and
 any export directory you selected. The index displays all selected sections
 and their selection reasons. Warnings, errors and repair actions appear with
@@ -772,6 +788,20 @@ The reader records the selected continuation explicitly. Reading a later section
 first does not replace a subsequently selected earlier section or its byte budget
 with a guess based on source order. If no continuation was selected, status opens
 the retained index so the next source choice remains explicit.
+
+When input checking reports `TARGET_GUIDANCE_REQUIRED` or
+`READING_SOURCES_CHANGED`, inspect `scope_comparison` beside the changed
+sources. `changed_inputs` identifies the prior and required operation,
+stage, conditions and amendment profiles; `required_new_bodies` identifies
+each additional complete body and its selection reasons. `reading_estimate`
+counts exact route-document and writing-resource bytes, separating matches
+to the previous receipt from additional bytes. Matching a receipt is useful
+only while its complete text remains in the explicit live context. The
+current reading index additionally includes selected model guidance.
+Follow the returned current reading action and bind its completed result.
+Snapshot IDs identify delivery instances; changing an ID alone does not
+show an expanded scope. Compare the selected sections and reported input
+differences when diagnosing repeated work.
 
 ##### Preserve reading scope and evidence
 

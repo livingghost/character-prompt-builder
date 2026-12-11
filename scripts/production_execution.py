@@ -104,12 +104,12 @@ def draft_principal_approval(root: Path, run: str, instruction_file: str, actor:
 def draft_authority_update(root: Path, run: str, approval_evidence: str | None = None, *,
                            phase: str = 'execution', candidate: str | None = None, scope: str | None = None,
                            influence: str | None = None, registration_file: str | None = None,
-                           pack_dir: Path | None = None) -> dict:
+                           pack_dir: Path | None = None, criteria_file: str | None = None) -> dict:
     """Draft additional run-scoped grants while keeping current issuer and predecessor."""
     import production_authority_drafts
     return production_authority_drafts.draft_authority_update(root, run, approval_evidence,
         phase=phase, candidate=candidate, scope=scope, influence=influence,
-        registration_file=registration_file, pack_dir=pack_dir)
+        registration_file=registration_file, pack_dir=pack_dir, criteria_file=criteria_file)
 
 
 def authorize_decisions(root: Path, run: str, path: str, prepared: dict, plan: dict) -> None:

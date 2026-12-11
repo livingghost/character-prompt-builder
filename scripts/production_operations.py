@@ -528,9 +528,27 @@ def snapshot(root: Path, task_path: str, *, captured: dict[str, bytes] | None = 
             blobs[key] = raw
     if authority is not None:
         known_criteria = {x['id'] for x in task['criteria']}
+        from datetime import datetime, timezone
+        instant = datetime.now(timezone.utc)
         for grant in authority['grants']:
+            if not permissions.grant_current(grant, instant):
+                continue
+            if (grant.get('criteria_basis') or {}).get('production_id', task['production_id']) != task['production_id']:
+                continue
             if set(grant['protected_criteria']) - known_criteria:
-                raise ValueError('grant protects an undeclared criterion')
+                baseline = store.latest_run(root, task['task_id'], production_id=task['production_id'])
+                from production_criteria_authority import update_action
+                action = update_action(root, baseline) if baseline is not None and held_authority is not None else None
+                raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                    'A current grant protects a criterion removed from this task.', phase='criteria',
+                    file=task_path, pointer='$.criteria', grant=grant['id'],
+                    undeclared_criteria=sorted(set(grant['protected_criteria']) - known_criteria),
+                    **({'repair_action': action} if action is not None else {}),
+                    required_action='If the actual commission changes this protected requirement, use '
+                        'draft-authority-update --phase criteria with the saved baseline --run and '
+                        '--criteria-file naming these current choices or task. Select the actual instruction '
+                        'evidence, import the reselection, then check this same task again. Otherwise restore '
+                        'the required criterion. An initial task needs a matching explicit authority declaration.')
     generation = task.get('generation')
     if generation is not None:
         for field in GENERATION_FILES:
@@ -662,7 +680,9 @@ def protected_criteria_guidance(root: Path, prepared: dict, authority: store.Cur
     return {**compared,
         'meaning': 'A direction grant requires each protected_criteria id to keep the same complete criterion '
                    'as comparison_run in this production_id. A revision compares against its parent run. '
-                   'An added or removed protected id also differs; the first run has no earlier comparison.',
+                   'An added or removed protected id also differs; the first run has no earlier comparison. '
+                   'A grant with criteria_basis instead requires its exact reselected criterion objects for '
+                   'the named production; that current authority basis remains protected from its first use.',
         'authoring': 'Choose only the invariants required by the actual instruction in the authority grant. '
                      'When an actual instruction authorizes changing a criterion, record the corresponding '
                      'authority through the update action and select that grant. The script does not infer '
@@ -683,11 +703,25 @@ def _protected_criteria_owners(authority: store.CurrentAuthority | None) -> dict
         document = c.decode(source['raw'])
         for index, item in enumerate(document.get('grants', [])):
             owners[item['id']] = {'file': source['path'], 'pointer': f'/grants/{index}/protected_criteria'}
+        for index, item in enumerate(document.get('criteria_reselection', {}).get('replacements', [])):
+            owners[item['grant']] = {'file': source['path'],
+                'pointer': f'/criteria_reselection/replacements/{index}/protected_criteria'}
     return owners
 
 
 def _protected_criteria_error(comparison: dict, grant: dict, owners: dict,
-                              guidance: dict) -> ProductionError | None:
+                              guidance: dict, *, task: dict | None = None,
+                              operation: str | None = None) -> ProductionError | None:
+    operation = operation or ('edit' if comparison['comparison'] == 'revision' else 'direction')
+    if task is not None:
+        from production_criteria_authority import comparison_for
+        comparison = comparison_for(grant, comparison, task)
+    if comparison.get('basis_production_mismatch'):
+        return ProductionError('GRANT_SCOPE_EXCEEDED',
+            'This grant\'s reselected criteria belong to another production.', phase='criteria',
+            grant=grant['id'], expected=comparison['expected_production_id'], actual=comparison['production_id'],
+            required_action='Select an applicable grant for this production, or obtain its explicit authority. '
+                            'A protected-criteria reselection is scoped to its named production.')
     changed = [item for item in comparison['changes'] if item['id'] in grant['protected_criteria']]
     if not changed:
         return None
@@ -696,11 +730,13 @@ def _protected_criteria_error(comparison: dict, grant: dict, owners: dict,
     # an unrelated grant in that file; the current event still owns its terms.
     owner.update(owners.get(grant['id'], {}))
     return ProductionError('INPUT_CONSISTENCY_ERROR',
-        'The selected grant requires protected criteria that differ from the comparison run.',
+        ('The selected grant requires protected criteria that differ from its explicitly reselected baseline.'
+         if comparison['comparison'] == 'authority-criteria-basis' else
+         'The selected grant requires protected criteria that differ from the comparison run.'),
         phase='criteria', file=owner['file'], pointer=owner['pointer'],
         cause='protected-criteria-changed', run=comparison['run'],
         production_id=comparison['production_id'], comparison_run=comparison['comparison_run'],
-        comparison=comparison['comparison'], operation='edit' if comparison['comparison'] == 'revision' else 'direction',
+        comparison=comparison['comparison'], operation=operation,
         grant=grant['id'], protected_criteria=list(grant['protected_criteria']), changes=changed,
         repair_owner=owner, repair_action=guidance['repair_action'],
         required_action=guidance['authoring'])
@@ -713,16 +749,22 @@ def authorization_requirements(root: Path, prepared: dict, authority: store.Curr
     document = authority.document if authority is not None else None
     constraints = {}
     guidance = None
-    if any(intent['operation'] == 'direction' for intent in intents):
+    if (any(intent['operation'] == 'direction' for intent in intents)
+            or any(item.get('criteria_basis') is not None for item in (document or {}).get('grants', []))):
         comparison = protected_criteria_comparison(root, prepared)
         guidance = protected_criteria_guidance(root, prepared, authority, comparison=comparison)
         owners = _protected_criteria_owners(authority)
         for item in (document or {}).get('grants', []):
-            if 'direction' not in item['operations']:
+            if 'direction' not in item['operations'] and item.get('criteria_basis') is None:
                 continue
-            problem = _protected_criteria_error(comparison, item, owners, guidance)
+            problem = _protected_criteria_error(comparison, item, owners, guidance, task=prepared['task'])
             if problem is not None:
-                constraints.setdefault('direction', {})[item['id']] = [problem.diagnostic.as_dict()]
+                checked_operations = (set(item['operations']) if item.get('criteria_basis') is not None
+                                      else {'direction'})
+                for operation in checked_operations:
+                    diagnostic = problem.diagnostic.as_dict()
+                    diagnostic['operation'] = operation
+                    constraints.setdefault(operation, {})[item['id']] = [diagnostic]
     result = permissions.grant_requirements(document, intents, selections=selections, grant=grant,
                                             constraints=constraints)
     if guidance is not None:
@@ -731,14 +773,17 @@ def authorization_requirements(root: Path, prepared: dict, authority: store.Curr
 
 
 def validate_protected_criteria(root: Path, prepared: dict, grant: dict, *, revised: dict | None = None,
-                                authority: store.CurrentAuthority | None = None) -> None:
+                                authority: store.CurrentAuthority | None = None,
+                                operation: str | None = None) -> None:
     """Keep the same exact refusal, with the comparison and actual authority owner."""
     compared = protected_criteria_comparison(root, prepared, revised=revised)
-    if not any(item['id'] in grant['protected_criteria'] for item in compared['changes']):
+    if grant.get('criteria_basis') is None and not any(
+            item['id'] in grant['protected_criteria'] for item in compared['changes']):
         return
     held = authority if authority is not None else store.read_authority(root, prepared['task']['task_id'], required=False)
     guidance = protected_criteria_guidance(root, prepared, held, comparison=compared)
-    error = _protected_criteria_error(compared, grant, _protected_criteria_owners(held), guidance)
+    error = _protected_criteria_error(compared, grant, _protected_criteria_owners(held), guidance,
+                                      task=revised if revised is not None else prepared['task'], operation=operation)
     if error is not None:
         raise error
 
@@ -1331,8 +1376,8 @@ def _authorize_value_from(root: Path, loaded: RunView, authority: store.CurrentA
             return row
     lifecycle.require_operation(rows, prepared, run, request['operation'], request['targets'], request['payload'])
     grant = permissions.check(grants, request)
-    if request['operation'] == 'direction':
-        validate_protected_criteria(root, prepared, grant, authority=authority)
+    if request['operation'] == 'direction' or grant.get('criteria_basis') is not None:
+        validate_protected_criteria(root, prepared, grant, authority=authority, operation=request['operation'])
     return append_record(loaded, 'authorization', data)
 
 
@@ -1381,8 +1426,8 @@ def _permission(root: Path, prepared: dict, rows: list[dict], identifier: str,
                                 'operation, use draft-execution and record new decisions for this run. An existing '
                                 'claim retains its original authorizations: inspect status and settle that attempt '
                                 'without another send before preparing a newly authorized run.')
-    if operation == 'direction':
-        validate_protected_criteria(root, prepared, grant, authority=authority)
+    if operation == 'direction' or grant.get('criteria_basis') is not None:
+        validate_protected_criteria(root, prepared, grant, authority=authority, operation=operation)
     if operation == 'submit' and prepared['task']['execution'] == 'dispatcher':
         from production_request import check_authorization
         read_object = (loaded or read_run(root, prepared['run'])).evidence.read

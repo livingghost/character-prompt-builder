@@ -188,9 +188,13 @@ The [image-input plan](../../schemas/authoring/image-input-plan.schema.json) own
 
 External image runs retain `external_request.schema_validation` in their pinned shared image-input binding.
 It records `target-schema` when an acquired schema is selected, or `bounded-probe` with `schema-unavailable` otherwise.
-Their exact submit authorization must use an allowed validation mode and `request_scope: null`.
-Dispatcher scope cases require a sealed dispatcher request and cannot authorize this external path.
-Record any required exact-operation grant from the principal's existing authority; this rule creates no extra confirmation step.
+Their exact submit authorization must use an allowed validation mode. A declared
+`request_scope` may authorize this exact external request through its applicable
+case and actual assessments. When `request_scope` is null, select the principal's
+exact-request approval under [Request execution](production-request-execution.md). The
+shared request owner binds either judgment to the saved external request bytes.
+Use the principal's existing authority where it covers this operation; this
+rule creates no extra confirmation step.
 
 The [synthetic validation record](../../examples/state-aware-pilot/generated/request-validation.json)
 provides a complete saved example. Its `contract`, `evidence` and
@@ -445,9 +449,9 @@ For a dispatcher or external image target change, reopen the run with `draft-inp
 The authored input retains applicable choices and supplies the target's current guide reading, controls, retrieval assessment and validation evidence.
 See [Production execution](production-variation.md#change-the-target-explicitly) and the [generation example](../../examples/generation/README.md).
 
-For another external trial, reopen the saved authored inputs, edit the exact request and run `check` and `prepare`. Use `retarget` when changing its target so the source request remains recorded as parent lineage.
+For unchanged external input, `repeat --from RUN --prepare` creates an independent prepared run from the exact saved request and media. `iterate --from RUN --out-dir work/TRIAL` continues one saved-input trial through current authority, execution and reception; it also accepts an explicit prompt change or reopened editable choices. For broader changes, reopen the saved authored inputs, edit the exact request and run `check` and `prepare`. Use `retarget` when changing its target so the source request remains recorded as parent lineage.
 Existing-image edits also retain their source and reference scopes in a semantic plan.
 Keep the source run or reviewed candidate as ordinary comparison evidence when it motivates the new trial.
-External tasks share `retarget`; `variant` and `repeat` retain the dispatcher's declared field and fixed-input contracts.
+External and dispatcher tasks share `retarget` and fixed-input `repeat`; declared mutable-field `variant` remains the dispatcher contract, while external prompt drafts use their ordinary editable-input path.
 
 `scripts/test_model_observation.py` and `scripts/request_validation_smoke_test.py` exercise these contracts on synthetic evidence.

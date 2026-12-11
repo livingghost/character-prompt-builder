@@ -130,6 +130,32 @@
                 "type": "null"
               }
             ]
+          },
+          "criteria_basis": {
+            "description": "An explicitly reselected protected-criteria baseline for one production. Effect checks compare every protected criterion with these exact authored objects; a different production requires its own applicable grant.",
+            "type": "object",
+            "properties": {
+              "production_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseline_run": {
+                "type": "string",
+                "minLength": 1
+              },
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "$ref": "authoring/production-task.schema.json#/properties/criteria/items"
+                }
+              }
+            },
+            "required": [
+              "production_id",
+              "baseline_run",
+              "criteria"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

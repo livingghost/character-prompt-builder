@@ -18,6 +18,7 @@ from production_cli_arguments import (INPUT_COMMANDS, CRAFT_COMMANDS, add_input_
 COMMAND_HELP = {
     'plan': 'Create a saved production plan, inspect its results or refresh changed current judgments.',
     'advance': 'Continue the saved plan and return its next judgment. Input-only completion verifies the selected publications, Studio structure, work trail and activity timeline.',
+    'iterate': 'Continue one saved-input trial through preparation, current authority, execution and actual result capture; the same directory resumes the same trial.',
     'check': 'Check a task and show its request preview and execution plan without creating a run.',
     'prepare': 'Check a task and publish its exact request; editable candidate totals above provider capacity become independently approved child runs.',
     'save': 'Save an authored revision from its editable choices, retaining unresolved input when --draft is selected.',
@@ -31,7 +32,7 @@ COMMAND_HELP = {
     'external-upload-payload': 'Read a bounded, checked part of the selected upload carrier for the host bridge without sending it.',
     'draft-principal-approval': 'Retain an actual instruction and bind an unanswered approval draft to this exact run and request.',
     'draft-initial-authority': 'Open the first editable authority declaration for this prepared run, preserving existing answers and deriving its requirements.',
-    'draft-authority-update': 'Draft additional execution, reviewed selection or selected canonical-use grants under an already registered authority, deriving run bindings and predecessor.',
+    'draft-authority-update': 'Draft execution, selection or canonical-use grants, or an evidenced protected-criteria replacement, under registered authority.',
     'execute': 'Apply the separate execution decisions, then dispatch or hand the exact request to its external host once.',
     'resume': 'Recover the saved execution. A claimed external call shows its task lookup when supported. --watch polls pending '
               'dispatcher tasks.',
@@ -147,6 +148,7 @@ OPTION_HELP = {
     ('logs-export', 'root'): 'Studio whose logs to export; without it, the configuration directory.',
     ('logs-cleanup', 'root'): 'Studio whose logs to assess; without it, the configuration directory.',
     ('logs-export', 'out'): 'New directory for the export; relative to --root, or absolute without --root.',
+    ('draft-execution', 'out'): 'Studio-relative execution decision file; preserve an existing file unless --replace explicitly refreshes this same run\'s draft.',
     ('logs', 'operation'): 'Only this operation ID.',
     ('staging-cleanup', 'operation'): 'Owner operation ID whose items --apply removes.',
     ('staging-cleanup', 'apply'): 'Remove the eligible items of --operation; without it, only list them.',
@@ -171,12 +173,12 @@ OPTION_HELP = {
 STDIN_INPUTS = ('decisions_file', 'file', 'request', 'intent', 'outcome_file', 'registration_record', 'changes_file', 'prompt_file')
 # Arguments that name a studio file.
 FILE_ARGUMENTS = STDIN_INPUTS + ('task', 'choices', 'artifact', 'artifacts', 'response_file', 'submission_file',
-                               'source_row', 'instruction_file', 'approval_evidence', 'value_file')
+                               'source_row', 'instruction_file', 'approval_evidence', 'value_file', 'criteria_file', 'receipt_file')
 
 SUMMARY_COMMANDS = frozenset({'status', 'check', 'prepare', 'save', 'authority-import', 'draft-execution', 'draft-initial-authority',
     'execute', 'resume', 'draft-inputs', 'stage-inputs', 'inspect-inputs', 'build-inputs', 'acquire-source', 'edit-choices',
     'draft-principal-approval', 'draft-authority-update', 'draft-acceptance', 'draft-adoption',
-    'workspace', 'draft-review', 'variant', 'repeat'})
+    'workspace', 'draft-review', 'variant', 'repeat', 'iterate'})
 
 
 def build_parser():
@@ -192,10 +194,30 @@ def build_parser():
     for name in COMMAND_HELP:
         p = sub.add_parser(name, help=COMMAND_HELP[name], description=COMMAND_HELP[name])
         p.add_argument('--root', type=Path, required=name not in {'logs', 'logs-export', 'logs-cleanup'})
-        if name not in {'plan', 'advance', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices', 'record-external-upload', 'external-upload-payload', 'read-report'}:
+        if name not in {'plan', 'advance', 'iterate', 'prepare', 'check', 'save', 'authority-import', 'staging-cleanup', 'logs', 'logs-export', 'logs-cleanup', 'status', 'acquire-source', 'edit-choices', 'record-external-upload', 'external-upload-payload', 'read-report'}:
             p.add_argument('--run', required=True)
         if name in PRODUCTION_CONTEXT_COMMANDS:
             add_context_arguments(p)
+        if name == 'iterate':
+            from pack_runtime_cli import add_pack_runtime_arguments
+            p.add_argument('--from', dest='source_run', required=True, metavar='RUN',
+                           help='Saved dispatcher or external image run whose input starts this trial.')
+            p.add_argument('--out-dir', required=True,
+                           help='Directory below Studio work/. A new directory requests one trial; reuse it to resume that trial.')
+            edits = p.add_mutually_exclusive_group()
+            edits.add_argument('--choices', help='Current editable choices reopened from --from; omit edits to repeat the saved input.')
+            edits.add_argument('--replace-text', nargs=2, metavar=('OLD', 'NEW'),
+                               help='Change one unique literal prompt passage at its ordinary amendment owner; requires --reason.')
+            p.add_argument('--reason', help='Actual reason for --replace-text; other editable choices retain their own commission.')
+            p.add_argument('--receipt-file', help='Studio-relative JSON containing actual receive-external fields, including response_file, final and reason; omit to fill the returned result answer file.')
+            add_pack_runtime_arguments(p)
+            p.epilog = ('Complete each returned answer_file from the actual instruction, then rerun next_action. '
+                'inputs-required needs current reading or authored choices; authority-required needs initial authority; '
+                'execution-decision-required needs actual review and approval; host-call-required exposes the exact '
+                'request for one external host invocation; host-result-required needs that same call\'s actual response; '
+                'result-received retains its receipt; execution-status reports dispatcher recovery. The CLI cannot '
+                'invoke a host tool. After a claim, resume or receive its result; never resubmit to resolve an unknown '
+                'outcome. A separate --out-dir is an explicit new trial. No answer or receipt is inferred.')
         if name == 'read-report':
             from production_report_view import REPORT_PAGE_BYTES
             p.add_argument('--report', required=True, help='Studio-relative full_report path returned by an operation summary; the saved report remains unchanged.')
@@ -314,11 +336,18 @@ def build_parser():
                 'The report supplies required_validation_mode and unanswered fields. Complete issuer, evidence, '
                 'actor, permission scope and stop conditions from the actual instruction, then follow next_action. '
                 'Drafting records no authority or execution. Use draft-authority-update after authority is registered.')
+        if name == 'draft-execution':
+            p.add_argument('--replace', action='store_true', help='Regenerate an existing execution draft for this same run; preserve its previous bytes and leave current judgments unanswered.')
+            p.epilog = ('The report includes form_guidance with permitted conclusions, stop evidence requirements and '
+                'synthetic examples. Rendition conclusions are satisfied, not-satisfied or unmeasured; only satisfied '
+                'with an actual reason can execute. Every stop assessment needs id, boolean clear and nonempty '
+                'evidence. After authority changes stop definitions, use --replace and reassess the current form.')
         if name == 'draft-authority-update':
             from reference_contract import INTENDED_INFLUENCES
             p.add_argument('--approval-evidence', help='Studio-relative file containing actual approval evidence for this run; absent evidence leaves decisions unanswered.')
-            p.add_argument('--phase', choices=['execution', 'selection', 'adoption'], default='execution',
-                help='execution drafts direction/submission; selection drafts select/delivery for --candidate; adoption derives adopt/canon from the current selection and intended scope.')
+            p.add_argument('--phase', choices=['execution', 'selection', 'adoption', 'criteria'], default='execution',
+                help='execution drafts direction/submission; selection drafts select/delivery for --candidate; adoption derives adopt/canon from the selected scope; criteria replaces affected protected requirements from --criteria-file within the same task.')
+            p.add_argument('--criteria-file', help='For --phase criteria, a Studio-relative current choices.json, complete task, or JSON criteria array. The source --run supplies the same task and production baseline; changed protection requires actual instruction evidence.')
             p.add_argument('--candidate', help='Required reviewed candidate for selection; adoption derives the current selected candidate, or verifies this explicit one.')
             p.add_argument('--scope', choices=['sheet', 'catalog'], help='Adoption destination; defaults to sheet for --phase adoption.')
             p.add_argument('--influence', choices=INTENDED_INFLUENCES, help='Required intended canonical influence for --phase adoption.')
@@ -327,7 +356,8 @@ def build_parser():
             p.epilog = ('Requires registered authority. For the first declaration, use '
                 'draft-initial-authority --root STUDIO --run RUN --out FILE, complete its unanswered choices, then '
                 'follow its authority-import action without --expected-event. This command preserves existing grants and derives '
-                'the predecessor for an additional grant from the current registered authority.')
+                'the predecessor from current registered authority. --phase criteria retains unaffected grants and '
+                'asks for explicit replacement protection and reasons only on affected grants; it does not execute a run.')
         if name == 'resume':
             from execution_watch_options import WATCH_LIMIT_SECONDS
             recovery = p.add_mutually_exclusive_group()
@@ -737,7 +767,7 @@ def main() -> int:
         # choice once, then recheck the canonical ancestors at every internal use.
         # Paths beneath it never gain permission to follow symbolic links.
         args.root = root = c._root(args.root.resolve()) if args.root is not None else None
-        if getattr(args, 'out', None) is not None and name != 'draft-initial-authority':
+        if getattr(args, 'out', None) is not None and name not in {'draft-initial-authority', 'draft-execution'}:
             _new_output(root, args.out)
         if root is not None:
             _studio_arguments(root, args)
@@ -750,7 +780,10 @@ def main() -> int:
             elif getattr(args, 'choices', None):
                 from production_authoring_state import registered_runtime_arguments
                 runtime_arguments = registered_runtime_arguments(root, args.choices)
-        if name in {'plan', 'advance'}:
+        if name == 'iterate':
+            import production_iteration
+            result = production_iteration.command(args, parser, reading_options=context_options)
+        elif name in {'plan', 'advance'}:
             import production_work_plan
             result = (production_work_plan.create(root, args.file,
                           request=production_work_plan.request_from_arguments(root, args)) if name == 'plan'
@@ -797,7 +830,8 @@ def main() -> int:
                 if name == 'draft-principal-approval' else
                 draft_authority_update(root, args.run, args.approval_evidence,
                     phase=args.phase, candidate=args.candidate, scope=args.scope, influence=args.influence,
-                    registration_file=args.registration_record, pack_dir=args.pack_dir))
+                    registration_file=args.registration_record, pack_dir=args.pack_dir,
+                    criteria_file=args.criteria_file))
             _write_new(root, args.out, result['choices'])
             result['draft_file'] = args.out
             if name == 'draft-authority-update':
@@ -856,9 +890,10 @@ def main() -> int:
         elif name == 'draft-execution':
             from production_execution import draft_execution
             import production_authoring_state
+            import production_decisions
             result = draft_execution(root, args.run, args.grant)
-            _write_decision_draft(root, args.run, 'execution', args.out, result['choices'])
-            result['decisions_file'] = args.out
+            result.update(production_decisions.write_draft(root, args.run, args.out, result['choices'],
+                                                         replace=args.replace))
             result['next_action'] = production_authoring_state._action(root, 'execute',
                 '--run', args.run, '--decisions-file', args.out,
                 reason='Complete the selected authority and decisions, then execute this exact saved draft.')

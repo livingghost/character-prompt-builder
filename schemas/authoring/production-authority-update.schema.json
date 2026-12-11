@@ -100,7 +100,7 @@
     },
     "grants": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "items": {
         "type": "object",
         "properties": {
@@ -223,6 +223,85 @@
     "adoption": {
       "$ref": "authoring/production-adoption.schema.json#/$defs/adoption_binding",
       "description": "Derived current selection, review, source state, intended canonical scope, influence and exact registration destination. Import checks this same basis through the adoption owner."
+    },
+    "criteria_reselection": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "locator": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path",
+            "sha256",
+            "locator"
+          ],
+          "additionalProperties": false
+        },
+        "production_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "criteria": {
+          "$ref": "authoring/production-task.schema.json#/properties/criteria"
+        },
+        "replacements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "grant": {
+                "type": "string",
+                "minLength": 1
+              },
+              "protected_criteria": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "grant",
+              "protected_criteria",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "source",
+        "production_id",
+        "criteria",
+        "replacements"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -238,15 +317,55 @@
     "additional_stop_conditions"
   ],
   "additionalProperties": false,
-  "title": "Run-bound authority additions",
-  "description": "An editable additional-grant draft for prepared execution, reviewed selection or the current selected canonical use. Import derives the declaration from current authority and verifies predecessor, issuer, exact retained operation basis and actual instruction evidence. Actor, mode and permission reason remain authored decisions.",
+  "title": "Run-bound authority updates",
+  "description": "An editable authority draft for execution, reviewed selection, canonical use or explicit protected-criteria reselection from a saved baseline. Import verifies current predecessor, issuer, selected source bytes and actual instruction evidence, keeping all unrelated grant terms.",
   "allOf": [
     {
       "not": {
-        "required": [
-          "selection",
-          "adoption"
+        "anyOf": [
+          {
+            "required": [
+              "selection",
+              "adoption"
+            ]
+          },
+          {
+            "required": [
+              "selection",
+              "criteria_reselection"
+            ]
+          },
+          {
+            "required": [
+              "adoption",
+              "criteria_reselection"
+            ]
+          }
         ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "criteria_reselection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "grants": {
+            "maxItems": 0
+          },
+          "additional_stop_conditions": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "grants": {
+            "minItems": 1
+          }
+        }
       }
     },
     {
@@ -261,6 +380,11 @@
             {
               "required": [
                 "adoption"
+              ]
+            },
+            {
+              "required": [
+                "criteria_reselection"
               ]
             }
           ]

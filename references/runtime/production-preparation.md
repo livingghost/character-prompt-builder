@@ -39,6 +39,9 @@ Except for `--changes-file`, the bytes read are kept as `production/runs/RUN/obj
 `authority-import` keeps them as `production/objects/SHA256`.
 `--task` names a file. On `capture` and `receive-external`, `--artifact` also names a file; it does not read standard input. On `draft-inputs`, `--artifact` instead selects the new task's artifact kind, such as `text` or `image`.
 Output drafts name a new file; an existing one gives `OUTPUT_ALREADY_EXISTS`.
+`draft-execution --replace` explicitly regenerates a same-run execution draft,
+retaining its former bytes and resetting judgments under current stop conditions.
+Other document types and different prepared requests cannot be replaced this way.
 `draft-initial-authority --out` instead opens that exact task declaration for
 continuation and preserves its existing authored bytes.
 

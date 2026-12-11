@@ -59,11 +59,15 @@ class PublicCLITests(unittest.TestCase):
         self.assertNotEqual(repeated['run'], prepared['run'])
         logs = self.call(CLI + ['logs', '--root', str(studio)])
         self.assertGreaterEqual(len(logs['operations']), 5)
-        # A draft never replaces an existing file.
+        # Replacement remains explicit, and refusal names the exact safe repair.
         draft = CLI + ['draft-execution', '--root', str(studio), '--run', prepared['run'], '--grant', 'fixture-grant', '--out', 'decisions.json']
         self.call(draft)
+        original_draft = (studio / 'decisions.json').read_bytes()
         refused = self.call(draft, code=2)['diagnostics'][0]
-        self.assertEqual((refused['code'], refused['file'], refused['required_action']), ('OUTPUT_ALREADY_EXISTS', 'decisions.json', 'Choose a new --out.'))
+        self.assertEqual((refused['code'], refused['file']), ('OUTPUT_ALREADY_EXISTS', 'decisions.json'))
+        self.assertIn('--replace', refused['required_action'])
+        self.assertIn('repair_action', refused)
+        self.assertEqual((studio / 'decisions.json').read_bytes(), original_draft)
         broken = self.call(CLI + ['check', '--root', str(studio), '--task', 'missing-task.json'], code=2)
         self.assertEqual(broken['diagnostics'][0]['code'], 'INPUT_UNREADABLE')
 

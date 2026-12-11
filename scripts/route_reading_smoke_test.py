@@ -2676,9 +2676,15 @@ class AuthoringScopeTests(unittest.TestCase):
 
     def test_current_stage_requires_its_sections_and_whole_source_read_can_cover_them(self):
         definition = r.draft_record(self.start()['issued'])
-        with self.assertRaises(r.ReadingSourcesChanged):
+        with self.assertRaises(r.ReadingSourcesChanged) as missing:
             r.require_route_reading(definition, root=self.root, ledgers=[self.ledger],
                 authoring_scope=self.scope('prepare'), operation='prepare')
+        comparison = missing.exception.as_dict()['scope_comparison']
+        self.assertIn({'field': 'authoring_scope.stage', 'before': 'definition', 'required': 'prepare'},
+                      comparison['changed_inputs'])
+        self.assertEqual([row['section_id'] for row in comparison['required_new_bodies']], ['native-request'])
+        native = _document(self.root, 'notes/work').section('native-request')
+        self.assertEqual(comparison['reading_estimate']['additional_bytes'], len(native.raw))
         whole = r.issue('generation', execution='external', root=self.root, ledger=self.ledger, stream=io.StringIO())
         r.require_route_reading(r.draft_record(whole), root=self.root, ledgers=[self.ledger],
             authoring_scope=self.scope('prepare'), operation='prepare')
@@ -2881,6 +2887,20 @@ class ScopedReadingTests(unittest.TestCase):
                                   scope='sheet', source_kind='production-candidate')
         self.assertEqual(missing.exception.changes[0]['change'], 'scope-expanded')
         self.assertEqual(missing.exception.changes[0]['missing_sections'], ['sheet'])
+        comparison = missing.exception.as_dict()['scope_comparison']
+        self.assertEqual(comparison['changed_inputs'], [
+            {'field': 'scope', 'before': 'studio-slot', 'required': 'sheet'}])
+        self.assertEqual([row['section_id'] for row in comparison['required_new_bodies']], ['sheet'])
+        reason_ids = comparison['required_new_bodies'][0]['selection_reason_ids']
+        self.assertTrue(reason_ids)
+        self.assertTrue(all(comparison['selection_reasons'][key] for key in reason_ids))
+        common = _document(self.root, self.document).section('common')
+        required_sheet = _document(self.root, self.document).section('sheet')
+        estimate = comparison['reading_estimate']
+        self.assertEqual(estimate['matching_previous_bytes'], len(common.raw))
+        self.assertEqual(estimate['additional_bytes'], len(required_sheet.raw))
+        self.assertEqual(estimate['required_bytes'], len(common.raw) + len(required_sheet.raw))
+        self.assertIn('explicit live reading context', estimate['meaning'])
         sheet = self.start(scope='sheet', known_reading_keys=[slot['reading']['key']])
         self.assertEqual([row['metadata']['section_id'] for row in sheet['body']], ['sheet'])
         self.assertTrue(sheet['body'][0]['text'].startswith('## Sheet'))
@@ -2903,6 +2923,30 @@ class ScopedReadingTests(unittest.TestCase):
         self.assertEqual(result['context_reuse']['curation_scopes'], [])
         self.assertIn('reading_action', result['context_reuse']['curation_guidance'])
         r.require_route_reading(r.draft_record(result['issued']), root=self.root, ledgers=[self.ledger])
+
+    def test_edition_diagnostic_is_repeatable_and_counts_only_changed_complete_bodies(self):
+        slot = self.start()
+        record = r.draft_record(slot['issued'])
+        ledger = self.ledger.read_bytes()
+        _write_document(self.root, self.document,
+            _replace_body(self.raw, b'The common condition.', b'The changed common condition.'))
+        previous = None
+        for _ in range(3):
+            with self.assertRaises(r.ReadingSourcesChanged) as failed:
+                r.require_route_reading(record, root=self.root, ledgers=[self.ledger])
+            diagnostic = failed.exception.as_dict()
+            self.assertEqual(diagnostic['changes'][0]['change'], 'modified')
+            comparison = diagnostic['scope_comparison']
+            self.assertEqual(comparison['changed_inputs'], [])
+            self.assertEqual([row['section_id'] for row in comparison['required_new_bodies']], ['common'])
+            changed = _document(self.root, self.document).section('common')
+            retained = _document(self.root, self.document).section('slot')
+            self.assertEqual(comparison['reading_estimate']['additional_bytes'], len(changed.raw))
+            self.assertEqual(comparison['reading_estimate']['matching_previous_bytes'], len(retained.raw))
+            if previous is not None:
+                self.assertEqual(diagnostic, previous)
+            previous = diagnostic
+        self.assertEqual(self.ledger.read_bytes(), ledger)
 
     def test_fresh_context_rereads_and_unrelated_source_change_reuses_current_sections(self):
         first = self.start(scope='sheet')
@@ -3682,10 +3726,13 @@ class ContextReadingTests(unittest.TestCase):
         action = partial['actions']['continue']
         report = {'next_action': {'argv': [sys.executable, str(r.ROOT / 'scripts/production_workflow.py'),
             'advance', '--root', str(self.root)], 'command': 'advance'},
+            'iteration_action': {'argv': [sys.executable, str(r.ROOT / 'scripts/production_workflow.py'),
+                'iterate', '--root', str(self.root), '--from', 'saved-run'], 'command': 'iterate'},
             'items': [{'current': {'reading_action': action,
                                   'fresh_context_action': partial['actions']['restart']}}]}
         retained = copy.deepcopy(report)
         same = r.decorate_context(report, reading_context=context)
+        self.assertEqual(same['iteration_action']['argv'][-2:], ['--reading-context', context])
         self.assertIn('--continue', same['items'][0]['current']['reading_action']['argv'])
         self.assertIn('--fresh-context', same['items'][0]['current']['fresh_context_action']['argv'])
         new = r.decorate_context(report, reading_context='0' * 32, fresh_context=True)
@@ -3698,6 +3745,7 @@ class ContextReadingTests(unittest.TestCase):
         self.assertEqual(fresh_argv[fresh_argv.index('--reading-context') + 1], '0' * 32)
         self.assertEqual(report, retained)
         self.assertEqual(new['next_action']['argv'][-2:], ['--reading-context', '0' * 32])
+        self.assertEqual(new['iteration_action']['argv'][-2:], ['--reading-context', '0' * 32])
         unspecified = r.decorate_context(report)
         argv = unspecified['items'][0]['current']['reading_action']['argv']
         self.assertIn('--restart', argv)
@@ -3958,7 +4006,8 @@ class TextReadingOutputTests(unittest.TestCase):
             self.assertEqual(controls['reading_context'], context)
             self.assertEqual(controls['same_context_required'], result['same_context_required'])
             self.assertEqual(controls['progress'], {key: result['progress'][key] for key in
-                ('required_bytes', 'reused_bytes', 'delivered_bytes', 'remaining_bytes')})
+                ('required_bytes', 'reused_bytes', 'delivered_bytes', 'remaining_bytes',
+                 'fresh_context_bytes', 'same_context_new_bytes')})
         self.assertEqual(delivered, expected)
         self.assertIsNotNone(controls['reading'])
         self.assertEqual(controls['progress']['remaining_bytes'], 0)

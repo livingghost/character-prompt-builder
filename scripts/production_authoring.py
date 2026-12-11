@@ -114,6 +114,41 @@ def _plot_choice(value: dict) -> dict:
     return value
 
 
+def restored_direction(task: dict) -> dict:
+    """Construct current editable decision structure from retained authored content.
+
+    Saved publications remain unchanged. IDs are mechanical identities; an
+    absent realization becomes unanswered authoring, never an invented method,
+    capability claim or declaration that the retained expression is executable.
+    """
+    result = copy.deepcopy(task)
+    direction = result.get('direction')
+    decisions = direction.get('decisions') if isinstance(direction, dict) else None
+    if not isinstance(decisions, list):
+        return result
+    used = {row['id'] for row in decisions if isinstance(row, dict)
+            and isinstance(row.get('id'), str) and row['id']}
+    for index, decision in enumerate(decisions, 1):
+        if not isinstance(decision, dict):
+            continue
+        if 'id' not in decision:
+            identifier = 'decision-' + str(index)
+            suffix = 1
+            while identifier in used:
+                suffix += 1
+                identifier = 'decision-' + str(index) + '-' + str(suffix)
+            decision['id'] = identifier
+            used.add(identifier)
+        if 'realization' not in decision:
+            decision['realization'] = {'method': None, 'instructions': None,
+                                       'capability_source': None, 'limitations': []}
+        elif isinstance(decision['realization'], dict):
+            for name, value in {'method': None, 'instructions': None,
+                                'capability_source': None, 'limitations': []}.items():
+                decision['realization'].setdefault(name, value)
+    return result
+
+
 def draft(root: Path, task: dict, reader, *, saved: dict | None = None,
           initial: bool = False, captured=None, retained_prefix: str | None = None) -> dict:
     def selected_bytes(path):
@@ -521,6 +556,18 @@ def unresolved(authored: dict | None, task: dict) -> list[dict]:
     for key in ('purpose', 'intended_effect'):
         if not (task.get('direction') or {}).get(key):
             missing('task.direction.' + key)
+    for index, decision in enumerate((task.get('direction') or {}).get('decisions', [])):
+        realization = decision.get('realization') if isinstance(decision, dict) else None
+        if not isinstance(realization, dict):
+            continue
+        for key in ('method', 'instructions'):
+            if realization.get(key) is None or realization.get(key) == '':
+                field = f'authoring.task.direction.decisions.{index}.realization.{key}'
+                result.append(choice_required(field, 'authored-choice-required',
+                    'The retained decision has no selected realization ' + key + '.',
+                    'Complete ' + field + ' from the actual intended depiction and selected model. '
+                    'The retained expression, criteria and sources remain beside this unanswered choice; '
+                    'do not infer a capability or approval from its presence.', DIRECTION_GUIDE))
     if not task.get('criteria'):
         missing('task.criteria')
     if authored['upscale'] is None and not authored['delivery'].get('file') and not authored['delivery'].get('content'):

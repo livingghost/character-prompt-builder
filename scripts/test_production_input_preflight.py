@@ -33,6 +33,34 @@ class InputPreflightTests(unittest.TestCase):
         self.task = production_authoring.seed(route='prompt-only', artifact='text', execution='authored',
                                               task_id=work['task_id'])
 
+    def test_retained_decision_constructor_preserves_meaning_and_leaves_unknown_realization_unanswered(self):
+        source = copy.deepcopy(self.task)
+        source['direction']['decisions'] = [
+            {'basis': ['brief'], 'expression': 'A calm traveler holding a cup.',
+             'criteria': ['presence'], 'depends_on': [], 'deviations': []},
+            {'id': 'decision-1', 'basis': [], 'expression': 'Keep the cup visible.',
+             'realization': {'method': 'authored instruction', 'instructions': 'Hold the cup in both hands.',
+                             'capability_source': None, 'limitations': []},
+             'criteria': ['presence'], 'depends_on': [], 'deviations': []}]
+        before = copy.deepcopy(source)
+        restored = production_authoring.restored_direction(source)
+        self.assertEqual(source, before)
+        self.assertEqual(restored['direction']['decisions'][1], before['direction']['decisions'][1])
+        first = restored['direction']['decisions'][0]
+        self.assertEqual(first['id'], 'decision-1-2')
+        self.assertEqual({key: first[key] for key in before['direction']['decisions'][0]},
+                         before['direction']['decisions'][0])
+        self.assertEqual(first['realization'], {'method': None, 'instructions': None,
+                                               'capability_source': None, 'limitations': []})
+        self.assertEqual(production_authoring.restored_direction(restored), restored)
+        preflight.require_shape(restored, schema_path=preflight.TASK_SCHEMA,
+            file='current-draft.json', root=self.root, operation='draft-inputs')
+        authored = production_authoring.blank(restored)
+        unresolved = production_authoring.unresolved(authored, restored)
+        fields = {row['field'] for row in unresolved}
+        for key in ('method', 'instructions'):
+            self.assertIn('authoring.task.direction.decisions.0.realization.' + key, fields)
+
     def test_draft_publication_compares_sources_but_not_its_generated_projection(self):
         from input_evidence import InputEvidence
         source = self.root / 'request.txt'

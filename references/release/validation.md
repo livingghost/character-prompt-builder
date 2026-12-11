@@ -22,6 +22,13 @@ cover responsibilities and complete agent tasks across the changed workflows.
 
 ## Core release environment
 
+The validation process must find the `uv` executable on `PATH`, including when
+invoked through an already prepared Python interpreter. Check `uv --version`
+in that same terminal. The release contract runs the official `uv export`
+command; installed Python packages alone are insufficient. Follow
+[Dependencies](../../DEPENDENCIES.md#uv-project-environment) for installation
+and executable-path repair when the environment diagnostic names missing uv.
+
 Use the same locked environment for ordinary skill execution and publication. `pyproject.toml` owns the supported Python minimum and the direct package pins, `.python-version` selects Python 3.12 by default, and `uv.lock` records the complete resolution. From the skill directory, run:
 
 ```bash

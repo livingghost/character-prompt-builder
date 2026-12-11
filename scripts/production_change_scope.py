@@ -693,13 +693,19 @@ def evaluate(root: Path, choices: dict, task: dict, basis: dict, *, read_source=
                             'provider evidence, then inspect-inputs on the same draft. Complete amendment '
                             'knowledge remains selected while the contract is unavailable.'})
             observed.update(key for key in current if not same_json(current[key], previous[key]))
-            if (observed == {'rendition'} and declaration['change'] == ['rendition']
+            if ('rendition' in observed and 'rendition' in declaration['change']
                     and _matches_requested_passage(basis['request'], previous['rendition'], current['rendition'])):
-                observed = {'rendition.passage'}
-            if (observed == {'rendition'} and declaration['change'] == ['rendition.prompt']
+                observed.remove('rendition')
+                observed.add('rendition.passage')
+            if ('rendition' in observed and 'rendition.prompt' in declaration['change']
                     and same_json({**previous['rendition'], 'delivery': current['rendition']['delivery']},
                                   current['rendition'])):
-                observed = {'rendition.prompt'}
+                # Classify the rendition owner independently of controls,
+                # recording or any other changed owner. Those owners retain
+                # their own profiles and cannot turn a prompt-only edit into
+                # a changed negative, vocabulary or translation selection.
+                observed.remove('rendition')
+                observed.add('rendition.prompt')
     except (ValueError, OSError, TypeError, KeyError, AttributeError, IndexError) as exc:
         # Unknown sources cannot be treated as proof of unchanged content.
         observed.add('unknown')

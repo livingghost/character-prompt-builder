@@ -219,8 +219,9 @@ premises or misplaced authoring instructions at the owning scene or rendition.
 A revised prompt or reference set receives the ordinary fresh preparation
 before its new execution.
 
-Each additional external attempt has its own task and exact request. An
-interruption uses `status` or `resume` to recover the same attempt. Preserve
+Each additional external attempt has its own run and exact request within the
+applicable work task. Use `repeat` or `iterate` under [Saved-input variation](production-variation.md)
+for another trial; current authority is checked separately. An interruption uses `status` or `resume` to recover the same attempt. Preserve
 every actual result and its observed disposition.
 
 ## Review identity, performance and finish

@@ -9,6 +9,8 @@ from input_evidence import InputEvidence
 from reference_delivery import validate_subject_uses
 
 
+EXECUTABLE_REVIEW_CONCLUSION = 'satisfied'
+
 REVIEW_REQUIREMENTS = (
     {'id': 'finished-image',
      'statement': 'Reconstruct the selected artifact and depicted situation from only the final text, supported controls and actual supplied media. State what they establish about the subjects, present circumstances, action, relationships, intended degree, framing and finish, as applicable. Identify premises that the instructions require but the delivered input leaves unstated. Then compare that reading with the brief and selected production scope. Assess whether the chosen framing serves that purpose; inspection convenience is not a coverage requirement, and intentional offscreen continuation is not missing anatomy. Assess necessary exclusions together with the wanted result. Explain missing meaning, unsupported inferences and instructions that exceed the requested depiction; resolve those differences before a satisfied assessment.'},
@@ -57,7 +59,7 @@ def validate_review(review: Any, *, input_sha256: str, actor: str, binding_ids: 
             raise ValueError('rendition assessment criterion is unknown or repeated')
         seen.add(criterion)
         c.text(item['reason'], 'rendition assessment reason')
-        if item['conclusion'] != 'satisfied':
+        if item['conclusion'] != EXECUTABLE_REVIEW_CONCLUSION:
             raise ValueError('the rendition assessment is incomplete or not satisfied')
     if seen != required:
         raise ValueError('rendition assessment has missing criteria')

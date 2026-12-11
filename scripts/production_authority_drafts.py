@@ -1,8 +1,8 @@
 """Draft run-bound authority choices and retain literal principal instructions.
 
 The drafts carry derived identities and unanswered decisions. Import compiles
-additional grants against the observed current authority; it never replaces an
-issuer or changes an existing grant. The host still evaluates the actual
+additional grants or explicit protected-criteria reselections against current
+authority. It never replaces an issuer or unrelated grant terms. The host still evaluates the actual
 instruction and permission. Local hashes identify bytes, not their author.
 """
 from __future__ import annotations
@@ -33,6 +33,8 @@ def current_update(authority) -> dict | None:
 
 def scope_arguments(choices: dict) -> list[str]:
     """Preserve an imported update's actual operation in later navigation."""
+    if 'criteria_reselection' in choices:
+        return ['--phase', 'criteria', '--criteria-file', choices['criteria_reselection']['source']['path']]
     if 'selection' in choices:
         return ['--phase', 'selection', '--candidate', choices['selection']['candidate']]
     if 'adoption' not in choices:
@@ -407,6 +409,21 @@ def adoption_update_action(root: Path, run: str, basis: dict, current) -> dict:
 
 def update_followup(root: Path, choices: dict) -> dict | None:
     """Continue the same intended canonical use after its additional grant is imported."""
+    if 'criteria_reselection' in choices:
+        from cli_invocation import python_argv
+        source = choices['criteria_reselection']['source']
+        if source['locator'] in {'/authoring/task/criteria', '/task_changes/criteria', '/criteria'}:
+            option = '--task' if source['locator'] == '/criteria' else '--choices'
+            command, arguments = 'check', [option, source['path']]
+            reason = 'Check this same edited task under the imported protected-criteria basis, then prepare it. '
+        else:
+            command, arguments = 'inspect-inputs', []
+            reason = 'Locate the current editable inputs, apply the selected complete criteria there and check them. '
+        return {'command': command,
+            'argv': python_argv(Path(__file__).with_name('production_workflow.py'), command,
+                               '--root', str(root), *arguments),
+            'requires_author_input': source['locator'] == 'whole',
+            'reason': reason + 'Authority reselection keeps the same work task and changes no saved run or request.'}
     if 'adoption' not in choices:
         return None
     from cli_invocation import python_argv
@@ -432,11 +449,22 @@ def update_followup(root: Path, choices: dict) -> dict | None:
 def draft_authority_update(root: Path, run: str, approval_evidence: str | None = None, *,
                            phase: str = 'execution', candidate: str | None = None, scope: str | None = None,
                            influence: str | None = None, registration_file: str | None = None,
-                           pack_dir: Path | None = None) -> dict:
+                           pack_dir: Path | None = None, criteria_file: str | None = None) -> dict:
     """Draft independent additional grants; current grants and stop definitions stay owned by authority."""
     import production_operations as workflow
     import production_store as store
     from route_reading import curation_action
+    if phase == 'criteria':
+        if criteria_file is None:
+            raise ProductionError('INPUT_ARGUMENT_INVALID', 'Criteria reselection needs --criteria-file.',
+                phase='authority-evidence', run=run,
+                required_action='Select current editable choices, a task or a JSON criteria array with --criteria-file.')
+        from production_criteria_authority import draft
+        return draft(root, run, criteria_file, approval_evidence)
+    if criteria_file is not None:
+        raise ProductionError('INPUT_ARGUMENT_INVALID', '--criteria-file applies only to --phase criteria.',
+            phase='authority-evidence', run=run,
+            required_action='Select --phase criteria for protected-criteria reselection, or omit --criteria-file.')
     loaded, operations, binding, selection_requirements = _update_scope(root, run, phase, candidate,
         scope=scope, influence=influence, registration_file=registration_file, pack_dir=pack_dir)
     held = store.read_authority(root, loaded.prepared['task']['task_id'])
@@ -504,6 +532,9 @@ def materialize_update(root: Path, choices: dict, current, inputs: EvidenceAcqui
     """Compile authored additions under the transaction's current authority and saved run."""
     import production_permissions
     _shape(choices, UPDATE_TYPE, file=file)
+    if 'criteria_reselection' in choices:
+        from production_criteria_authority import materialize
+        return materialize(root, choices, current, inputs, file=file)
     phase = 'adoption' if 'adoption' in choices else 'selection' if 'selection' in choices else 'execution'
     chosen = choices.get(phase)
     destination = chosen.get('registration') if phase == 'adoption' else None

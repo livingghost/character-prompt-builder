@@ -279,6 +279,27 @@ class ExecutionTests(unittest.TestCase):
         self.run = metadata['run']
         self.prepared = published_preparation(self.root, self.run)
 
+    def test_execution_draft_explains_answers_without_answering_them(self):
+        import production_decisions
+        import production_report_view
+        import request_scope
+        from model_rendition import EXECUTABLE_REVIEW_CONCLUSION
+        report = execution.draft_execution(self.root, self.run)
+        guide = report['form_guidance']
+        review = guide['rendition_review']
+        self.assertEqual(set(review['allowed_conclusions']), request_scope.CONCLUSIONS)
+        self.assertEqual(review['executable_conclusions'], [EXECUTABLE_REVIEW_CONCLUSION])
+        self.assertEqual(guide['stop_assessments']['required_fields'], ['id', 'clear', 'evidence'])
+        self.assertIn('nonempty', guide['stop_assessments']['evidence_type'])
+        self.assertFalse(guide['examples_are_authority'])
+        self.assertTrue(production_decisions.validate_shape(report['choices'])['ok'])
+        submit = next(row for row in report['choices']['decisions'] if row['operation'] == 'submit')
+        self.assertTrue(all(row['conclusion'] is None and row['reason'] == ''
+                            for row in submit['request_decision']['rendition_review']['assessments']))
+        summary = production_report_view.summarize(self.root, report, command='draft-execution')
+        self.assertEqual(summary['form_guidance'], guide)
+        self.assertTrue(summary['unresolved'])
+
     @fixtures.cold_case
     def test_execute_registers_candidate_and_records_results_once(self):
         result = execution.execute(self.root, self.run, decisions_file=decisions(self.root, self.run))

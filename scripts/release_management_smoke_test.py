@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from unittest.mock import patch
 
-from release_contract import calver_parts, check, product_root, validate_changelog, validate_metadata
+from release_contract import calver_parts, check, check_dependency_artifacts, product_root, validate_changelog, validate_metadata
 from run_checks import commands as runner_commands
 
 
@@ -30,6 +31,16 @@ def main() -> int:
     version = manifest["package"]["version"]
     report = check(root)
     expect(report["ok"], f"installed product identity: {report['errors']}")
+    with patch('release_contract.shutil.which', return_value=None), \
+            patch('release_contract.subprocess.run', side_effect=AssertionError('Missing uv cannot be invoked.')):
+        missing_uv = check_dependency_artifacts(root)
+    expect(not missing_uv['ok'], 'missing uv remains an environmental validation failure')
+    prerequisite = missing_uv.get('environment_prerequisite', {})
+    expect(prerequisite.get('executable') == 'uv' and prerequisite.get('search_path') == 'PATH',
+           'missing executable diagnostic identifies uv and its executable search path')
+    expect(all(text in prerequisite.get('required_action', '') for text in
+               ('pipx install uv', 'uv --version', 'https://docs.astral.sh/uv/getting-started/installation/')),
+           'missing uv supplies installation, same-terminal verification and the official source')
     expect(not validate_metadata(manifest, "v" + version), "publication tag and CalVer must agree")
     for token in ("2026.09.19.1", "2000.02.29.2", "0001.01.01.1", "2026.12.31.10"):
         try:

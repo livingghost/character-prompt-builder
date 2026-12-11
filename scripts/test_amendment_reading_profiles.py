@@ -199,6 +199,25 @@ class AmendmentProfileTests(unittest.TestCase):
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(set(actual)))
 
+    def test_prompt_only_combination_keeps_the_union_of_other_owner_contracts(self):
+        def selected(changes, *, broad=False):
+            scope = self.scope(changes, stage='prepare')
+            if broad:
+                scope['observed_changes'] = ['rendition']
+            result = routes.resolve('generation', self.features, execution='external', authoring_scope=scope)
+            return {(path, row['section_id']) for path, rows in result['section_owners'].items() for row in rows}, result
+
+        prompt, _ = selected(['rendition.prompt'])
+        for change in ('controls.parameters', 'recording.slot', 'references', 'depiction.view', 'execution'):
+            with self.subTest(change=change):
+                other, _ = selected([change])
+                combined, result = selected(['rendition.prompt', change])
+                self.assertEqual(combined, prompt | other)
+                if change in {'controls.parameters', 'recording.slot'}:
+                    broad, broad_result = selected(['rendition.prompt', change], broad=True)
+                    self.assertLess(self.size(result), self.size(broad_result))
+                    self.assertLess(combined, broad)
+
     def test_stage_selection_alone_does_not_add_unchanged_design_work(self):
         path = 'references/runtime/production-direction'
         original = routes.DocumentReader(lambda name: (routes.ROOT / name).read_bytes()).acquire(path)

@@ -88,6 +88,38 @@ def require_selection_names(route: str | None = None, features: list[str] | None
         _require_name(manifest, 'feature', feature)
 
 
+def _saved_prompt_change(scope: dict) -> bool:
+    """Recognize an exact prompt-owner change independently of other owners."""
+    observed = set(scope['observed_changes'])
+    rendition = {name for name in observed if name.split('.')[0] == 'rendition'}
+    declared = {name for name in scope['change_scope']['change'] if name.split('.')[0] == 'rendition'}
+    return ('amend-rendition' in scope['profiles'] and 'unknown' not in observed
+        and not set(scope['conditions']).intersection({'unknown-sources', 'target-change'})
+        and (rendition == {'rendition.passage'}
+             or declared == {'rendition.prompt'} and rendition.issubset({'rendition.prompt'})))
+
+
+def _amendment_rules(profile: dict, saved_prompt: dict, scope: dict) -> tuple[dict, dict]:
+    """Union narrow prompt knowledge with every other changed owner's rules."""
+    managed, deferred = dict(profile['documents']), dict(profile.get('deferred_documents', {}))
+    other_profiles = [name for name in scope['profiles'] if name != 'amend-rendition']
+    if not other_profiles:
+        return ({**managed, **saved_prompt['documents']},
+                {**deferred, **saved_prompt['deferred_documents']})
+    other = {**scope, 'profiles': other_profiles,
+        'change_scope': {**scope['change_scope'], 'change': [name for name in scope['change_scope']['change']
+            if name.split('.')[0] != 'rendition']},
+        'observed_changes': [name for name in scope['observed_changes'] if name.split('.')[0] != 'rendition']}
+    for path in saved_prompt['documents'].keys() | saved_prompt['deferred_documents'].keys():
+        if path not in managed:
+            # A selected, unscoped document is complete for the other owner.
+            # Prompt refinement cannot remove that independent requirement.
+            continue
+        managed[path] = [rule for rule in managed[path] if _matches_authoring(rule, other)]
+        managed[path] += list(saved_prompt['documents'].get(path, []))
+    return managed, deferred
+
+
 def resolve(route: str, features: list[str] | None = None, *, execution: str,
             operation: str | None = None, root: Path = ROOT,
             scope: str | None = None, source_kind: str | None = None,
@@ -148,16 +180,10 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
     managed = profile['documents'] if profile is not None else {}
     deferred = profile.get('deferred_documents', {}) if profile is not None else {}
     if (profile_name == 'amendment' and route == 'generation' and execution in {'dispatcher', 'external'}
-            and (authoring_scope['observed_changes'] == ['rendition.passage'] or
-                 (authoring_scope['change_scope']['change'] == ['rendition.prompt'] and
-                  authoring_scope['observed_changes'] in ([], ['rendition.prompt'])))
-            and authoring_scope['profiles'] == ['amend-rendition']
-            and not set(authoring_scope['conditions']).intersection({'unknown-sources', 'target-change'})):
-        # Fixed locators and controls still pass the ordinary publication checks.
-        # Only the procedural sections for constructing those owners change here.
-        saved_prompt = manifest['reading_scopes']['saved-prompt']
-        managed = {**managed, **saved_prompt['documents']}
-        deferred = {**deferred, **saved_prompt['deferred_documents']}
+            and _saved_prompt_change(authoring_scope)):
+        # Refine the prompt owner once, then retain all other independently
+        # selected owner contracts. Ordinary publication checks are unchanged.
+        managed, deferred = _amendment_rules(profile, manifest['reading_scopes']['saved-prompt'], authoring_scope)
     documents, document_records, owners, section_owners = [], {}, {}, {}
     # Curation declares its source owners independently of the route defaults.
     # Other operations refine only documents the actual route/features selected;

@@ -80,8 +80,8 @@
         },
         {
           "section_id": "change-direction-without-losing-prior-work",
-          "sha256": "ac8182256cee7b1079f8e7de1d90f941b99f44eea0ff03aa617ff90e0e335b3d",
-          "size": 1298
+          "sha256": "1b6741801872fcdc72b030d86e4a649041869b93befa90409b3b5e248f87f4e4",
+          "size": 1996
         },
         {
           "section_id": "continue-according-to-the-actual-result",
@@ -245,8 +245,8 @@
         },
         {
           "section_id": "select-and-read-the-current-knowledge",
-          "sha256": "ae5d5b54781dd142080969e2979c5a1ebb02b123c6674819e51c4b4b66be26f1",
-          "size": 3163
+          "sha256": "3750178b1e009d5c2691a185552081bd0d9f6454d5584c30f00666224f16b5a7",
+          "size": 3770
         },
         {
           "section_id": "read-the-required-source-bodies",
@@ -260,13 +260,13 @@
         },
         {
           "section_id": "deliver-every-required-byte",
-          "sha256": "eef4f508c63b3d0311eac20d6aa14bf1169982cc7d61ec1c80be9e9ba5a4f12e",
-          "size": 4884
+          "sha256": "accf16786217741a7832a422e3575fc1caa4211a0b304f80d6ffb730824b1918",
+          "size": 4933
         },
         {
           "section_id": "recover-an-interrupted-source-delivery",
-          "sha256": "2f89e4b073119ac684eaba2d2b2e95cb7d8f2537c5e7a923b2149efd1712c342",
-          "size": 872
+          "sha256": "caf9708b3aef17510fcc9dc3317587bb8f38f2550bb60ab272a44783a06bc2d4",
+          "size": 1779
         },
         {
           "section_id": "preserve-reading-scope-and-evidence",
@@ -425,8 +425,8 @@
         },
         {
           "section_id": "prepare-one-complete-input",
-          "sha256": "5026be2239d6fb426b9025b26a5acf44faeee1a6da6c1627d5fa30b8cfd05313",
-          "size": 11268
+          "sha256": "5d3c95e77c4e16c9545b0339fc86a890f2aa4d51f7bb08c4372221ac27f7603b",
+          "size": 11511
         },
         {
           "section_id": "what-the-saved-content-establishes",
@@ -475,8 +475,8 @@
         },
         {
           "section_id": "protected-criteria-across-runs",
-          "sha256": "dbcc9b7ac58151ce25837a3958c11161e1d64a92b3e441a77893303882f7bd53",
-          "size": 2053
+          "sha256": "15b588388a52179f4ae3248b6eb68579e38f0c96626c48384b7a834d253a7e52",
+          "size": 4682
         },
         {
           "section_id": "retain-a-direct-instruction-for-one-request",
@@ -1046,5 +1046,5 @@
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "316919077e24d519c676dd6d38c0e47f"
+  "reading_key": "df7e58d927476b4b0d2fdab3f49c4cf7"
 }

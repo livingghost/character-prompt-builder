@@ -40,6 +40,9 @@ class ExternalRetargetTests(unittest.TestCase):
         self.addCleanup(configure_pack_runtime, None)
         self.enterContext(patch.object(transport_synthetic, 'send',
             side_effect=AssertionError('External retarget preparation must not send a request.')))
+        self.prepare_source()
+
+    def prepare_source(self, *, authority=True, missing_submit=False):
         self.plan = setup_plan(self.root)
         work = work_ledger.begin(self.root, 'Synthetic external retarget comparison', ['prepare', 'review'])
         write(self.root, 'brief.md', b'Preserve the vase geometry and camera framing; change only the wall color.\n')
@@ -73,6 +76,13 @@ class ExternalRetargetTests(unittest.TestCase):
                     'capability_source': None, 'limitations': ['Synthetic fixture only.']},
                 'note': 'The synthetic commission fixes the framing.',
                 'criteria': ['wall', 'geometry'], 'depends_on': [], 'deviations': []}])
+        if not authority:
+            task['authority'] = None
+        elif missing_submit:
+            declaration = c.load(self.root / task['authority'])
+            declaration['grants'][0]['operations'].remove('submit')
+            declaration['grants'][0]['submission_validation_modes'] = []
+            write(self.root, task['authority'], declaration)
         write(self.root, 'task.json', task)
         self.task = task
         self.parent = workflow.prepare(self.root, 'task.json')
@@ -84,6 +94,316 @@ class ExternalRetargetTests(unittest.TestCase):
                                                      focus='supporting-setting')
         self.assertEqual(result['unresolved'], [], result)
         return result['choices_file'], c.load(self.root / result['choices_file'])
+
+    def test_repeat_external_request_keeps_exact_saved_input_and_independent_run(self):
+        before = {path.relative_to(self.loaded.directory).as_posix(): path.read_bytes()
+                  for path in self.loaded.directory.rglob('*') if path.is_file()}
+        result = variation.derive(self.root, self.run, prepare=True)
+        child = workflow.read_run(self.root, result['run'])
+        self.assertNotEqual(result['run'], self.run)
+        self.assertEqual(result['input_sha256'], self.parent['input_sha256'])
+        self.assertEqual(child.artifacts['execution-plan.json']['request'],
+                         self.loaded.artifacts['execution-plan.json']['request'])
+        self.assertEqual(child.artifacts['execution-plan.json']['request_sha256'],
+                         self.loaded.artifacts['execution-plan.json']['request_sha256'])
+        self.assertEqual(child.prepared['route_reading'], self.loaded.prepared['route_reading'])
+        self.assertEqual(child.prepared['parent']['kind'], 'repeat')
+        self.assertFalse(result['authorization_inherited'])
+        self.assertEqual(store.event_rows(self.root, result['run']), [])
+        self.assertEqual(before, {path.relative_to(self.loaded.directory).as_posix(): path.read_bytes()
+                                for path in self.loaded.directory.rglob('*') if path.is_file()})
+
+    def test_external_repeat_uses_retained_request_and_images_after_live_sources_disappear(self):
+        for name in ('prompt.txt', 'request.json', 'image-input.json', 'scene.png', 'design.png'):
+            (self.root / name).unlink()
+        result = variation.derive(self.root, self.run, prepare=True)
+        child = workflow.read_run(self.root, result['run'])
+        self.assertEqual(child.consumer['image_input'], self.loaded.consumer['image_input'])
+        self.assertEqual(child.artifacts['execution-plan.json']['request_sha256'],
+                         self.loaded.artifacts['execution-plan.json']['request_sha256'])
+        for reference in child.consumer['image_input']['references']:
+            self.assertEqual(child.evidence.read(reference['sha256']),
+                             self.loaded.evidence.read(reference['sha256']))
+
+    def test_repeat_renews_registered_host_identity_and_keeps_all_native_controls(self):
+        import image_input
+        import uuid
+        target = {**self.plan['model']['target'], 'service': 'runware', 'operation': 'imageInference'}
+        self.plan['model']['target'] = target
+        write(self.root, 'model-evidence.json', {'synthetic': True, 'offered_target': target})
+        self.plan['model']['evidence']['sha256'] = c.sha256_file(self.root / 'model-evidence.json')
+        request = c.load(self.root / 'request.json')
+        request['operation'] = target['operation']
+        write(self.root, 'request.json', request)
+        write(self.root, 'image-input.json', self.plan)
+        parent = workflow.prepare(self.root, 'task.json')
+        repeated = variation.derive(self.root, parent['run'], prepare=True)
+        old = parent['execution_plan']['request']
+        new = repeated['execution_plan']['request']
+        self.assertNotEqual(new['taskUUID'], old['taskUUID'])
+        self.assertEqual(uuid.UUID(new['taskUUID']).version, 4)
+        self.assertEqual({key: value for key, value in old.items() if key != 'taskUUID'},
+                         {key: value for key, value in new.items() if key != 'taskUUID'})
+        loaded = workflow.read_run(self.root, repeated['run'])
+        self.assertEqual(image_input.external_recovery(loaded.consumer['image_input'])['arguments'],
+                         {'taskUUID': new['taskUUID']})
+        self.assertEqual(store.event_rows(self.root, parent['run']), [])
+        self.assertEqual(store.event_rows(self.root, repeated['run']), [])
+
+    def test_public_from_run_constructs_current_decisions_without_editing_historical_publication(self):
+        """Seal a separate synthetic earlier producer's task before registering it."""
+        import production_compiler as compiler
+        from pack_manager import generate_uuid7
+        run = generate_uuid7()
+        directory = self.root / 'production/runs' / run
+        prepared = copy.deepcopy(self.loaded.prepared)
+        prepared.pop('envelope_sha256')
+        prepared['run'] = run
+        old = prepared['task']['direction']['decisions'][0]
+        old.pop('id')
+        old.pop('realization')
+        historical_task = c.encoded(prepared['task'])
+        for dependency in prepared['dependencies']:
+            if dependency['path'] == prepared['task_path']:
+                dependency.update(sha256=c.digest(historical_task), size=len(historical_task))
+        prepared['input_sha256'] = compiler.input_digest(prepared, self.loaded.consumer)
+        prepared['envelope_sha256'] = c.content_id(prepared)
+        files = {item['path']: c.read(self.loaded.directory / item['path']) for item in self.loaded.manifest['files']}
+        plan = c.decode(files['execution-plan.json'])
+        plan.update(run=run, input_sha256=prepared['input_sha256'])
+        files.update({'prepared.json': c.encoded(prepared), 'execution-plan.json': c.encoded(plan),
+                      'objects/' + c.digest(historical_task): historical_task})
+        manifest = {'complete': True, 'files': []}
+        for name, raw in files.items():
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+            manifest['files'].append({'path': name, 'sha256': c.digest(raw), 'size': len(raw)})
+        (directory / 'manifest.json').write_bytes(c.encoded(manifest))
+        store.register_run(self.root, run, prepared, directory)
+        before = {path.relative_to(directory).as_posix(): path.read_bytes() for path in directory.rglob('*') if path.is_file()}
+        self.assertNotIn('realization', workflow.read_run(self.root, run).prepared['task']['direction']['decisions'][0])
+        result = authoring_fixtures.run_entrypoint([sys.executable,
+            str(Path(__file__).with_name('production_workflow.py')), 'draft-inputs', '--root', str(self.root),
+            '--from-run', run, '--operation', 'amend', '--out-dir', 'work/restored', '--view', 'full'], cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        choices = inputs.read_choices(c.load(self.root / report['choices_file']),
+                                     file=report['choices_file'], root=self.root)
+        decision = choices['authoring']['task']['direction']['decisions'][0]
+        self.assertEqual(decision['id'], 'decision-1')
+        self.assertEqual({key: decision[key] for key in old}, old)
+        for key in ('method', 'instructions'):
+            self.assertIsNone(decision['realization'][key])
+            self.assertIn('authoring.task.direction.decisions.0.realization.' + key,
+                          {item['field'] for item in report['unresolved']})
+        inspection = inputs.inspect_inputs(self.root, choices_path=report['choices_file'])
+        self.assertNotIn('INPUT_CONSISTENCY_ERROR', {item.get('code') for item in inspection.get('diagnostics', [])})
+        self.assertEqual(before, {path.relative_to(directory).as_posix(): path.read_bytes()
+                                 for path in directory.rglob('*') if path.is_file()})
+
+    def _iteration_answer(self, path, run):
+        answer = c.load(self.root / path)
+        answer['reason'] = 'Explicit synthetic instruction for this saved trial; not user consent.'
+        held = store.read_authority(self.root, workflow.read_run(self.root, run).prepared['task']['task_id'])
+        for assessment in answer['stop_assessments']:
+            assessment.update(clear=True, evidence='Explicit synthetic current condition evidence.')
+        if 'approval' in answer:
+            answer['approval'] = {'actor': fixtures.ACTOR, 'mode': 'direct', 'evidence': held.document['evidence']}
+        else:
+            answer['request_decision']['principal_approval'] = held.document['evidence']
+        fixtures.assess_rendition(answer['request_decision']['rendition_review'])
+        write(self.root, path, answer)
+
+    def _iterate_cli(self, directory, *arguments):
+        result = authoring_fixtures.run_entrypoint([sys.executable,
+            str(Path(__file__).with_name('production_workflow.py')), 'iterate', '--root', str(self.root),
+            '--from', self.run, '--out-dir', directory, *arguments, '--view', 'full'], cwd=self.root)
+        self.assertIn(result.returncode, (0, 2, 3), result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_iteration_reuses_one_run_and_claim_through_answer_handoff_and_actual_receipt(self):
+        from semantic_edit_plan_smoke_test import png
+        opened = self._iterate_cli('work/retry')
+        self.assertEqual(opened['state'], 'execution-decision-required')
+        child = opened['run']
+        self.assertIn('form_guidance', opened)
+        self.assertEqual(len(store.runs(self.root)), 2)
+        self._iteration_answer(opened['answer_file'], child)
+        handoff = self._iterate_cli('work/retry')
+        self.assertEqual(handoff['state'], 'host-call-required')
+        self.assertEqual(handoff['host_request']['request'], self.loaded.artifacts['execution-plan.json']['request'])
+        after_claim = store.event_rows(self.root, child)
+        pending = self._iterate_cli('work/retry')
+        self.assertEqual(pending['state'], 'host-result-required')
+        self.assertNotIn('host_request', pending)
+        self.assertEqual(store.event_rows(self.root, child), after_claim)
+        write(self.root, 'received.png', png((30, 60, 90)))
+        write(self.root, 'received.json', {'synthetic': True, 'status': 'complete'})
+        write(self.root, pending['answer_file'], {'response_file': 'received.json', 'artifacts': ['received.png'],
+            'image_pointers': [], 'final': True, 'reason': 'Synthetic final image response.'})
+        received = self._iterate_cli('work/retry')
+        self.assertEqual(received['state'], 'result-received')
+        self.assertEqual(len(received['receipt']['candidates']), 1)
+        completed = store.event_rows(self.root, child)
+        again = self._iterate_cli('work/retry')
+        self.assertEqual(again['state'], 'result-received')
+        self.assertEqual(store.event_rows(self.root, child), completed)
+        self.assertEqual(len(store.runs(self.root)), 2)
+        self.assertEqual(len([row for row in completed if row['event'] == 'external-claim']), 1)
+
+    def test_iteration_without_current_authority_returns_the_unanswered_declaration(self):
+        self.root = self.base / 'without-authority'
+        self.prepare_source(authority=False)
+        self.assertIsNone(store.read_authority(self.root, self.task['task_id'], required=False))
+        opened = self._iterate_cli('work/first-authority')
+        self.assertEqual(opened['state'], 'authority-required', opened)
+        self.assertEqual(opened['draft_state'], 'unapproved')
+        self.assertIsNotNone(opened['run'])
+        self.assertEqual(opened['next_action']['command'], 'iterate')
+        answer = c.load(self.root / opened['answer_file'])
+        self.assertIsNone(answer['issuer'])
+        self.assertIsNone(answer['evidence']['path'])
+        self.assertIsNone(store.read_authority(self.root, self.task['task_id'], required=False))
+        self.assertEqual(store.event_rows(self.root, opened['run']), [])
+
+    def test_iteration_rebinds_unchanged_answers_after_unrelated_authority_addition(self):
+        self.root = self.base / 'missing-submit'
+        self.prepare_source(missing_submit=True)
+        opened = self._iterate_cli('work/authority-refresh')
+        self.assertEqual(opened['state'], 'execution-decision-required', opened)
+        self._iteration_answer(opened['answer_file'], opened['run'])
+        authored_bytes = (self.root / opened['answer_file']).read_bytes()
+        state_path = self.root / opened['iteration_file']
+        old_binding = c.load(state_path)['answers']['execution']['binding']
+        self.assertIn('submit', old_binding['missing_operations'])
+        held = store.read_authority(self.root, self.task['task_id'])
+        declaration = copy.deepcopy(held.document)
+        extra = copy.deepcopy(declaration['grants'][0])
+        extra.update(id='unrelated-edit-grant', operations=['edit'], targets=['delivery'])
+        declaration['grants'].append(extra)
+        write(self.root, 'unrelated-authority.json', declaration)
+        store.import_authority(self.root, 'unrelated-authority.json', expected=held.event['sha256'])
+        current = store.read_authority(self.root, self.task['task_id']).event['sha256']
+        self.assertNotEqual(current, old_binding['authority'])
+        resumed = self._iterate_cli('work/authority-refresh')
+        self.assertEqual(resumed['state'], 'host-call-required', resumed)
+        record = c.load(state_path)['answers']['execution']
+        self.assertEqual(record['file'], opened['answer_file'])
+        self.assertEqual((self.root / record['file']).read_bytes(), authored_bytes)
+        self.assertEqual(record['binding']['authority'], current)
+        self.assertEqual({key: value for key, value in record['binding'].items() if key != 'authority'},
+                         {key: value for key, value in old_binding.items() if key != 'authority'})
+        self.assertEqual(len([row for row in store.event_rows(self.root, opened['run'])
+                              if row['event'] == 'external-claim']), 1)
+
+    def test_iteration_recovers_its_committed_authority_import_with_the_original_answer(self):
+        self.root = self.base / 'authority-interrupted'
+        self.prepare_source(missing_submit=True)
+        opened = self._iterate_cli('work/authority-import')
+        self._iteration_answer(opened['answer_file'], opened['run'])
+        authored_bytes = (self.root / opened['answer_file']).read_bytes()
+        original = c.atomic
+
+        def interrupted(path, *args, **kwargs):
+            if path.name == 'authority.json' and 'execution-records' in path.parts:
+                raise OSError('Synthetic interruption after committed authority import.')
+            return original(path, *args, **kwargs)
+
+        with patch.object(c, 'atomic', side_effect=interrupted):
+            failed = self._iterate_cli('work/authority-import')
+        self.assertFalse(failed['ok'])
+        self.assertEqual(store.event_rows(self.root, opened['run']), [])
+        resumed = self._iterate_cli('work/authority-import')
+        self.assertEqual(resumed['state'], 'host-call-required', resumed)
+        self.assertEqual((self.root / opened['answer_file']).read_bytes(), authored_bytes)
+        again = self._iterate_cli('work/authority-import')
+        self.assertEqual(again['state'], 'host-result-required')
+        self.assertEqual(len([row for row in store.event_rows(self.root, opened['run'])
+                              if row['event'] == 'external-claim']), 1)
+
+    def test_iteration_literal_edit_reuses_applicable_current_scope_for_the_one_changed_prompt(self):
+        opened = self._iterate_cli('work/word-edit', '--replace-text', 'wall color', 'wall hue',
+                                  '--reason', 'Use the requested synthetic wording.')
+        self.assertEqual(opened['state'], 'execution-decision-required', opened)
+        path = opened['choices_file']
+        choices = c.load(self.root / path)
+        self.assertEqual((self.root / choices['authoring']['delivery']['file']).read_text(encoding='utf-8'),
+                         PROMPT.replace('wall color', 'wall hue'))
+        self.assertEqual(len(store.runs(self.root)), 2)
+        continued = self._iterate_cli('work/word-edit')
+        self.assertEqual(continued['state'], 'execution-decision-required', continued)
+        child = workflow.read_run(self.root, continued['run'])
+        self.assertEqual(child.artifacts['execution-plan.json']['request']['prompt'],
+                         PROMPT_FINAL.replace('wall color', 'wall hue'))
+        self.assertEqual(child.prepared['task']['criteria'], self.task['criteria'])
+        self.assertEqual(store.event_rows(self.root, child.prepared['run']), [])
+
+    def test_iteration_prepares_selected_editable_choices_in_the_same_saved_branch(self):
+        from semantic_edit_plan_smoke_test import png
+        path, choices = self.draft()
+        prompt = self.root / choices['authoring']['delivery']['file']
+        prompt.write_bytes(PROMPT.replace('wall color', 'wall hue').encode('utf-8'))
+        result = self._iterate_cli('work/chosen-trial', '--choices', path)
+        self.assertEqual(result['state'], 'execution-decision-required', result)
+        child = workflow.read_run(self.root, result['run'])
+        self.assertEqual(child.prepared['parent']['run'], self.run)
+        self.assertEqual(child.artifacts['execution-plan.json']['request']['prompt'],
+                         PROMPT_FINAL.replace('wall color', 'wall hue'))
+        self.assertEqual(store.event_rows(self.root, child.prepared['run']), [])
+        self._iteration_answer(result['answer_file'], result['run'])
+        handoff = self._iterate_cli('work/chosen-trial')
+        self.assertEqual(handoff['state'], 'host-call-required', handoff)
+        self.assertEqual(handoff['host_request']['request']['prompt'],
+                         PROMPT_FINAL.replace('wall color', 'wall hue'))
+        write(self.root, 'chosen-result.png', png((90, 60, 30)))
+        write(self.root, 'chosen-response.json', {'synthetic': True, 'state': 'complete'})
+        write(self.root, 'chosen-receipt.json', {'response_file': 'chosen-response.json',
+            'artifacts': ['chosen-result.png'], 'image_pointers': [], 'final': True,
+            'reason': 'The synthetic edited trial returned its actual saved image.'})
+        received = self._iterate_cli('work/chosen-trial', '--receipt-file', 'chosen-receipt.json')
+        self.assertEqual(received['state'], 'result-received', received)
+        self.assertTrue(received['receipt']['execution_completed'])
+        self.assertEqual(len(received['receipt']['candidates']), 1)
+        events = store.event_rows(self.root, result['run'])
+        repeated = self._iterate_cli('work/chosen-trial', '--receipt-file', 'chosen-receipt.json')
+        self.assertEqual(repeated['receipt']['candidates'], received['receipt']['candidates'])
+        self.assertEqual(store.event_rows(self.root, result['run']), events)
+
+    def test_iteration_fresh_context_reads_current_changed_input_before_preparation(self):
+        opened = self._iterate_cli('work/fresh-edit', '--replace-text', 'wall color', 'wall hue',
+                                  '--reason', 'Explicit synthetic wording after a handoff.', '--fresh-context')
+        self.assertEqual(opened['state'], 'inputs-required', opened)
+        self.assertIsNone(opened['run'])
+        self.assertEqual(len(store.runs(self.root)), 1)
+        action = opened['reading_action']['argv']
+        self.assertIn('--reading-context', action)
+        self.assertNotIn('--fresh-context', action)
+        self.assertEqual(action[action.index('--reading-context') + 1], opened['reading_context']['id'])
+        read = authoring_fixtures.run_entrypoint(action, cwd=self.root)
+        self.assertEqual(read.returncode, 0, read.stdout + read.stderr)
+        continued = self._iterate_cli('work/fresh-edit', '--reading-context', opened['reading_context']['id'])
+        self.assertEqual(continued['state'], 'execution-decision-required', continued)
+        self.assertEqual(len(store.runs(self.root)), 2)
+
+    def test_iteration_recovers_published_run_after_local_state_write_interruption(self):
+        import production_iteration as iteration
+        original = iteration._save
+
+        def interrupted(path, state):
+            if state['prepared']:
+                raise OSError('Synthetic interruption after prepared run publication.')
+            return original(path, state)
+
+        with patch.object(iteration, '_save', side_effect=interrupted):
+            with self.assertRaisesRegex(OSError, 'Synthetic interruption'):
+                iteration.iterate(self.root, self.run, 'work/interrupted')
+        reserved = c.load(self.root / 'work/interrupted/iteration.json')['run']
+        self.assertEqual(len(store.runs(self.root)), 2)
+        resumed = self._iterate_cli('work/interrupted')
+        self.assertEqual(resumed['run'], reserved)
+        self.assertEqual(resumed['state'], 'execution-decision-required')
+        self.assertEqual(len(store.runs(self.root)), 2)
 
     def choose(self, choices, *, model=None, operation=None):
         selected = choices['target']['model']

@@ -132,6 +132,22 @@ class AmendmentScopeTests(unittest.TestCase):
         workflow = next(row for row in result['reads'] if row['document_id'] == 'references/runtime/production-workflow')
         self.assertIn('edit-and-produce-the-requested-artifact', {row['section_id'] for row in workflow['sections']})
 
+    def test_prompt_only_classification_is_independent_of_other_changed_owners(self):
+        def edit(current):
+            current['authoring']['delivery']['content'] = 'A changed synthetic figure.'
+            current['authoring']['documents']['parameters']['steps'] = 21
+            current['authoring']['task']['recording']['slot'] = 'side'
+        scope, current, basis = self.scope(
+            change=['rendition.prompt', 'controls.parameters', 'recording.slot'], edit=edit)
+        self.assertEqual(scope['observed_changes'], ['controls.parameters', 'recording', 'rendition.prompt'])
+        self.assertEqual(scope['profiles'], ['amend-controls', 'amend-recording', 'amend-rendition'])
+        for _ in range(3):
+            self.assertEqual(reading_scope.selection(self.root, current,
+                current['authoring']['task'], basis=basis), scope)
+        current['authoring']['documents']['negative'] = 'A second visible subject.'
+        expanded = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
+        self.assertEqual(expanded['observed_changes'], ['controls.parameters', 'recording', 'rendition'])
+
     def test_actual_definition_edit_enlarges_scope_and_reports_retention_conflict(self):
         def edit(current):
             current['authoring']['documents']['production_spec']['subjects'][0]['identity']['name'] = 'Changed'
@@ -1148,7 +1164,7 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         task = copy.deepcopy(current['authoring']['task'])
         task['generation'] = {'production_spec': 'earlier-generated-spec.json'}
         result = change_scope.evaluate(self.root, current, task, basis)
-        self.assertEqual(result['observed_changes'], ['depiction', 'rendition'])
+        self.assertEqual(result['observed_changes'], ['depiction', 'rendition.prompt'])
         self.assertEqual(result['profiles'], ['amend-depiction', 'amend-rendition'])
         self.assertEqual(result['change_conflicts'], [])
         self.assertEqual(result['comparison_notices'], [])
@@ -1229,6 +1245,70 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         result = self.compare(current, basis)
         self.assertEqual(result['observed_changes'], ['unknown'])
         self.assertIn('differs from the applied Production Specification', result['comparison_notices'][0]['message'])
+
+
+class ExternalAmendmentConvergenceTests(unittest.TestCase):
+    """Exercise saved image editing through reading, binding and final compilation."""
+
+    def setUp(self):
+        from test_production_external_retarget import ExternalRetargetTests
+        ExternalRetargetTests.setUp(self)
+
+    def prepare_source(self):
+        from test_production_external_retarget import ExternalRetargetTests
+        ExternalRetargetTests.prepare_source(self)
+
+    def test_prompt_amendment_reuses_complete_context_without_growing_scope(self):
+        (self.root / 'amend-request.txt').write_text(
+            'Keep the vase scene and replace the wall color with green.', encoding='utf-8')
+        draft = inputs.draft_inputs(self.root, None, 'work/wording-amend', from_run=self.run,
+            operation='amend', request_file='amend-request.txt', focus='supporting-setting',
+            stage='prepare', change_scope={'retain': [], 'change': ['rendition.prompt']})
+        path = draft['choices_file']
+        choices = c.load(self.root / path)
+        prompt = self.root / choices['authoring']['delivery']['file']
+        prompt.write_text(prompt.read_text(encoding='utf-8') + ' The wall color is green.', encoding='utf-8')
+        context = 'ab' * 16
+        prior_scope, prior_documents = None, None
+        for index in range(3):
+            with self.subTest(iteration=index):
+                scope, task, current = reading_scope.from_choices(self.root, path, include_choices=True)
+                self.assertEqual(scope['observed_changes'], ['rendition.prompt'])
+                self.assertEqual(scope['profiles'], ['amend-rendition'])
+                if prior_scope is not None:
+                    self.assertEqual(scope, prior_scope)
+                reading = route_reading.read_page(route=task['route'], features=task['features'],
+                    execution='external', operation='prepare', authoring_scope=scope,
+                    studio=self.root, stream=io.StringIO(), reading_context=context,
+                    page_bytes=10000000, choices_path=path, bind_choices=True,
+                    choices_sha256=inputs.reading_choice_identity(current))
+                self.assertIsNotNone(reading['reading'])
+                self.assertTrue(reading['choices_binding']['bound'], reading['choices_binding'])
+                if prior_documents is not None:
+                    self.assertEqual(reading['issued']['row']['documents'], prior_documents)
+                    self.assertEqual(reading['body'], [])
+                    self.assertEqual(reading['progress']['same_context_new_bytes'], 0)
+                    self.assertEqual(reading['progress']['reused_bytes'], reading['progress']['required_bytes'])
+                observed = []
+                derive = reading_scope.from_task
+
+                def final_scope(root, final_task, **arguments):
+                    result = derive(root, final_task, **arguments)
+                    observed.append(result)
+                    return result
+
+                with patch.object(reading_scope, 'from_task', side_effect=final_scope):
+                    compiled = inputs.compile_choices(self.root, path, persist=False)
+                self.assertTrue(compiled.report['publishable'], compiled.report)
+                self.assertTrue(observed)
+                self.assertTrue(all(item == scope for item in observed), observed)
+                prior_scope, prior_documents = scope, reading['issued']['row']['documents']
+        fresh = route_reading.read_page(route=task['route'], features=task['features'],
+            execution='external', operation='prepare', authoring_scope=scope,
+            studio=self.root, stream=io.StringIO(), reading_context='cd' * 16,
+            navigation=True, page_bytes=10000000)
+        self.assertEqual(fresh['progress']['reused_bytes'], 0)
+        self.assertEqual(fresh['progress']['remaining_bytes'], fresh['progress']['required_bytes'])
 
 
 class RetainedAmendmentCompilationTests(unittest.TestCase):

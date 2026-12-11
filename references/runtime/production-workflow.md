@@ -358,6 +358,16 @@ content and criteria remain available. Apply the current commission's actual
 authority to the new task; a saved approval is evidence only at its own scope.
 An already active task must be selected or suspended explicitly.
 
+
+For one saved-input trial through execution and capture, use
+`iterate --root STUDIO --from RUN --out-dir work/TRIAL`, with `--replace-text
+OLD NEW --reason TEXT` for a literal change or `--choices FILE` for an existing
+reopened draft. Follow its current reading or answer file and rerun its
+`next_action`. A new directory requests a new trial; the same directory resumes
+that trial. External calls return one exact host handoff, then receive the
+actual saved response and media. See [Continue one saved trial](production-variation.md#continue-one-saved-trial)
+for each state, current authority, receipt inputs and interrupted recovery.
+The continuation owner is `scripts/production_iteration.py`.
 ## Continue according to the actual result
 
 Saving completes the save operation. If the commission also requests delivery

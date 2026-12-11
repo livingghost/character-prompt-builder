@@ -203,6 +203,13 @@ metadata; the entry view includes its complete candidate searches. The full
 view emits the exact saved record bytes. Use the exact entry ID from the summary;
 multiple definitions flag a review need without asserting that senses conflict.
 
+Keep the operations in order: search, inspect the saved candidates, retain
+wording or select a sense where needed, then settle. The first
+`--search-vocabulary` call cannot also use `--retain-wording`: retention acts
+on a previously searched entry and its comparison evidence. Use a separate
+invocation with the same model, prompt, negative text and weighting. Settlement
+is another invocation after those choices are complete.
+
 After reviewing and resolving its returned wording choices, use its `next_action`
 to settle the exact model, prompt channels, parser and runtime into a new output.
 Add `--plot-file` when this work selects a plot. For external generation, set

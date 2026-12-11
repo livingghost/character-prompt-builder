@@ -448,17 +448,22 @@ def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = _operation_context.ArgumentParser(description=__doc__)
+    parser = _operation_context.ArgumentParser(description=__doc__, epilog=
+        'Vocabulary order: first --search-vocabulary, then inspect the saved choices with --view full or '
+        '--view selected; next use --retain-wording TERM --reason TEXT or --select-sense TERM CATEGORY '
+        'where comparison requires it; finally --settle in a separate invocation. The first search cannot '
+        'also retain wording: retention needs the already searched record. Keep the same model, prompt, '
+        'negative text and weighting throughout these steps.')
     parser.add_argument("record", type=Path)
     parser.add_argument("--init", action="store_true", help="Create an empty record; refuse an existing path")
-    parser.add_argument("--settle", action="store_true", help="Explicitly settle decisions for the supplied authored prompt and plot")
-    parser.add_argument("--search-vocabulary", action="store_true", help="Resolve the selected model's wording requirements; search its vocabulary when required")
+    parser.add_argument("--settle", action="store_true", help="After search and any retain/select decisions, settle the supplied prompt and plot in a separate invocation")
+    parser.add_argument("--search-vocabulary", action="store_true", help="First resolve the selected model's wording requirements and search its vocabulary; inspect the saved result before retention or settlement")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--model", help="The selected catalog model")
     target.add_argument("--model-file", type=Path, help="An acquired target record with id and any known prompt_input; omitted input evidence remains unknown, and prompt_dialect accompanies a declared tag workflow")
     parser.add_argument("--negative-file", type=Path)
     parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'], default='literal')
-    parser.add_argument("--retain-wording", action='append', default=[], help="A searched phrase or entry id to retain after comparison; repeat when the same reason applies")
+    parser.add_argument("--retain-wording", action='append', default=[], help="After a completed --search-vocabulary call, retain a searched phrase or entry ID with --reason; repeat when the same reason applies, then --settle separately")
     parser.add_argument("--select-sense", nargs=2, action='append', default=[], metavar=('TERM', 'CATEGORY'),
                         help="Select one searched dictionary category for a term or entry id; repeat for different senses")
     parser.add_argument("--query", action='append', default=[], help="Additional conceptual or synonym query for --retain-wording")

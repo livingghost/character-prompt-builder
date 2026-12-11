@@ -160,6 +160,12 @@ files named by that task. The basis retains the exact current request, original
 acquisitions and current applications.
 
 `repeat` creates another run for the same input and semantic request, with its own future execution claim.
+It supports exact prepared dispatcher requests and external image requests,
+including acquired native interfaces without a catalog model. External repeats
+compare every native input except management fields explicitly owned by a
+registered host adapter. That adapter supplies a fresh submission identity,
+such as an adapter-owned `taskUUID`; recovery then names this new call. All prompt,
+model, media, quantity and provider controls retain their saved meaning.
 It retains the same authoring basis and current request.
 The repeat retains the saved editable source bytes, including the choices and
 assembly files used in the original preparation. The compiler verifies the original authoring reading against the issuance
@@ -174,6 +180,80 @@ The installation and the packs are not part of that comparison; each run pins it
 It never borrows its parent's exact execution decisions; `resume` instead recovers the parent's execution.
 Neither variants nor repeats change a candidate's disposition, select a result or adopt identity.
 The [complete synthetic example](../../examples/generation/README.md) shows preparation, variants and repeats.
+
+### Continue one saved trial
+
+Use `iterate` to carry one saved-input trial through preparation, current
+authority, execution and actual result capture. Choose a new directory under
+`work/` for each intended generation. Reusing that directory resumes its same
+reserved run, answer files and execution claim, including after interruption.
+
+```bash
+python scripts/production_workflow.py iterate --root STUDIO --from RUN --out-dir work/retry-2
+python scripts/production_workflow.py iterate --root STUDIO --from RUN --out-dir work/color-2 --replace-text "a yellow scarf" "a blue scarf" --reason "Use the approved costume color."
+python scripts/production_workflow.py iterate --root STUDIO --from RUN --out-dir work/composition-2 --choices work/revised/choices.json
+```
+
+The first command repeats the saved input. A literal change selects one unique
+passage from the saved delivery and opens its ordinary registered amendment;
+all original source bytes and independent criteria remain available. `--choices`
+selects a draft reopened from the same source run for richer input changes.
+After the first call, follow `next_action` without repeating the selectors.
+The directory retains them, including any explicit pack runtime. Changing the
+selected runtime explicitly uses that selection for subsequent preparation;
+a prepared run retains its fixed execution runtime. Partitioned candidate
+quantities use the production plan; one iteration publishes one request.
+
+| Returned state | Continue at this owner |
+|---|---|
+| `inputs-required` | Follow the reading action and resolve the current editable fields. The input report points to the existing inspection and repair owners. |
+| `authority-required` | Fill `answer_file` from the actual instruction already supplied for this task. Its initial authority declaration remains unanswered until then. |
+| `execution-decision-required` | Read the exact request through `input_action`, assess its rendition and stop conditions, and fill `answer_file`. `form_guidance` lists accepted conclusions and evidence formats. |
+| `host-call-required` | Invoke the returned exact `host_request` once through the selected external host tool, saving its real response and media. |
+| `host-result-required` | Recover the same host call and fill the returned result answer. No new host invocation is requested. |
+| `execution-status` | Inspect the dispatcher result, including actual failure, unknown outcome or completion, and continue recovery of that same claim. |
+| `result-received` | Check `execution_completed`, `output_counts` and `acquisition_failures`. Recover missing files from this same provider call and continue the same iteration; partial reception does not request another generation. Review complete retained candidates through the ordinary review, selection and adoption owners. |
+
+Current authority can cover the new trial. Where grants are missing, the
+execution answer records the actual evidence and actor/mode once; the existing
+authority owner derives only the missing grants before the separate exact
+request judgments are recorded. No earlier execution judgment or stop
+assessment is filled automatically. One answered form can therefore complete
+these mechanical steps without manually editing authorization bindings or
+hashes. A changed authority boundary preserves the old answer and opens a new
+unanswered file for the current terms.
+
+Applicable current reading remains reusable. After a handoff or compaction,
+use `--fresh-context`; changed inputs return their existing fresh reading
+action before preparation, and subsequent actions carry its `--reading-context`
+ID. Exact repeats retain their original authoring reading decision. Current
+input, media, request, rendition and authority checks still apply to both.
+
+The Python command hands external work to the host and receives its evidence;
+the host performs the actual provider call. The first claim returns the exact
+request once. Subsequent calls with the same directory recover the existing
+claim. Save the real response in the Studio and fill the returned result file,
+for example:
+
+```json
+{
+  "response_file": "work/color-2/provider-response.json",
+  "artifacts": ["work/color-2/result.png"],
+  "image_pointers": [],
+  "final": true,
+  "reason": "The provider response identifies this call as complete."
+}
+```
+
+Use actual response fields and output files, not this illustrative content.
+`image_pointers` may select base64 strings or image data URLs in the actual
+response through the existing `receive-external` contract. Download remote
+image URLs and select their saved Studio files in `artifacts`. A separately saved result description of
+this same shape can be selected with `--receipt-file FILE` after the host
+handoff. The received file is validated and captured by that owner; result
+capture does not imply review or acceptance. Repeating a completed continuation
+returns its saved result without creating another generation. An uncertain
+provider outcome remains a recovery task for the same call.
 ## Change the target explicitly
 
 After reopening choices, `next_actions` selects `retarget` when the target differs
@@ -263,6 +343,17 @@ records the source run as its parent. A target change supplies the explicit
 several prompts or models. Keep each intended branch in a separate directory;
 `inspect-inputs --choices PATH` selects one when several are pending. Preparing
 these branches creates independent immutable inputs without a paid fan-out.
+
+Reopening constructs a current editable direction from the retained source.
+Existing decision identifiers, expressions, reasons, criteria and realization
+fields keep their authored values. A decision without an identifier receives a
+stable unique identifier in the new draft. Missing realization fields become
+explicit unanswered choices; an earlier expression is not assumed to describe
+an executable method. `inspect-inputs` and `explain-inputs` identify the exact
+`authoring.task.direction.decisions.N.realization.method` and `.instructions`
+owners to complete. Construction changes only the new draft; the original run
+and its retained source bytes remain unchanged. Other malformed source content
+still needs its ordinary repair.
 
 Add or remove reference images at `authoring.references`, keeping each retained
 image's intended use, exclusions and subject scope. The owner derives the

@@ -11,19 +11,19 @@ Write English prompts and searches. Reply in the user's language. In translation
 
 ## Mandatory execution environment
 
-`<skill-root>` is the absolute directory of the installed `SKILL.md`. Check its locked environment:
+`<skill-root>` is the absolute installed `SKILL.md` directory. Check its locked environment:
 
 ```bash
 uv run --project <skill-root> --locked python <skill-root>/scripts/check_dependencies.py
 ```
 
-Runtime synchronizes packages; startup reports readiness. Check fonts with `--capability sheet`, FFprobe with `--capability temporal-media`: [Dependencies](DEPENDENCIES.md).
+Runtime syncs packages and reports readiness. Check fonts with `--capability sheet`, FFprobe with `--capability temporal-media`: [Dependencies](DEPENDENCIES.md).
 
 Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> --locked python <skill-root>/scripts/<name>.py ...`. Start in an existing directory; after Studio initialization, use its directory. `--project` selects the environment. Execute returned `argv` as given.
 
 ## Start the current work
 
-[Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in every revision. For [saved wording](references/runtime/production-variation.md), open `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`, read, edit and run `preview_action`. Use `--replace-text OLD NEW` for one passage or `repeat` for unchanged input.
+[Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in edits. [Saved wording](references/runtime/production-variation.md) uses `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`: read, edit, run `preview_action`. `repeat` preserves input; `iterate --from RUN --out-dir work/TRIAL` resumes a trial; use `--replace-text OLD NEW --reason TEXT` for a passage.
 
 For new images through the connected host, [plan](references/runtime/production-work-plan.md#choose-the-source) with `python scripts/production_workflow.py plan --root STUDIO --request-file FILE --route generation --execution external --scope delivery-only --fresh-context`. Keep `FILE` in Studio. Select the route, execution and scope for the request. Use `--from-run` (`amend|compose`) for retained inputs and `--run` to curate results. Read the commission and applicable originals. Follow the [stage read](references/runtime/production-workflow.md#read-the-current-stage) before authoring and after compaction, starting at `definition` before forming a first character proposal. Use field actions, answer files and `advance`. Select specialists as needed. Conversational work reads applicable originals directly.
 

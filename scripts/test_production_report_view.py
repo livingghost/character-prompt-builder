@@ -436,6 +436,70 @@ class ReportViewTests(unittest.TestCase):
         self.assertEqual(result['next_action']['command'], 'read-report')
         self.assertEqual(c.load(self.root / result['full_report'])['host_request'], report['host_request'])
 
+    def test_iteration_handoff_exposes_exact_request_before_resuming_the_same_trial(self):
+        continuation = {'command': 'iterate', 'argv': ['python', 'production_workflow.py', 'iterate',
+            '--from', 'synthetic-source', '--out-dir', 'work/trial'], 'reason': 'Continue the saved trial.'}
+        report = {'ok': True, 'state': 'host-call-required', 'source_run': 'synthetic-source',
+            'run': 'synthetic-run', 'iteration_file': 'work/trial/iteration.json', 'choices_file': None,
+            'external_effect': False, 'next_action': continuation,
+            'host_request': {'claim': 'b' * 64, 'request': {'prompt': 'An exact synthetic prompt.'}},
+            'instruction': 'Invoke this exact host request once, then retain its actual response.'}
+        result = views.present(self.root, report, command='iterate')
+        self.assertEqual(result['state'], 'host-call-required')
+        self.assertEqual(result['next_action']['command'], 'read-report')
+        self.assertEqual(resolved_action(result, result['continue_action']), continuation)
+        self.assertEqual(c.load(self.root / result['full_report'])['host_request'], report['host_request'])
+
+    def test_iteration_failure_summary_keeps_external_effect_and_recovery_outcome(self):
+        issue = {'code': 'DISPATCH_OUTCOME_UNKNOWN', 'message': 'The submitted call timed out.',
+            'required_action': 'Recover the existing call before making another submission.'}
+        report = {'ok': False, 'state': 'execution-status', 'source_run': 'synthetic-source',
+            'run': 'synthetic-run', 'iteration_file': 'work/trial/iteration.json', 'choices_file': None,
+            'external_effect': True, 'execution_completed': False, 'diagnostics': [issue],
+            'execution': {'ok': False, 'external_effect': True, 'diagnostics': [issue]},
+            'next_action': {'command': 'iterate', 'argv': ['python', 'production_workflow.py', 'iterate',
+                '--from', 'synthetic-source', '--out-dir', 'work/trial'], 'reason': 'Recover this trial.'}}
+        result = views.present(self.root, report, command='iterate')
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['external_effect'])
+        self.assertFalse(result['execution_completed'])
+        self.assertEqual(result['diagnostics'][0]['required_action'], issue['required_action'])
+        self.assertEqual(result['next_action']['command'], 'iterate')
+        self.assertEqual(c.load(self.root / result['full_report']), report)
+
+    def test_iteration_receipt_keeps_failed_acquisition_visible_before_continuation(self):
+        receipt = {key: [] for key in ('provider_output_ids', 'output_seeds', 'output_seed_records',
+            'candidates', 'received', 'unresolved_response_identities')}
+        receipt.update(recorded=True, execution_completed=False, receipt_file='production/objects/receipt',
+            response_file='response.json', external_effect=False, request_evidence={}, execution_records={},
+            output_counts={'requested_outputs': 1, 'returned_outputs': 1, 'acquired_outputs': 0, 'final': True},
+            acquisition_failures=[{'artifact': 'returned.png', 'provider_output_id': None,
+                'reason': 'returned file is not present in the Studio'}])
+        report = {'ok': True, 'state': 'result-received', 'run': 'synthetic-run',
+            'source_run': 'synthetic-source', 'choices_file': None, 'receipt': receipt,
+            'external_effect': False, 'next_action': {'command': 'iterate', 'argv': ['iterate'],
+                'reason': 'Continue this saved trial.'}}
+        result = views.present(self.root, report, command='iterate')
+        self.assertTrue(result['ok'])
+        self.assertFalse(result['receipt']['execution_completed'])
+        self.assertEqual(result['receipt']['output_counts'], receipt['output_counts'])
+        self.assertEqual(result['receipt']['acquisition_failures'], receipt['acquisition_failures'])
+        self.assertIn('same provider call', result['required_action'])
+        self.assertEqual(result['receipt']['full_report'], result['full_report'] + '#/receipt')
+        self.assertEqual(c.load(self.root / result['full_report'])['receipt'], receipt)
+
+    def test_criteria_reselection_summary_does_not_invent_empty_stop_conditions(self):
+        report = {'state': 'unapproved', 'phase': 'criteria', 'draft_file': 'work/criteria.json',
+            'expected_event': 'd' * 64, 'criteria_changes': [], 'affected_grants': [],
+            'choices': {'task_id': 'synthetic-task', 'issuer': 'Synthetic issuer', 'run': 'synthetic-run',
+                'grants': [], 'criteria_reselection': {'source': {'path': 'work/choices.json',
+                    'locator': '/task_changes/criteria', 'sha256': 'e' * 64}}}}
+        result = views.present(self.root, report, command='draft-authority-update')
+        self.assertNotIn('current_stop_conditions', result)
+        report['current_stop_conditions'] = [{'id': 'local-only', 'text': 'Use local synthetic results only.'}]
+        supplied = views.present(self.root, report, command='draft-authority-update')
+        self.assertEqual(supplied['current_stop_conditions'], report['current_stop_conditions'])
+
     def test_source_summary_retains_metadata_locations_and_acquisition_repair(self):
         acquire = {'operation': 'acquire-source', 'argv': ['python', 'production_workflow.py', 'acquire-source'],
                    'source_row_file': 'work/input/source-row.json', 'schema_pointer': '/properties/sources/items'}

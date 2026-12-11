@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.11.2
+
+- Repeat saved external image requests with retained input bytes, independent execution authority and a new provider call identity when the adapter requires one. Original sources may be moved or removed after preparation.
+- Continue one saved-input trial with `iterate`, including a literal prompt change or selected editable choices, current reading, one execution answer, external host handoff and actual result reception. Resuming its directory keeps the same run and never requests another submission.
+- Keep a prompt-only amendment narrow when controls or another owner changes too. Select the union of the actual owners' guidance, show changed reading inputs, new section reasons and exact byte estimates, and retain complete same-context delivery witnesses. Repeated external amendment reads are covered by convergence regressions.
+- Reselect protected criteria within an existing task through an evidenced authority-update draft. Preserve unaffected grants and historical runs, bind new protection to exact criterion content, and check it at the operation boundary.
+- Refresh an execution decision file with `draft-execution --replace`, retain its previous bytes and expose a concrete repair for changed stop conditions. New judgments remain unanswered.
+- Construct current editable decision IDs and realization fields when reopening retained content. Preserve existing expression and evidence and locate unresolved realization judgments before preparation.
+- Show execution-form conclusion values, evidence requirements and synthetic examples before execution; explain vocabulary search, inspection, retention and settlement order in help and routed guidance.
+- Diagnose a missing `uv` executable as an environment prerequisite with installation and PATH instructions, separately from locked dependency-export mismatches.
+
 ## 2026.12.11.1
 
 - Default ordinary new image work to close character portrayals when viewing distance is unspecified, keeping faces and defining body forms large and readable. Construct poses and meaningful actions within that view, preserve explicit whole-design and wider-scene requests, and apply the same distance decision at entry, depiction and review.

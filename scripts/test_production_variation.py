@@ -80,6 +80,7 @@ class VariationTests(unittest.TestCase):
         base = Path(self.temp.name)
         case, metadata = fixtures.CaseTemplate.for_test(self, base, self.build, self._case_template)
         self.root = case['root']
+        self.settings = case['settings']
         self.run = metadata['run']
         self.parent = published_preparation(self.root, self.run)
 
@@ -130,6 +131,95 @@ class VariationTests(unittest.TestCase):
         self.assertEqual(child['input_sha256'], self.parent['input_sha256'])
         self.assertEqual(child['execution_plan']['request_sha256'], self.parent['execution_plan']['request_sha256'])
         self.assertEqual(store.event_rows(self.root, child['run']), [])
+
+    def test_iteration_keeps_actual_failed_dispatch_and_recovers_the_same_claim(self):
+        import transport_synthetic
+        from pack_manager import pack_runtime_arguments
+        argv = [sys.executable, str(Path(__file__).with_name('production_workflow.py')), 'iterate',
+                '--root', str(self.root), '--from', self.run, '--out-dir', 'work/iteration-failure', '--view', 'full']
+
+        def invoke(arguments):
+            response = authoring_fixtures.run_entrypoint(arguments, cwd=self.root)
+            self.assertIn(response.returncode, (0, 2, 3), response.stdout + response.stderr)
+            return json.loads(response.stdout)
+
+        opened = invoke([*argv, *pack_runtime_arguments(self.settings)])
+        self.assertEqual(opened['state'], 'execution-decision-required', opened)
+        self.assertIn('--state-file', opened['next_action']['argv'])
+        answer = c.load(self.root / opened['answer_file'])
+        held = store.read_authority(self.root, workflow.read_run(self.root, opened['run']).prepared['task']['task_id'])
+        answer['reason'] = 'Synthetic trial failure recovery test; not user consent.'
+        for assessment in answer['stop_assessments']:
+            assessment.update(clear=True, evidence='Current explicit synthetic condition assessment.')
+        if 'approval' in answer:
+            answer['approval'] = {'actor': fixtures.ACTOR, 'mode': 'direct', 'evidence': held.document['evidence']}
+        else:
+            answer['request_decision']['principal_approval'] = held.document['evidence']
+        authoring_fixtures.assess_rendition(answer['request_decision']['rendition_review'])
+        fixtures.write(self.root / opened['answer_file'], answer)
+        with patch.object(transport_synthetic, 'send', side_effect=TimeoutError('Synthetic unanswered send')) as send:
+            failed = invoke(argv)
+            self.assertEqual(send.call_count, 1)
+        self.assertEqual(failed['state'], 'execution-status')
+        self.assertFalse(failed['ok'])
+        self.assertTrue(failed['external_effect'])
+        self.assertFalse(failed['execution_completed'])
+        self.assertEqual(failed['execution']['runs'][0]['submission'], 'outcome_unknown')
+        with patch.object(transport_synthetic, 'send', side_effect=AssertionError('A resumed trial never sends again')):
+            resumed = invoke(argv)
+        self.assertEqual(resumed['run'], opened['run'])
+        self.assertFalse(resumed['external_effect'])
+        self.assertEqual(resumed['execution']['runs'][0]['submission'], 'outcome_unknown')
+        self.assertEqual(len([row for row in store.event_rows(self.root, opened['run'])
+                              if row['event'] == 'dispatch-claim']), 1)
+        self.assertEqual(len(store.runs(self.root)), 2)
+
+    def test_iteration_pending_inputs_retain_the_explicit_pack_runtime_on_resume(self):
+        from pack_manager import pack_runtime_arguments
+        draft = authoring_fixtures.authoring_inputs(self.root, None, 'work/iteration-inputs', from_run=self.run)
+        path = draft['choices_file']
+        choices = c.load(self.root / path)
+        realization = choices['authoring']['task']['direction']['decisions'][0]['realization']
+        original = realization['instructions']
+        realization['instructions'] = None
+        fixtures.write(self.root / path, choices)
+        argv = [sys.executable, str(Path(__file__).with_name('production_workflow.py')), 'iterate',
+                '--root', str(self.root), '--from', self.run, '--out-dir', 'work/iteration-runtime', '--view', 'full']
+        response = authoring_fixtures.run_entrypoint([*argv, '--choices', path,
+                                                     *pack_runtime_arguments(self.settings)], cwd=self.root)
+        self.assertEqual(response.returncode, 2, response.stdout + response.stderr)
+        pending = json.loads(response.stdout)
+        self.assertEqual(pending['state'], 'inputs-required')
+        self.assertIn('--state-file', pending['next_action']['argv'])
+        self.assertEqual(pending['next_action']['argv'][pending['next_action']['argv'].index('--state-file') + 1],
+                         str(self.settings.state_file))
+        self.assertEqual(len(store.runs(self.root)), 1)
+        realization['instructions'] = original
+        fixtures.write(self.root / path, choices)
+        # Omitted CLI runtime selectors recover the directory's explicit choice.
+        response = authoring_fixtures.run_entrypoint(argv, cwd=self.root)
+        self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+        prepared = json.loads(response.stdout)
+        self.assertEqual(prepared['state'], 'execution-decision-required', prepared)
+        self.assertEqual(len(store.runs(self.root)), 2)
+
+    def test_iteration_uses_registered_choices_runtime_without_cli_selectors(self):
+        from production_input_adapters import runtime_arguments
+        draft = authoring_fixtures.authoring_inputs(self.root, None, 'work/registered-iteration',
+            from_run=self.run, runtime_arguments=runtime_arguments(self.settings))
+        argv = [sys.executable, str(Path(__file__).with_name('production_workflow.py')), 'iterate',
+                '--root', str(self.root), '--from', self.run, '--out-dir', 'work/registered-runtime',
+                '--choices', draft['choices_file'], '--view', 'full']
+        response = authoring_fixtures.run_entrypoint(argv, cwd=self.root)
+        self.assertEqual(response.returncode, 0, response.stdout + response.stderr)
+        prepared = json.loads(response.stdout)
+        self.assertEqual(prepared['state'], 'execution-decision-required', prepared)
+        action = prepared['next_action']['argv']
+        self.assertEqual(action[action.index('--state-file') + 1], str(self.settings.state_file))
+        state = c.load(self.root / prepared['iteration_file'])
+        self.assertEqual(state['runtime_arguments'], runtime_arguments(self.settings))
+        self.assertEqual(workflow.read_run(self.root, prepared['run']).artifacts['execution-plan.json']['model'],
+                         fixtures.MODEL_ID)
 
     def test_case_copies_isolate_files_metadata_ledgers_and_synthetic_responses(self):
         import os

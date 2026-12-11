@@ -22,6 +22,16 @@ uv sync --locked
 uv run --locked python scripts/check_dependencies.py
 ```
 
+Keep the `uv` executable on the same process's `PATH`, including when running
+the environment's Python directly. Release validation invokes `uv export` as a
+child process to compare the official locked requirements export. Installed
+Python dependencies alone do not satisfy that executable prerequisite.
+Run `uv --version` in the terminal used for validation. If it is unavailable,
+install it with `pipx install uv` or the linked official installer, add the
+installation's executable directory to `PATH`, reopen the terminal if needed,
+and repeat that check. A missing executable is reported separately from a
+requirements-export mismatch.
+
 Environment setup is an explicit operation. `uv sync --locked` reads the default
 interpreter selection and installs the locked packages; `--locked` reports stale
 project metadata instead of rewriting the lock. Every runtime operation uses

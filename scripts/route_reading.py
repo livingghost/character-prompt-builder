@@ -39,7 +39,7 @@ SAVED_INPUT_OPERATIONS = {'execute', 'review'}
 PRODUCTION_CONTEXT_COMMANDS = frozenset({
     'plan', 'advance', 'draft-inputs', 'inspect-inputs', 'stage-inputs', 'edit-choices',
     'acquire-source', 'build-inputs', 'check', 'save', 'prepare', 'retarget', 'status',
-    'workspace', 'draft-acceptance', 'draft-adoption', 'draft-initial-authority', 'authority-import',
+    'workspace', 'draft-acceptance', 'draft-adoption', 'draft-initial-authority', 'authority-import', 'iterate',
 })
 
 
@@ -310,9 +310,10 @@ class ReadingSourcesChanged(ValueError):
     """Name the source differences that require a current complete delivery."""
 
     def __init__(self, changes: list[dict], message: str = 'reading sources changed; read the current sources',
-                 *, actions: dict | None = None):
+                 *, actions: dict | None = None, comparison: dict | None = None):
         self.changes = changes
         self.actions = actions or {}
+        self.comparison = copy.deepcopy(comparison)
         self.required_action = 'Read the current complete material for the requested operation and select its issued reading key.'
         names = ', '.join(str(row.get('document_id') or row.get('path') or row.get('resource')
                              or row.get('id') or row['kind'])
@@ -321,7 +322,8 @@ class ReadingSourcesChanged(ValueError):
 
     def as_dict(self) -> dict:
         return {'code': 'READING_SOURCES_CHANGED', 'changes': self.changes,
-                'required_action': self.required_action, 'actions': self.actions}
+                'required_action': self.required_action, 'actions': self.actions,
+                **({'scope_comparison': self.comparison} if self.comparison is not None else {})}
 
 
 class ReadingInvocationConflict(ValueError):
@@ -437,6 +439,60 @@ def source_changes(previous: dict, current: dict, *, required_only: bool = False
         changes.append({'kind': 'model', 'id': (current.get('model') or previous.get('model') or {}).get('id'),
                         'before': previous.get('model'), 'after': current.get('model')})
     return changes
+
+
+def _scope_comparison(previous: dict, current: dict, resolved: dict,
+                      acquired: list[tuple[dict, bytes]], issuance: dict) -> dict:
+    """Explain required input changes and measure their complete source bodies.
+
+    Matching an earlier issuance is an estimate for the same live context,
+    never a declaration that its source text is still known to this caller.
+    The reader's explicit context and exact body witnesses own actual reuse.
+    """
+    fields = ('route', 'operation', 'execution', 'scope', 'source_kind', 'features')
+    differences = [{'field': name, 'before': copy.deepcopy(previous.get(name)),
+                    'required': copy.deepcopy(current.get(name))}
+                   for name in fields if previous.get(name) != current.get(name)]
+    before_scope, after_scope = previous.get('authoring_scope') or {}, current.get('authoring_scope') or {}
+    differences.extend({'field': 'authoring_scope.' + name,
+                        'before': copy.deepcopy(before_scope.get(name)),
+                        'required': copy.deepcopy(after_scope.get(name))}
+                       for name in sorted(set(before_scope) | set(after_scope))
+                       if before_scope.get(name) != after_scope.get(name))
+    available = {_body_identity(item['body']) for item in issuance['delivery']['bodies']}
+    total, matching, pending = 0, 0, []
+    reasons, reason_keys = {}, {}
+    for metadata, raw in acquired:
+        body = dict(metadata, size=len(raw))
+        total += len(raw)
+        if _body_identity(body) in available:
+            matching += len(raw)
+            continue
+        item = {'kind': body['kind'], 'bytes': len(raw)}
+        if body['kind'] == 'document-section':
+            selected_reasons = []
+            for row in resolved['section_owners'].get(body['document_id'], []):
+                if row['section_id'] != body['section_id']:
+                    continue
+                reason = row['reason']
+                if reason not in reason_keys:
+                    reason_keys[reason] = str(len(reasons) + 1)
+                    reasons[reason_keys[reason]] = reason
+                selected_reasons.append(reason_keys[reason])
+            item.update(document_id=body['document_id'], section_id=body['section_id'],
+                        selection_reason_ids=list(dict.fromkeys(selected_reasons)))
+        elif body['kind'] == 'resource':
+            item['resource'] = body['resource']
+        else:
+            item['model'] = body['id']
+        pending.append(item)
+    return {'changed_inputs': differences, 'required_new_bodies': pending, 'selection_reasons': reasons,
+        'reading_estimate': {'scope': 'route-documents-and-writing-resources',
+            'required_bytes': total, 'matching_previous_bytes': matching,
+            'additional_bytes': total - matching,
+            'meaning': 'Exact UTF-8 body sizes for this route scope. Matching earlier bodies can be reused '
+                'only when their complete delivery remains in the explicit live reading context. '
+                'Selected model guidance is checked separately; the current reading index includes it.'}}
 
 
 def _read_once(root: Path, reader: Callable[[str], bytes] | None = None):
@@ -1344,7 +1400,8 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
         missing_features = any(change['kind'] == 'feature' for change in changes)
         message = ('reading features do not cover the execution features' if missing_features else
                    'reading documents do not cover the current operation and execution; read their complete contract')
-        raise ReadingSourcesChanged(changes, message)
+        raise ReadingSourcesChanged(changes, message,
+            comparison=_scope_comparison(record, current, expected, bodies, row))
     if _knowledge_requirements(current)['writing']:
         _require_dialect(record, bodies, dialect)
     if model_record is not None and _knowledge_requirements({'authoring_scope': selected_authoring})['model']:
@@ -2164,7 +2221,10 @@ def _selected_model(model: str) -> tuple[str, dict]:
 
 def add_read_arguments(parser: argparse.ArgumentParser) -> None:
     parser.epilog = ('Index source states: ' + ' '.join(name + ': ' + meaning for name, meaning in INDEX_SOURCE_STATES.items())
-                     + ' An index issues no reading; completion is a non-null reading record.')
+                     + ' Without --all or --section, inspect the required source index and its exact fresh-context '
+                       'and same-context byte estimates before delivery. An index issues no reading; completion '
+                       'is a non-null reading record. Snapshot IDs identify delivery instances; compare required '
+                       'sections and authoring_scope to diagnose a changed selection.')
     parser.add_argument('route', nargs='?', help='Route to index; omit for a saved snapshot or page action')
     parser.add_argument('--feature', action='append', default=[], help='Feature to include when beginning a route')
     parser.add_argument('--root', type=Path, help='Studio root for the reading ledger')

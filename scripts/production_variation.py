@@ -114,6 +114,40 @@ def _basis(rows: list[dict], run: str, candidates: Sequence[str]) -> list[dict]:
     return basis
 
 
+def _repeat_identity(prepared: dict, consumer: dict, plan: dict) -> dict:
+    """Compare authored input while its host adapter renews only call identity.
+
+    An external adapter owns its declared management fields. Their resulting
+    request, image-binding and edit-binding hashes name the new call; every
+    other authored field, captured dependency and reference remains compared.
+    The real sealed bindings are validated before this comparison projection.
+    """
+    import production_compiler as compiler
+    import image_input
+    binding = consumer.get('image_input') if prepared['task']['execution'] == 'external' else None
+    adapter = image_input.external_transport(binding)
+    if adapter is None:
+        return {'authored_input_sha256': compiler.authored_input_digest(prepared, consumer),
+                'request_sha256': plan['request_sha256']}
+    image_input.validate_binding(binding)
+    projected = copy.deepcopy(consumer)
+    selected = projected['image_input']
+    selected.pop('binding_sha256')
+    request = selected['external_request']
+    request['request'] = adapter.editable_external_request(request['request'])
+    request.pop('request_sha256')
+    edit = projected.get('semantic_edit')
+    if edit is not None:
+        import semantic_edit_plan
+        semantic_edit_plan.validate_binding(consumer['semantic_edit'])
+        if consumer['semantic_edit']['image_input_sha256'] != binding['binding_sha256']:
+            raise ValueError('The saved edit binding differs from its external image input.')
+        edit.pop('binding_sha256')
+        edit.pop('image_input_sha256')
+    return {'authored_input_sha256': compiler.authored_input_digest(prepared, projected),
+            'request_sha256': c.content_id(request['request'])}
+
+
 def _reading_action(root, task, plan, scope, settings, options, *, draft=None, reason=None, task_id=None):
     import io
     import secrets
@@ -273,7 +307,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
            candidates: Sequence[str] = (), replace_text: Sequence[str] | None = None,
            prompt_file: str | None = None, reason: str | None = None, task_id: str | None = None,
            reading_key: str | None = None, reading_snapshot: str | None = None,
-           reading_options: dict | None = None, settings=None) -> dict:
+           reading_options: dict | None = None, settings=None, identity: str | None = None) -> dict:
     import production_operations as workflow
     import production_compiler as compiler
     import runtime_snapshot
@@ -290,11 +324,14 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
     root = c._root(root)
     loaded = workflow.read_run(root, run)
     directory, prepared, _, rows = loaded
-    if prepared['task']['execution'] != 'dispatcher':
-        raise ProductionError('VARIANT_NOT_APPLICABLE', 'Input derivation needs a compiled model request.', phase='variation',
-            required_action='Derive a variant or repeat from a dispatcher run. Revise this run through draft-inputs --from-run, '
-                            'then follow inspect-inputs for that draft.')
     variant = inputs == 1
+    execution = prepared['task']['execution']
+    exact_request = (loaded.artifacts.get('execution-plan.json') or {}).get('request_sha256')
+    if execution != 'dispatcher' and (execution != 'external' or variant or not exact_request):
+        raise ProductionError('VARIANT_NOT_APPLICABLE', 'Input derivation needs an exact prepared model request.', phase='variation',
+            required_action='Repeat an exact dispatcher or external image run. For an external prompt change, '
+                            'use iterate --from RUN --out-dir work/TRIAL --replace-text OLD NEW --reason TEXT, '
+                            'or reopen draft-inputs --from-run and continue its editable choices.')
     basis = _basis(rows, run, candidates)
     plan = loaded.artifacts['execution-plan.json']
     task = copy.deepcopy(prepared['task'])
@@ -309,7 +346,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         task['task_id'] = task_id
         task['authority'] = None
     prior_work = c.decode(_captured(loaded, task['work_basis']))
-    fields = plan['mutable_fields']
+    fields = plan.get('mutable_fields', {})
     changes = {}
     request = None
     if replace_text is not None:
@@ -518,7 +555,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
     # does not fabricate new lookups or silently mark an old lookup applicable.
     # The derived task and every replaced input belong to the new run. They are
     # written into its staging directory and published inside the run.
-    identity = generate_uuid7()
+    identity = identity or generate_uuid7()
     prefix = compiler.run_inputs(identity)
     derived: dict[str, bytes] = {}
     from production_authoring import materialize_file
@@ -588,10 +625,11 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         derived['task.json'] = c.encoded(task)
         retained.task = task
         retained.current_fields.add('work_basis')
-    runtime_inputs = runtime_snapshot.compilation_inputs(root, mode='variant' if variant else 'repeat',
-        parent=prepared['runtime_snapshot'], run=run, settings=settings)
+    runtime_inputs = (runtime_snapshot.compilation_inputs(root, mode='variant' if variant else 'repeat',
+        parent=prepared['runtime_snapshot'], run=run, settings=settings) if execution == 'dispatcher' else None)
     compiled = compiler.compile_task(root, task_path, persist=prepare, identity=identity,
-                                     runtime_inputs=runtime_inputs, derived=derived, retained_inputs=retained)
+                                     runtime_inputs=runtime_inputs, derived=derived, retained_inputs=retained,
+                                     repeat=not variant)
     if not compiled.report['publishable']:
         if variant and any(row['code'] == 'READING_SOURCES_CHANGED' for row in compiled.report['diagnostics']):
             from production_reading_scope import from_task
@@ -608,10 +646,8 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
         notices = _implementation_notices(run, loaded.implementation_dependencies, compiled.implementation_dependencies)
         if not variant:
             original = prepared if task_id is None else {**prepared, 'task': {**prepared['task'], 'task_id': task_id}}
-            expected = {'authored_input_sha256': compiler.authored_input_digest(original, loaded.consumer),
-                        'request_sha256': plan['request_sha256']}
-            actual = {'authored_input_sha256': compiler.authored_input_digest(compiled.prepared, compiled.consumer),
-                      'request_sha256': compiled.execution_plan['request_sha256']}
+            expected = _repeat_identity(original, loaded.consumer, plan)
+            actual = _repeat_identity(compiled.prepared, compiled.consumer, compiled.execution_plan)
             if actual != expected:
                 raise ProductionError('REPEAT_INPUT_MISMATCH',
                     'Repeated preparation differs from the saved input or semantic request.', phase='variation',

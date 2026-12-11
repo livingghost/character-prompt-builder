@@ -98,7 +98,7 @@ def _task(root: Path, path: str | None, reader: InputEvidence, *,
                     guidance={'document_path': input_preflight.GUIDE,
                               'schema': input_preflight.TASK_SCHEMA})
     else:
-        value = copy.deepcopy(saved['task'])
+        value = authoring.restored_direction(saved['task'])
         ref = {'run': from_run, 'input_sha256': saved['input_sha256']}
     input_preflight.require_shape(value, schema_path=input_preflight.TASK_SCHEMA,
         file=path if saved is None else saved['task_path'], root=root,
@@ -1742,6 +1742,7 @@ def _restore_draft(root: Path, run: str, out_dir: str, saved_source: dict, *,
                    stage: str | None = None, change_scope: dict | None = None) -> dict:
     """Acquire an unfinished saved candidate, then use the common authoring operation."""
     choices = normalize_task_choices(saved_source['choices'])
+    choices['authoring']['task'] = authoring.restored_direction(choices['authoring']['task'])
     saved = _source_run(root, run)
     with _captured_inputs(root, saved) as captured:
         identity_baseline = captured.identity_sources() if operation == 'amend' else None

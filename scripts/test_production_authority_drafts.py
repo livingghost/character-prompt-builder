@@ -274,6 +274,269 @@ class AuthorityDraftTests(unittest.TestCase):
         self.assertEqual(self.authority().event, prior)
         self.assertEqual(store.event_rows(self.root, self.run), [])
 
+    def criteria_reselection_case(self):
+        from production_fixtures import bind_work_basis
+        task = c.load(self.root / 'task.json')
+        task['criteria'].append({**task['criteria'][0], 'id': 'retired',
+            'text': 'The former explicitly protected synthetic requirement.'})
+        bind_work_basis(self.root, task, request='Explicit synthetic baseline commission. Not user consent.')
+        fixtures.write(self.root / 'criteria-before.json', task)
+        baseline = workflow.prepare(self.root, 'criteria-before.json')['run']
+        authority = copy.deepcopy(self.authority().document)
+        authority['grants'][0]['protected_criteria'] = ['output', 'retired']
+        untouched = copy.deepcopy(authority['grants'][0])
+        untouched.update(id='unchanged-grant', protected_criteria=['output'])
+        authority['grants'].append(untouched)
+        self.import_full(authority)
+        changed = copy.deepcopy(task)
+        changed['criteria'][1] = {**changed['criteria'][1], 'id': 'replacement',
+            'text': 'The newly commissioned explicit synthetic requirement.'}
+        bind_work_basis(self.root, changed, request='Explicit synthetic replacement commission. Not user consent.')
+        fixtures.write(self.root / 'criteria-after.json', changed)
+        (self.root / 'changed-commission.txt').write_text(
+            'Explicit synthetic instruction replacing the former requirement and retaining output. Not user consent.\n',
+            encoding='utf-8')
+        return baseline, changed, untouched
+
+    def criteria_update(self, baseline):
+        value = execution.draft_authority_update(self.root, baseline, 'changed-commission.txt',
+            phase='criteria', criteria_file='criteria-after.json')['choices']
+        for item in value['criteria_reselection']['replacements']:
+            item.update(protected_criteria=['output', 'replacement'],
+                reason='The explicit synthetic changed commission replaces only the retired requirement.')
+        return value
+
+    def test_criteria_reselection_continues_same_task_and_keeps_history_and_untouched_grants(self):
+        from production_compiler import check_task
+        completed = execution.execute(self.root, self.run, decisions_file=decisions(self.root, self.run))
+        self.assertTrue(completed['execution_completed'])
+        historical_events = store.event_rows(self.root, self.run)
+        baseline, changed, untouched = self.criteria_reselection_case()
+        original = (workflow.run_dir(self.root, baseline) / 'prepared.json').read_bytes()
+        before = self.authority().event
+        blocked = check_task(self.root, 'criteria-after.json')
+        problem = next(item for item in blocked['diagnostics'] if item.get('undeclared_criteria'))
+        self.assertEqual(problem['undeclared_criteria'], ['retired'])
+        self.assertIn('criteria', problem['repair_action']['argv'])
+        update = self.criteria_update(baseline)
+        self.assertEqual([item['grant'] for item in update['criteria_reselection']['replacements']], ['fixture-grant'])
+        self.assertEqual(self.authority().event, before)
+        result = self.import_update(update, report_changes=True)
+        self.assertEqual(result['changed_grants'], {'added': [], 'removed': [], 'revoked': [], 'updated': ['fixture-grant']})
+        held = self.authority()
+        self.assertEqual(held.document['grants'][1], untouched)
+        self.assertEqual(held.document['stop_conditions'], before['data']['authority']['stop_conditions'])
+        self.assertEqual(held.document['grants'][0]['criteria_basis']['criteria'], changed['criteria'])
+        self.assertEqual({key: value for key, value in held.document['grants'][0].items()
+                          if key not in {'protected_criteria', 'criteria_basis'}},
+                         {key: value for key, value in before['data']['authority']['grants'][0].items()
+                          if key != 'protected_criteria'})
+        self.assertEqual((workflow.run_dir(self.root, baseline) / 'prepared.json').read_bytes(), original)
+        run = workflow.prepare(self.root, 'criteria-after.json')['run']
+        prepared = workflow.read_run(self.root, run).prepared
+        self.assertEqual(prepared['task']['task_id'], self.task_id)
+        self.assertEqual(prepared['task']['production_id'], changed['production_id'])
+        self.assertEqual(prepared['task']['criteria'], changed['criteria'])
+        needs = execution.draft_execution(self.root, run, 'fixture-grant')['authorization_requirements']
+        self.assertEqual(needs['state'], 'covered')
+        # Imported criterion proof, not a live mutable file, remains authoritative.
+        (self.root / 'criteria-after.json').unlink()
+        workflow.validate_protected_criteria(self.root, prepared, held.document['grants'][0], authority=held)
+        history = store.event_rows(self.root, 'authority:' + self.task_id)
+        self.assertIn(before, history)
+        self.assertEqual(history[-1]['sha256'], held.event['sha256'])
+        self.assertEqual(store.event_rows(self.root, self.run), historical_events)
+        historical = execution.status(self.root, self.run)['runs'][0]
+        self.assertEqual((historical['integrity'], historical['capture'], historical['registration']),
+                         ('intact', 'complete', 'registered'))
+
+    def test_reselected_new_criterion_remains_protected_at_direction_and_edit_boundaries(self):
+        from production_fixtures import bind_work_basis
+        baseline, changed, _ = self.criteria_reselection_case()
+        self.import_update(self.criteria_update(baseline))
+        run = workflow.prepare(self.root, 'criteria-after.json')['run']
+        loaded = workflow.read_run(self.root, run)
+        revised = copy.deepcopy(changed)
+        revised['criteria'][1]['text'] = 'An unauthorized different requirement under the same id.'
+        with self.assertRaises(ProductionError) as caught:
+            workflow.validate_protected_criteria(self.root, loaded.prepared, self.authority().document['grants'][0],
+                revised=revised, authority=self.authority())
+        self.assertEqual(caught.exception.diagnostic.details['comparison'], 'authority-criteria-basis')
+        self.assertEqual([item['id'] for item in caught.exception.diagnostic.details['changes']], ['replacement'])
+        bind_work_basis(self.root, revised, request='Synthetic future changed realization, with no authority update.')
+        fixtures.write(self.root / 'criteria-drifted.json', revised)
+        drifted = workflow.prepare(self.root, 'criteria-drifted.json')['run']
+        requirements = execution.draft_execution(self.root, drifted, 'fixture-grant')['authorization_requirements']
+        self.assertTrue(all(not item['eligible'] for item in requirements['requirements']))
+        self.assertEqual({item['operation'] for item in requirements['diagnostics']}, {'direction', 'submit'})
+        path = decisions(self.root, drifted)
+        with patch.object(transport_synthetic, 'send') as send, self.assertRaises(ProductionError):
+            execution.execute(self.root, drifted, decisions_file=path)
+        send.assert_not_called()
+        self.assertEqual(store.event_rows(self.root, drifted), [])
+
+    def test_reselected_grant_cannot_cross_task_or_production_ownership(self):
+        from pack_manager import generate_uuid7
+        from production_fixtures import bind_work_basis
+        baseline, changed, _ = self.criteria_reselection_case()
+        wrong = copy.deepcopy(changed)
+        wrong['task_id'] = 'another-task'
+        fixtures.write(self.root / 'foreign-criteria.json', wrong)
+        with self.assertRaises(ProductionError) as caught:
+            execution.draft_authority_update(self.root, baseline, 'changed-commission.txt',
+                phase='criteria', criteria_file='foreign-criteria.json')
+        self.assertEqual(caught.exception.diagnostic.code, 'AUTHORIZATION_MISMATCH')
+        self.import_update(self.criteria_update(baseline))
+        wrong = copy.deepcopy(changed)
+        wrong['production_id'] = generate_uuid7()
+        bind_work_basis(self.root, wrong, request='Explicit separate synthetic production.')
+        fixtures.write(self.root / 'other-production.json', wrong)
+        run = workflow.prepare(self.root, 'other-production.json')['run']
+        requirements = execution.draft_execution(self.root, run, 'fixture-grant')['authorization_requirements']
+        self.assertTrue(all(not item['eligible'] for item in requirements['requirements']))
+        self.assertTrue(all(item['code'] == 'GRANT_SCOPE_EXCEEDED' for item in requirements['diagnostics']))
+        self.assertEqual({item['operation'] for item in requirements['diagnostics']}, {'direction', 'submit'})
+
+    def test_criteria_reselection_refuses_source_drift_missing_evidence_and_unrelated_changes(self):
+        baseline, changed, _ = self.criteria_reselection_case()
+        update = self.criteria_update(baseline)
+        before = self.authority().event
+        cases = []
+        absent = copy.deepcopy(update); absent['evidence']['path'] = None; cases.append(absent)
+        unanswered = copy.deepcopy(update); unanswered['criteria_reselection']['replacements'][0]['reason'] = ''; cases.append(unanswered)
+        dropped = copy.deepcopy(update); dropped['criteria_reselection']['replacements'][0]['protected_criteria'] = ['replacement']; cases.append(dropped)
+        unknown = copy.deepcopy(update); unknown['criteria_reselection']['replacements'][0]['protected_criteria'].append('invented'); cases.append(unknown)
+        foreign = copy.deepcopy(update); foreign['criteria_reselection']['production_id'] = 'another-production'; cases.append(foreign)
+        omitted = copy.deepcopy(update); omitted['criteria_reselection']['replacements'].append(
+            {'grant': 'unchanged-grant', 'protected_criteria': ['output'], 'reason': 'Unrelated grant change.'}); cases.append(omitted)
+        for value in cases:
+            with self.subTest(value=value), self.assertRaises(ProductionError):
+                self.import_update(value)
+            self.assertEqual(self.authority().event, before)
+        changed['criteria'][1]['text'] += ' Changed after drafting.'
+        fixtures.write(self.root / 'criteria-after.json', changed)
+        with self.assertRaises(ProductionError) as caught:
+            self.import_update(update)
+        self.assertEqual(caught.exception.diagnostic.code, 'AUTHORIZATION_MISMATCH')
+        self.assertEqual(self.authority().event, before)
+
+    def test_criteria_reselection_rejects_stale_and_repeated_updates_and_noop_drafts(self):
+        baseline, _, _ = self.criteria_reselection_case()
+        update = self.criteria_update(baseline)
+        self.import_update(update)
+        current = self.authority().event
+        with self.assertRaises(ProductionError) as caught:
+            self.import_update(update)
+        self.assertEqual(caught.exception.diagnostic.code, 'AUTHORITY_UPDATE_CONFLICT')
+        with self.assertRaises(ProductionError) as caught:
+            self.import_update(update, expected=current['sha256'])
+        self.assertEqual(caught.exception.diagnostic.code, 'AUTHORITY_UPDATE_CONFLICT')
+        with self.assertRaises(ProductionError) as caught:
+            execution.draft_authority_update(self.root, baseline, 'changed-commission.txt',
+                phase='criteria', criteria_file='criteria-after.json')
+        self.assertEqual(caught.exception.diagnostic.code, 'INPUT_ARGUMENT_INVALID')
+        self.assertEqual(self.authority().event, current)
+
+    def test_criteria_reselection_reads_the_current_choices_override_owner(self):
+        baseline, changed, _ = self.criteria_reselection_case()
+        before = workflow.read_run(self.root, baseline).prepared['task']
+        choices = {'authoring': {'task': copy.deepcopy(before)},
+                   'task_changes': {'criteria': copy.deepcopy(changed['criteria'])}}
+        fixtures.write(self.root / 'criteria-choices.json', choices)
+        report = execution.draft_authority_update(self.root, baseline, 'changed-commission.txt',
+            phase='criteria', criteria_file='criteria-choices.json')
+        selection = report['choices']['criteria_reselection']
+        self.assertEqual(selection['source']['locator'], '/task_changes/criteria')
+        self.assertEqual(selection['criteria'], changed['criteria'])
+        self.assertEqual(c.load(self.root / 'criteria-choices.json'), choices)
+        for item in selection['replacements']:
+            item.update(protected_criteria=['output', 'replacement'], reason='Explicit synthetic replacement judgment.')
+        self.import_update(report['choices'])
+        self.assertEqual(self.authority().document['grants'][0]['criteria_basis']['criteria'], changed['criteria'])
+
+    def test_execution_draft_replace_retains_prior_bytes_and_resets_current_judgments(self):
+        path, previous = self.stopped_decisions()
+        previous['shared_stop_assessments'][0].update(clear=True, evidence='Actual synthetic earlier evidence.')
+        fixtures.write(self.root / path, previous)
+        raw = (self.root / path).read_bytes()
+        self.change_stop_text()
+        with self.assertRaises(ProductionError) as caught:
+            production_decisions.expand(self.root, self.run, previous, self.loaded, self.authority(), file=path)
+        repair = caught.exception.diagnostic.details['repair_action']
+        self.assertIn('--replace', repair['argv'])
+        self.assertIn(path, repair['argv'])
+        fresh = execution.draft_execution(self.root, self.run)['choices']
+        with self.assertRaises(ProductionError) as caught:
+            production_decisions.write_draft(self.root, self.run, path, fresh)
+        self.assertEqual(caught.exception.diagnostic.code, 'OUTPUT_ALREADY_EXISTS')
+        self.assertEqual((self.root / path).read_bytes(), raw)
+        saved = production_decisions.write_draft(self.root, self.run, path, fresh, replace=True)
+        self.assertTrue(saved['replaced'])
+        self.assertEqual((self.root / saved['previous_draft']['path']).read_bytes(), raw)
+        current = c.load(self.root / path)
+        self.assertNotEqual(current['stop_conditions_sha256'], previous['stop_conditions_sha256'])
+        self.assertTrue(all(not item['clear'] and not item['evidence'] for item in current['shared_stop_assessments']))
+        self.assertTrue(all(not item['reason'] for item in current['decisions']))
+        self.assertEqual(store.event_rows(self.root, self.run), [])
+
+    def test_execution_draft_replace_refuses_foreign_invalid_and_immutable_documents(self):
+        fresh = execution.draft_execution(self.root, self.run)['choices']
+        foreign = copy.deepcopy(fresh); foreign['run'] = 'another-run'
+        other_request = copy.deepcopy(fresh); other_request['request_sha256'] = '0' * 64
+        for raw in (c.encoded(foreign), c.encoded(other_request), b'{invalid', b'{}'):
+            with self.subTest(raw=raw):
+                (self.root / 'occupied.json').write_bytes(raw)
+                with self.assertRaises(ProductionError):
+                    production_decisions.write_draft(self.root, self.run, 'occupied.json', fresh, replace=True)
+                self.assertEqual((self.root / 'occupied.json').read_bytes(), raw)
+        prepared_path = f'production/runs/{self.run}/prepared.json'
+        before = (self.root / prepared_path).read_bytes()
+        with self.assertRaises(ProductionError):
+            production_decisions.write_draft(self.root, self.run, prepared_path, fresh, replace=True)
+        self.assertEqual((self.root / prepared_path).read_bytes(), before)
+        for folder in (self.root / 'production', workflow.run_dir(self.root, self.run)):
+            key = c.object_store(folder, c.encoded(fresh))
+            relative = (folder / 'objects' / key).relative_to(self.root).as_posix()
+            with self.assertRaises(ProductionError):
+                production_decisions.write_draft(self.root, self.run, relative, fresh, replace=True)
+            self.assertEqual(c.object_read(folder, key), c.encoded(fresh))
+
+    def test_public_execution_replace_command_follows_the_stale_draft_repair(self):
+        path, _ = self.stopped_decisions()
+        previous = (self.root / path).read_bytes()
+        self.change_stop_text()
+        command = production_decisions.refresh_action(self.root, self.run, path)['argv']
+        completed = subprocess.run([*command, '--view', 'summary'], capture_output=True,
+                                   text=True, encoding='utf-8')
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        result = json.loads(completed.stdout)
+        self.assertTrue(result['replaced'])
+        self.assertEqual(result['decisions_file'], path)
+        self.assertEqual((self.root / result['previous_draft']['path']).read_bytes(), previous)
+        self.assertEqual(c.load(self.root / path)['stop_conditions_sha256'],
+                         c.content_id(self.authority().document['stop_conditions']))
+        self.assertEqual(result['next_action']['command'], 'execute')
+        self.assertEqual(store.event_rows(self.root, self.run), [])
+
+    def test_public_criteria_reselection_command_exposes_current_changes_and_import_action(self):
+        baseline, _, _ = self.criteria_reselection_case()
+        prior = self.authority().event
+        command = [sys.executable, str(Path(__file__).with_name('production_workflow.py')),
+            'draft-authority-update', '--root', str(self.root), '--run', baseline, '--phase', 'criteria',
+            '--criteria-file', 'criteria-after.json', '--approval-evidence', 'changed-commission.txt',
+            '--out', 'criteria-cli-update.json', '--view', 'summary']
+        completed = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        result = json.loads(completed.stdout)
+        self.assertEqual(result['phase'], 'criteria')
+        self.assertEqual({item['id'] for item in result['criteria_changes']}, {'retired', 'replacement'})
+        self.assertEqual([item['id'] for item in result['affected_grants']], ['fixture-grant'])
+        self.assertEqual(result['next_action']['command'], 'authority-import')
+        self.assertIn(prior['sha256'], result['next_action']['argv'])
+        self.assertEqual(self.authority().event, prior)
+        value = c.load(self.root / result['draft_file'])
+        self.assertIsNone(value['criteria_reselection']['replacements'][0]['protected_criteria'])
+
     def test_absent_empty_invalid_and_wrong_principal_instructions_cannot_produce_approval(self):
         for raw in (b'', b' \t\r\n', b'\xff'):
             with self.subTest(raw=raw):

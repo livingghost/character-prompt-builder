@@ -385,6 +385,8 @@ def diagnostic(value: dict) -> dict:
                                      for row in changes[:DETAIL_LIMIT]]
         result['changed_sources_summary'] = {'total': len(changes),
             'omitted': max(0, len(changes) - DETAIL_LIMIT), 'full_report': 'full_report'}
+        if changed.get('scope_comparison') is not None:
+            result['scope_comparison'] = brief(changed['scope_comparison'])
         continuation = value.get('next_action') or next(iter(value.get('next_actions') or []), None)
         if continuation is None:
             continuation = next((item for item in changed.get('actions', {}).values() if item), None)
@@ -959,6 +961,39 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
             result['panels'][name] = shown
         result['panel_count'] = len(report['panels'])
         result['omitted_fields'] = [key for key in report if key not in result]
+    elif command == 'iterate':
+        result = fields(report, ('ok', 'state', 'draft_state', 'source_run', 'run', 'iteration_file', 'choices_file',
+            'answer_file', 'external_effect', 'execution_completed', 'next_action', 'required_action', 'instructions', 'instruction',
+            'form_guidance', 'reading_action', 'input_action', 'stop_conditions', 'grant_options'))
+        if report.get('requirements') is not None:
+            result['requirements'] = authorization_requirements(report['requirements'])
+        if report.get('input') is not None:
+            result['input_report'] = 'full_report#/input'
+            result['input_action'] = action(root, 'inspect-inputs', ['--choices', report['choices_file']],
+                'Resolve this trial\'s current reading and authored input, then continue the same iteration.',
+                context_options=context_options)
+            for name in ('next_action', 'reading_action'):
+                if report['input'].get(name) is not None:
+                    result['input_' + name] = copy.deepcopy(report['input'][name])
+        if report.get('host_request') is not None:
+            result['host_request'] = fields(report['host_request'],
+                ('claim', 'service', 'model', 'count', 'request_sha256', 'recovery'))
+            result['request_location'] = 'full_report#/host_request'
+        if report.get('execution') is not None:
+            result['execution_report'] = 'full_report#/execution'
+            result['status_action'] = action(root, 'status', ['--run', report['run']],
+                'Inspect this exact trial\'s existing claim and received candidates.', context_options=context_options)
+        if report.get('receipt') is not None:
+            receipt = report['receipt']
+            result['receipt'] = fields(receipt, ('recorded', 'execution_completed', 'receipt_file',
+                'response_file', 'external_effect', 'output_counts', 'response_output_counts'))
+            for name in ('candidates', 'received', 'acquisition_failures', 'unresolved_response_identities'):
+                if name in receipt:
+                    collection(result['receipt'], name, receipt[name], pointer='/receipt/' + name)
+            result['receipt']['full_report'] = 'full_report#/receipt'
+            if receipt.get('acquisition_failures'):
+                result['required_action'] = ('Recover the listed returned files from this same provider call, '
+                    'then continue this iteration with its actual receipt. Do not submit another generation.')
     elif command == 'draft-review' and 'choices' in report:
         guide = report.get('review_guide', {})
         result = fields(report, ('draft_file', 'next_action'))
@@ -983,8 +1018,15 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
         if command == 'draft-authority-update':
             result['grants'] = [fields(row, ('id', 'operation', 'targets', 'actor', 'mode'))
                                 for row in authored.get('grants', [])]
+            if report.get('phase') == 'criteria':
+                result['criteria_changes'] = brief(report.get('criteria_changes', []))
+                result['affected_grants'] = [fields(row, ('id', 'protected_criteria'))
+                                            for row in report.get('affected_grants', [])]
+                result['criteria_source'] = fields(authored.get('criteria_reselection', {}).get('source', {}),
+                                                    ('path', 'locator', 'sha256'))
             result['authorization_requirements'] = authorization_requirements(report.get('authorization_requirements'))
-            result['current_stop_conditions'] = fields(report, ('current_stop_conditions',)).get('current_stop_conditions', [])
+            if 'current_stop_conditions' in report:
+                result['current_stop_conditions'] = copy.deepcopy(report['current_stop_conditions'])
             if report.get('draft_file') and report.get('expected_event'):
                 result['next_action'] = {**action(root, 'authority-import',
                     ['--file', report['draft_file'], '--expected-event', report['expected_event']],
@@ -1017,7 +1059,7 @@ def summarize(root: Path, report: dict, *, command: str, run: str | None = None,
             root, 'status', ['--run', run] if run else [],
             'Inspect current requirements and continue the saved work under the imported authority.')
     elif command == 'draft-execution' and 'choices' in report:
-        result = fields(report, ('decisions_file', 'next_action'))
+        result = fields(report, ('decisions_file', 'next_action', 'form_guidance', 'replaced', 'previous_draft'))
         result.update(run=report['choices'].get('run'),
                       unresolved=_unanswered(report['choices']),
                       authority=authority(report.get('authority')),
@@ -1173,7 +1215,10 @@ def present(root: Path, report: dict, *, command: str, run: str | None = None,
         if command == 'workspace' and isinstance(report.get('prompt_check'), dict):
             result['prompt_check']['read_action'] = report_read_action(root, relative,
                 report_sha256=c.digest(raw), projection='prompt-check', pointer='/prompt_check')
-        if report.get('artifact_type') == 'external-execution-instruction':
+        if (report.get('artifact_type') == 'external-execution-instruction'
+                or command == 'iterate' and report.get('host_request') is not None):
+            if command == 'iterate':
+                result['continue_action'] = result['next_action']
             result['next_action'] = {**result['full_report_action'],
                 'reason': 'Read the exact host_request and invoke it once as instructed; after interruption recover '
                           'that same host call without executing the run again.'}

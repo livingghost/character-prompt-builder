@@ -363,7 +363,9 @@ def inspect_dependencies(root: Path, task: dict, task_path: str, captured: dict[
         return [] if all(present(value) for value in values) else whole
     def cached(path: str, pointer: str | None = None) -> bytes:
         if path not in captured:
-            captured[path] = read_input(root, path, pointer=pointer)
+            captured[path] = (retained_inputs.read(path) if retained_inputs is not None
+                              and retained_inputs.selected_path(path) else
+                              read_input(root, path, pointer=pointer))
         return captured[path]
     checks.check('task-contract', lambda: workflow.validate_task(task), requires=whole, file=task_path,
                  required_action='Correct the declared task fields. If the route or features change, issue a reading for that selection and reuse only applications that still apply.')
@@ -1086,12 +1088,16 @@ STAGES=['source-validation','package-compilation','request-compilation','executi
 
 def compile_task(root: Path, task_path: str, *, persist: bool=False, identity: str | None=None,
                  runtime_inputs=None, derived: dict[str, bytes] | None=None,
-                 source_inputs: dict[str,bytes] | None=None, retained_inputs=None) -> Compilation:
+                 source_inputs: dict[str,bytes] | None=None, retained_inputs=None,
+                 repeat: bool=False) -> Compilation:
     """Check and compile one task in one context, reading each declared input once.
 
     `derived` holds the inputs a derivation writes for this run, by file name.
     They are written into the staging directory and declared at their published
     place, `run_inputs(identity)`, where the task at `task_path` names them.
+    `repeat` retains the complete saved authored input and its verified reading.
+    Its retained-input owner verifies equality before reusing that reading;
+    external requests do not need a dispatcher pack-runtime descriptor.
     """
     from contextlib import ExitStack
     import runtime_snapshot as fixed_runtime
@@ -1148,7 +1154,7 @@ def compile_task(root: Path, task_path: str, *, persist: bool=False, identity: s
             from render_contract_lib import RenderPresets
             render_presets = RenderPresets(
                 source=runtime_source.catalog.builder_inputs if runtime_source is not None else None)
-            repeat = isinstance(runtime_inputs, fixed_runtime.CompileInputs) and runtime_inputs.mode == 'repeat'
+            repeat = repeat or (isinstance(runtime_inputs, fixed_runtime.CompileInputs) and runtime_inputs.mode == 'repeat')
             inspect_dependencies(root,task,task_path,captured,checks,runtime_ready=runtime_ready,directory=directory,
                                  artifacts=artifacts,runtime_source=runtime_source,evidence=evidence,
                                  retained_inputs=retained_inputs,render_presets=render_presets,repeat=repeat)

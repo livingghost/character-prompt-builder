@@ -129,7 +129,13 @@ def check_dependency_artifacts(root: Path) -> dict[str, Any]:
             project = tomllib.load(stream)
         report["python_requirement"] = validate_environment_artifacts(root, declarations, project)
         if shutil.which("uv") is None:
-            raise ValueError("uv is required to verify the locked environment artifacts; install uv and rerun validation")
+            action = ("Install uv with pipx install uv, or use the official installer at "
+                      "https://docs.astral.sh/uv/getting-started/installation/. Add its executable directory "
+                      "to this process's PATH, confirm uv --version works in the same terminal, and rerun "
+                      "validation. Installing the Python dependencies alone does not supply this executable.")
+            report["environment_prerequisite"] = {"executable": "uv", "available": False,
+                "search_path": "PATH", "required_action": action}
+            raise ValueError("Required executable uv was not found on PATH. " + action)
         completed = subprocess.run(ENVIRONMENT_EXPORT_COMMAND, cwd=root, capture_output=True,
             env={**os.environ, "UV_OFFLINE": "1", "UV_NO_PROGRESS": "1"}, timeout=60, check=False)
         report["export_returncode"] = completed.returncode
@@ -208,7 +214,9 @@ def check(root: Path, tag: str | None = None) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = _operation_context.ArgumentParser(description=__doc__)
+    parser = _operation_context.ArgumentParser(description=__doc__, epilog=
+        'Prerequisite: uv must be executable on this process\'s PATH, even when Python dependencies are '
+        'already installed. Verify uv --version in the same terminal; see DEPENDENCIES.md for installation.')
     parser.add_argument("--root", type=Path)
     parser.add_argument("--tag", help="Publication tag to compare with the declared CalVer")
     args = parser.parse_args()

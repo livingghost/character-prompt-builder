@@ -242,7 +242,7 @@ and execution plan together. Actual author authorization supplies decisions for
 `draft-execution` and `execute`. Execution verifies authority, claims the
 operation, performs the handoff and records media. `resume` recovers the same
 interrupted operation; `status` exposes submission, media and next command.
-`variant` prepares field changes or `--replace-text OLD NEW`. `repeat` prepares the same input.
+`variant` changes fields or `--replace-text OLD NEW`; `repeat` keeps dispatcher or external input. `iterate --from RUN --out-dir work/TRIAL` resumes a trial.
 Offering-attributed parameter contracts constrain requests before sending.
 To change model or service, reopen with `draft-inputs --from-run --operation amend --model --service`
 under [Change the target](references/runtime/production-variation.md#change-the-target-explicitly).
@@ -269,7 +269,7 @@ External host tools share preparation, review and capture owners. Follow
 once. `receive-external` derives records from the actual response and images and
 settles that call. `task.image_input` binds original images, their uses and exact
 provider request; `task.semantic_edit` owns changes, preservation and review of
-an existing image. For another trial, use
+an existing image. For wider edits, use
 `draft-inputs --from-run --operation compose|amend`, edit chosen changes and run
 `prepare --choices`. After interruption, use `status` or `resume` to recover the
 existing host result. During authoring, `inspect-inputs --root STUDIO` locates
