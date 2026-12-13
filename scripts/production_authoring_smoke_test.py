@@ -412,7 +412,7 @@ class InitialCLITests(unittest.TestCase):
             self.assertEqual(parsed.version, 4)
             self.assertEqual(str(parsed), task_uuid)
             expected = {'model': 'runware:504@1', 'upscaleFactor': 4, 'inputs': {'image': media},
-                        'taskUUID': task_uuid}
+                        'taskType': 'imageUpscale', 'taskUUID': task_uuid}
             loaded = workflow.read_run(self.root, result['run'])
             binding = loaded.consumer['image_input']
             self.assertEqual(result['request_preview'], expected)
@@ -433,6 +433,7 @@ class InitialCLITests(unittest.TestCase):
         self.assertEqual(restored['authoring']['upscale']['scale_factor'], 4)
         self.assertEqual((self.root / restored['authoring']['upscale']['source']).read_bytes(), source.read_bytes())
         self.assertNotIn('taskUUID', restored['external']['request'])
+        self.assertNotIn('taskType', restored['external']['request'])
         repeated = self.call(['prepare', '--root', str(self.root), '--choices', reopened['choices_file']])
         self.assertNotEqual(assert_prepared_call(repeated), first_uuid)
 

@@ -286,6 +286,10 @@ fields and select `render_intent.rating`. The displayed request includes the
 selected positive tag once. Continue or retarget from the
 same editable source while its choices still apply.
 
-A registered host-call adapter binds its provider task identity during
-preparation. Use the prepared arguments as shown and retain the run identity
-to recover the same call.
+A registered host-call adapter builds the complete provider task during
+preparation from the selected wire operation and authored controls. It supplies
+a fresh task identity and fixed transport envelope values, while keeping those
+transport-owned fields separate from the acquired model-parameter schema.
+Reopened authored controls discard the earlier task identity and fixed envelope
+before preparation derives them again. Use the prepared arguments as shown and
+retain the run identity to recover the same call.

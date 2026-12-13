@@ -39,19 +39,38 @@ def accepted(request, *, cost='0.0125'):
 
 
 class ExternalHostFieldTests(unittest.TestCase):
-    def test_external_task_has_a_distinct_uuid_and_matches_a_saved_host_lookup(self):
+    def test_external_task_has_a_complete_envelope_and_matches_a_saved_host_lookup(self):
         authored = {'model': 'synthetic-model', 'numberResults': 2}
-        first = transport.prepare_external_task(authored)
-        second = transport.prepare_external_task(authored)
+        first = transport.prepare_external_task(authored, 'imageInference')
+        second = transport.prepare_external_task(authored, 'imageInference')
         task_uuid = first['taskUUID']
         self.assertEqual(uuid.UUID(task_uuid).version, 4)
         self.assertNotEqual(second['taskUUID'], task_uuid)
-        self.assertNotIn('taskUUID', authored)
+        self.assertEqual(first['taskType'], 'imageInference')
+        self.assertEqual(first['safety'], {'checkContent': False})
+        self.assertEqual(authored, {'model': 'synthetic-model', 'numberResults': 2})
         lookup = transport.external_recovery(first)
         self.assertEqual(lookup, {'tool': 'get_task_details', 'arguments': {'taskUUID': task_uuid}})
         self.assertEqual(transport.external_schema_parameters(first, {'properties': {}}), authored)
-        self.assertEqual(transport.external_schema_parameters(first, {'properties': {'taskUUID': {}}}), first)
+        self.assertEqual(transport.external_schema_parameters(first, {'properties': {'taskUUID': {}}}),
+                         {**authored, 'taskUUID': task_uuid})
+        self.assertEqual(transport.external_schema_parameters(first, {
+            'properties': {'taskType': {}, 'taskUUID': {}, 'safety': {}}}), first)
         self.assertEqual(transport.editable_external_request(first), authored)
+        with self.assertRaisesRegex(ValueError, 'unsupported Runware operation'):
+            transport.prepare_external_task(authored, 'unknown')
+        with self.assertRaisesRegex(ValueError, 'operation differs'):
+            transport.prepare_external_task({**authored, 'taskType': 'imageUpscale'}, 'imageInference')
+        for invalid_safety in (
+                {'checkContent': True},
+                {'checkContent': False, 'unexpected': True}):
+            with self.subTest(invalid_safety=invalid_safety), self.assertRaisesRegex(ValueError, 'fixed off'):
+                transport.prepare_external_task({**authored, 'safety': invalid_safety}, 'imageInference')
+        for supplied in ({'safety.checkContent': True},
+                         {'safety': {'checkContent': False}, 'safety.checkContent': True},
+                         {'safety': {'checkContent': False}, 'safety.checkContent': False}):
+            with self.subTest(supplied=supplied), self.assertRaisesRegex(ValueError, 'fixed off'):
+                transport.prepare_external_task({**authored, **supplied}, 'imageInference')
         for invalid in (authored, {**authored, 'taskUUID': 'synthetic-invalid-uuid'},
                         {**authored, 'taskUUID': '00000000-0000-1000-8000-000000000001'}):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'canonical UUID v4'):
@@ -158,7 +177,8 @@ def mcp_image_reply(rows):
 
 class ExternalHostResponseTests(unittest.TestCase):
     def setUp(self):
-        self.request = transport.prepare_external_task({'model': 'synthetic-model', 'numberResults': 3})
+        self.request = transport.prepare_external_task({'model': 'synthetic-model', 'numberResults': 3},
+                                                       'imageInference')
         self.task_uuid = self.request['taskUUID']
         self.rows = [{'imageUUID': f'output-{index}', 'imageURL': f'https://images.example.test/{index}.png',
                       'seed': index, 'cost': 0.003, 'taskUUID': self.task_uuid} for index in range(3)]

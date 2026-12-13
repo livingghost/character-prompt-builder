@@ -110,8 +110,10 @@ def external_host_fields(model: dict, offering: dict, schema: dict | None) -> di
 
 
 def _check_envelope(request: dict) -> None:
-    """Reject attempts to select provider content inspection outside the sealed transport choice."""
-    if any(name.partition('.')[0] == 'safety' for name in request):
+    """Allow only the sealed false safety value, with no other safety field."""
+    if any(name.partition('.')[0] == 'safety'
+           and not (name == 'safety' and request[name] == {'checkContent': False})
+           for name in request):
         raise ValueError('Runware content checking is fixed off by transport policy. Remove the supplied safety field.')
 
 
@@ -124,24 +126,32 @@ def _check_wire_envelope(request: dict) -> None:
     _check_envelope(request)
 
 
-def prepare_external_task(request: dict) -> dict:
-    """Allocate the UUID that Runware uses to recover this exact host call."""
+def prepare_external_task(request: dict, operation: str) -> dict:
+    """Build one complete Runware task from the selected operation and authored controls."""
     if not isinstance(request, dict):
         raise ValueError('a Runware host request needs one native argument object')
+    if operation not in OPERATIONS.values():
+        raise ValueError('unsupported Runware operation: ' + str(operation))
+    if request.get('taskType', operation) != operation:
+        raise ValueError('external request operation differs from the selected target')
     _check_envelope(request)
-    return {**request, 'taskUUID': str(uuid.uuid4())}
+    result = {**request, 'taskType': operation, 'taskUUID': str(uuid.uuid4())}
+    if operation == OPERATIONS['generation']:
+        result['safety'] = {'checkContent': False}
+    return result
 
 
 def editable_external_request(request: dict) -> dict:
     """A reopened request has editable controls and acquires a new task identity when prepared."""
-    return {key: value for key, value in request.items() if key != 'taskUUID'}
+    managed = {'taskType', 'taskUUID', 'safety'}
+    return {key: value for key, value in request.items() if key not in managed}
 
 
 def external_schema_parameters(request: dict, schema: dict) -> dict:
     """Use the model schema for controls it declares, separately from the task envelope."""
-    if 'taskUUID' in schema.get('properties', {}):
-        return request
-    return editable_external_request(request)
+    declared = schema.get('properties', {})
+    managed = {'taskType', 'taskUUID', 'safety'}
+    return {key: value for key, value in request.items() if key not in managed or key in declared}
 
 
 def _external_task_uuid(request: Any) -> str:

@@ -434,6 +434,8 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
             decisions = cases.fill_decisions(self.root, run, 'synthetic-runware-decisions.json')
             instruction = execution.execute(self.root, run, decisions_file=decisions)
             self.assertEqual(instruction['host_request']['request']['taskUUID'], task_uuid)
+            self.assertEqual(instruction['host_request']['request']['taskType'], 'imageInference')
+            self.assertEqual(instruction['host_request']['request']['safety'], {'checkContent': False})
             self.assertEqual(instruction['host_request']['recovery']['arguments'], {'taskUUID': task_uuid})
             pending = execution.resume(self.root, run)
             workflow.schema_check(pending, 'status')

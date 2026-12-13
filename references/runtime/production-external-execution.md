@@ -144,8 +144,7 @@ captured results. A matching actor-attested record does not establish provider
 execution, visual reference influence, artistic success or acceptance. Those
 claims need their own response and image review evidence.
 
-A registered host-call adapter binds the provider task identity to the exact
-request before the host invokes it. If the reply is lost, run `resume --run RUN`
+A registered host-call adapter builds the complete provider task before the host invokes it. It derives the operation and fixed envelope from the selected target, binds a fresh task identity, and checks the authored model parameters separately from that envelope. Reopened work discards the earlier transport-owned fields before preparation. If the reply is lost, run `resume --run RUN`
 and invoke its saved `host_lookup` with the connected host's tool. Save the
 lookup reply unchanged and receive its files on that run. A lookup without
 evidence of the result leaves the outcome unknown. The lookup can recover the

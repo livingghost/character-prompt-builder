@@ -105,9 +105,10 @@ A transport may also define these names; check() refuses one with the wrong type
         Map the selected offering to native arguments for a host tool. A null
         result leaves field mapping to the authored external interface.
 
-    prepare_external_task(request) -> Any
-        Bind the provider's task identity to the prepared external request.
-        The host sends those arguments once. This function performs no call.
+    prepare_external_task(request, operation) -> Any
+        Build the complete provider task from the selected wire operation and
+        authored controls, including its new task identity and fixed envelope
+        values. The host sends those arguments once. This function performs no call.
 
     external_schema_parameters(request, schema) -> Any
         Project the prepared arguments through the acquired model schema.

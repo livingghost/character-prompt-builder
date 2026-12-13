@@ -719,7 +719,7 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None,
                 transport = load(profile['transport'])
                 if supports_host_call(transport):
                     adapter = transport
-                    request = adapter.prepare_external_task(request)
+                    request = adapter.prepare_external_task(request, result['model']['target']['operation'])
                     result['external_transport'] = profile['transport']
         if reference_text is not None:
             external['reference_text'] = reference_text

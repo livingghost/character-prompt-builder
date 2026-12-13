@@ -1014,7 +1014,9 @@ class ProjectedCrossExecutorScopeTests(unittest.TestCase):
             first = reading_scope.from_task(self.root, task)
             previous_id = binding['external_request']['request']['taskUUID']
             adapter = image_input.external_transport(binding)
-            changed = adapter.prepare_external_task(binding['external_request']['request'])
+            changed = adapter.prepare_external_task(
+                adapter.editable_external_request(binding['external_request']['request']),
+                binding['model']['target']['operation'])
             self.assertNotEqual(changed['taskUUID'], previous_id)
             self.assertEqual(adapter.editable_external_request(changed),
                              adapter.editable_external_request(binding['external_request']['request']))

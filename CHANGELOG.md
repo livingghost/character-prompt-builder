@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.13.3
+
+- Build complete Runware external host tasks from the selected wire operation, with a fresh task UUID, `taskType` and the fixed safety envelope. Strip transport-owned fields when reopening work, and validate authored model controls separately from the envelope under the acquired schema.
+- Accept only the fixed nested `safety.checkContent: false` value, rejecting conflicting dotted keys, changed values and additional safety fields with regression coverage.
+
 ## 2026.12.13.2
 
 - Remove trailing CR/LF file endings from positive, integrated, negative and native-negative model text before parsing, vocabulary inspection, rating insertion and request preparation, while preserving internal whitespace and line endings.
