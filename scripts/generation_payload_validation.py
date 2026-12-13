@@ -401,7 +401,7 @@ def _verify(
             "generation_payload.prompt_recommendations.integrated",
         )
     from model_contract import validate_recommendation_audit
-    from prompt_weighting import selected as selected_weighting, from_contract, require_pair
+    from prompt_weighting import selected as selected_weighting, from_contract, require_pair, normalize_model_text
     weighting_syntax = selected_weighting(payload.get('parameters'), from_contract(data['render_contract']))
     from reference_delivery import bindings as reference_bindings
     from execution_policy import load_policy
@@ -431,9 +431,9 @@ def _verify(
     for field, source in (('positive', 'prompt'), ('negative', 'negative_prompt'), ('integrated', 'integrated_prompt')):
         entry = recommendation_audit[field]
         text = texts[source]
-        if entry is not None and entry['source_text'] != text:
+        if (entry is not None and normalize_model_text(entry['source_text']) != normalize_model_text(text)):
             raise ValueError('prompt recommendations do not consume the resolved reference input: ' + field)
-    if payload['native_negative'] != sources['native_negative']['text']:
+    if normalize_model_text(payload['native_negative']) != normalize_model_text(sources['native_negative']['text']):
         raise ValueError('native negative does not consume its resolved reference input')
     validate_recommendation_audit(recommendation_audit['positive'],payload['prompt'],weighting=weighting_syntax)
     validate_recommendation_audit(recommendation_audit['negative'],payload['negative_prompt'],weighting=weighting_syntax)

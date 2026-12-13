@@ -192,8 +192,10 @@ A vocabulary context mismatch names the changed comparison keys and their record
 and current values in `context_differences`. Its `input_sources` locate the
 current text: the selected delivery owns the positive prompt, and the declared
 native negative field owns the negative prompt. A saved input check names its
-captured request fields. Search those exact texts, including whitespace and
-line endings, and settle the current selection.
+captured request fields. Search the normalized model-facing texts and settle the current selection.
+[Shared normalization](prompt-writing-guide.md#read-the-rendition-back-before-it-is-sent)
+removes only terminal CR/LF characters; internal whitespace and line endings
+remain exact.
 
 No plot is required solely to use the external vocabulary record. A descriptive
 target does not acquire a tag-search obligation from this binding.
@@ -257,7 +259,7 @@ keywords remain in `schema_validation.unmeasured`. An unavailable schema yields
 `target-schema`. Neither state establishes effective reference use or image
 quality. Authority must cover the actual mode and exact-operation request.
 
-When the model accepts a prompt, prompt text equals production delivery exactly, including whitespace. A task
+When the model accepts a prompt, shared terminal-line-ending normalization applies to the delivery's model value; internal whitespace and line endings remain exact. A task
 with applied `production-spec` or `render-intent` sources runs the common
 Production Specification and render validators. The render expression must
 appear in delivery, the declared model must agree, and subject assignments

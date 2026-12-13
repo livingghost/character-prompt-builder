@@ -160,16 +160,19 @@ class VocabularySelectionTests(unittest.TestCase):
             for key in fields:
                 self.assertEqual(raised.exception.differences[key]['recorded'], receipt['context'][key])
 
-    def test_trailing_newline_is_still_rejected_and_names_only_its_changed_channel(self):
+    def test_terminal_newline_is_normalized_but_internal_changes_name_their_channel(self):
         receipt = self.search()
         before = copy.deepcopy(receipt)
         for field, text, key in (('prompt', 'fluted glass\n', 'prompt_sha256'),
                                  ('negative', 'text\n', 'negative_sha256')):
-            with self.subTest(channel=field), self.assertRaises(selection.VocabularyContextMismatch) as raised:
-                self.require(receipt, **{field: text})
-            self.assertEqual(raised.exception.differences, {key: {
-                'recorded': receipt['context'][key],
-                'current': hashlib.sha256(text.encode('utf-8')).hexdigest()}})
+            with self.subTest(channel=field):
+                self.assertEqual(self.require(receipt, **{field: text}), receipt)
+                internal = text[:-1] + '\r\nnext'
+                with self.assertRaises(selection.VocabularyContextMismatch) as raised:
+                    self.require(receipt, **{field: internal})
+                self.assertEqual(raised.exception.differences, {key: {
+                    'recorded': receipt['context'][key],
+                    'current': hashlib.sha256(internal.encode('utf-8')).hexdigest()}})
         self.assertEqual(receipt, before)
 
     def test_dictionary_and_selected_dialect_changes_invalidate_exact_receipt(self):

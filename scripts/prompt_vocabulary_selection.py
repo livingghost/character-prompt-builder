@@ -192,6 +192,8 @@ extension stays open until the author records why available wording does not
 preserve the intended meaning, scope or degree. No semantic choice is inferred
 from lexical ranking.
     """
+    from prompt_weighting import normalize_model_text
+    prompt, negative = normalize_model_text(prompt), normalize_model_text(negative)
     contract = resolve_prompt_input(model_record)
     if contract['mode'] != 'tag-based':
         raise ValueError('vocabulary selection requires an explicitly tag-based model')

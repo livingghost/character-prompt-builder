@@ -238,8 +238,9 @@ def _rating_tags(text: str, syntax: str, terms: dict) -> list[dict]:
 def render_channels(channels: Mapping, selection: Mapping | None, intent: Mapping | None, *,
                     syntax: str, recommended_positive: str = '', dialect: Mapping | None = None,
                     sources: Mapping | None = None) -> dict[str, str]:
-    """Compile the rating between reference expansion and model recommendations."""
-    result = {name: channel['text'] for name, channel in channels.items()}
+    """Normalize model text, then compile rating and recommendation inputs."""
+    from prompt_weighting import normalize_model_text
+    result = {name: normalize_model_text(channel['text']) for name, channel in channels.items()}
     choice = rating_choice(selection, intent)
     if choice is None:
         return result

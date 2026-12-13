@@ -317,10 +317,18 @@ def split_literal(text: str, start: int, end: int) -> list[tuple[int, int]]:
     return [(a + 1, b) for a, b in zip(positions, positions[1:])]
 
 
+def normalize_model_text(text: str) -> str:
+    """Remove trailing line breaks from one file-backed model text channel."""
+    if not isinstance(text, str):
+        raise ValueError('model text must be a string')
+    return text.rstrip('\r\n')
+
+
 def parse(text: str, syntax: str = 'literal') -> dict:
     """Return independent conditioning clauses and lexical spans for inspection."""
     if syntax not in SYNTAXES or not isinstance(text, str):
         raise ValueError('an explicit supported syntax and text string are required')
+    text = normalize_model_text(text)
     reader = _Reader(text, syntax)
     start, end = _trim(text, 0, len(text))
     operation, normalize, clauses = 'prompt', None, None

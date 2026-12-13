@@ -68,6 +68,20 @@ class UnclassifiedRequestTests(unittest.TestCase):
 
 
 class SyntaxTests(unittest.TestCase):
+    def test_terminal_line_endings_are_normalized_before_parsing(self):
+        self.assertEqual(w.normalize_model_text('solo\r\n\r\n'), 'solo')
+        self.assertEqual(w.normalize_model_text('solo\n\n grey fur'), 'solo\n\n grey fur')
+        for syntax in ('literal', 'sdEmbeds', 'compel'):
+            with self.subTest(syntax=syntax):
+                self.assertEqual(terms(w.parse('solo, grey fur\r\n', syntax)), ['solo', 'grey fur'])
+
+    def test_vocabulary_reading_shares_terminal_line_ending_normalization(self):
+        import prompt_retrieval
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'prompt.txt'
+            path.write_bytes(b'solo\r\n')
+            self.assertEqual(prompt_retrieval._read_wording(path), 'solo')
+
     def test_literal_never_infers_weighting(self):
         self.assertEqual(terms(w.parse('(grey fur)1.2, [yellow eyes]')), ['(grey fur)1.2', '[yellow eyes]'])
         self.assertEqual(w.selected({}, {'default': 'literal', 'control': None}), 'literal')

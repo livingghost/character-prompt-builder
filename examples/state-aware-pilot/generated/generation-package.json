@@ -9594,10 +9594,10 @@
     "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9",
     "negative_transport_instruction": "Use transports.integrated: send its text verbatim through the single prompt field. The author has reviewed its image instructions and necessary exclusions.",
     "visual_continuity_sha256": "ed145435680f3a1b8eb1f3a8b6cff1167f9fe61c4cacf179e19e7f752054feec",
-    "route_reading_sha256": "1f0ca98f519b3ea9fd98a4c9907e5e30e373f6b0c1a11565b18c2fc298502c29",
+    "route_reading_sha256": "0e5c6af202b7d9892455a4d4cdd59b652ea2337530e7384df8f0ce6b3c454d9e",
     "request_validation_sha256": "eae46d0aafb6893d8c57d56f4214d438152e49c06c77d1362ff6332eba733877",
     "input_snapshots_sha256": "c47e6109bfb9b2fe0b528ce9033f6703c7757106f23a465af631d07c9135702f",
-    "generation_input_sha256": "a877fb9721b6c7eb16478d26087ae56f2710b777ad8798201a165c9c79791ee8"
+    "generation_input_sha256": "46194527282525d72d8a638670db066a575c8bb8e0b405adb11170d698f2d501"
   },
   "visual_continuity": {
     "purpose": "image",
@@ -10353,8 +10353,8 @@
           },
           {
             "section_id": "read-the-rendition-back-before-it-is-sent",
-            "sha256": "d8c9f4bf06d4520b1a945414b8ea6ecdf2a9a391337afb6f7a9b23e9be07fa4b",
-            "size": 3655
+            "sha256": "1aaa3c04124467f6a698b73c812be0fdde691c73edea34ba734c3fd6a6ddeb82",
+            "size": 4101
           },
           {
             "section_id": "failure-policy",
@@ -10664,9 +10664,9 @@
     "route": "state-series",
     "scope": null,
     "source_kind": null,
-    "reading_key": "25de710debf68411625d63ce19cdbfa2"
+    "reading_key": "196d7a228c694431bedc0b5dd56effeb"
   },
-  "route_reading_sha256": "1f0ca98f519b3ea9fd98a4c9907e5e30e373f6b0c1a11565b18c2fc298502c29",
+  "route_reading_sha256": "0e5c6af202b7d9892455a4d4cdd59b652ea2337530e7384df8f0ce6b3c454d9e",
   "request_validation": {
     "mode": "target-schema",
     "target": {
@@ -10731,5 +10731,5 @@
     }
   },
   "input_snapshots_sha256": "c47e6109bfb9b2fe0b528ce9033f6703c7757106f23a465af631d07c9135702f",
-  "generation_input_sha256": "a877fb9721b6c7eb16478d26087ae56f2710b777ad8798201a165c9c79791ee8"
+  "generation_input_sha256": "46194527282525d72d8a638670db066a575c8bb8e0b405adb11170d698f2d501"
 }

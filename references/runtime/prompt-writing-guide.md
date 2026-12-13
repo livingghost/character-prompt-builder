@@ -532,6 +532,13 @@ clothing states or focal points, resolve them in one plausible moment
 while keeping the requested strength. A comparison that varies only
 one control keeps the other prompt text and settings unchanged.
 
+Before parser and request checks, positive, integrated, negative and native-negative
+model text drops trailing CR/LF characters. Internal whitespace and line endings
+stay unchanged. Vocabulary search, rating insertion, external delivery comparison
+and recorded-call verification use the same normalized values. A file's terminal
+newline therefore does not enter the model request. The separately authored
+upscale-guidance contract is unchanged.
+
 Inspect the exact rendition with the selected parser. Structural checks locate broken delimiters, malformed weights, invalid conditioning clauses, unsupported channels and declared length violations. The report also retains dictionary and dialect evidence for the author's reading.
 
 This inspection supplies the exact positive and negative channels, controls,

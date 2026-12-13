@@ -522,7 +522,7 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
 
     def test_prompt_newline_diagnostic_names_both_files_and_keeps_exact_comparison(self):
         from production_compiler import check_task
-        prompt = 'Keep the sparse field near the caf\u00e9.\n'
+        prompt = 'Keep the sparse field near the caf\u00e9.\nA second line.\n'
         self.write('delivery.txt', prompt.encode('utf-8'))
         self.task['execution'] = 'external'
         fixture.external_image_input(self.root, self.task)
@@ -533,11 +533,11 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         plan = c.load(self.root / self.task['image_input'])
         self.assertEqual((error['file'], error['pointer'], error['delivery_file']),
                          (plan['external_request']['file'], '$["prompt"]', 'delivery.txt'))
-        self.assertEqual(error['request_newlines'], {'crlf': 0, 'lf': 1, 'cr': 0})
-        self.assertEqual(error['delivery_newlines'], {'crlf': 1, 'lf': 0, 'cr': 0})
+        self.assertEqual(error['request_newlines'], {'crlf': 0, 'lf': 2, 'cr': 0})
+        self.assertEqual(error['delivery_newlines'], {'crlf': 2, 'lf': 0, 'cr': 0})
         self.assertTrue(error['newline_only_difference'])
         self.assertIn('build-inputs', error['required_action'])
-        self.assertIn('CRLF', error['required_action'])
+        self.assertIn('internal line-ending', error['required_action'])
         self.write('delivery.txt', prompt.encode('utf-8'))
         corrected = check_task(self.root, 'task.json')
         self.assertTrue(corrected['publishable'], corrected['diagnostics'])

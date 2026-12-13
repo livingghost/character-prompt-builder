@@ -211,6 +211,18 @@ def _matching_media_paths(value: Any, pattern: tuple, prefix: tuple = ()):
         yield from _matching_media_paths(value[pattern[0]], pattern[1:], prefix + (pattern[0],))
 
 
+def _normalized_request_text(request: Any, external: dict) -> Any:
+    result = copy.deepcopy(request)
+    for name in ('prompt_field', 'negative_field'):
+        path = external.get(name)
+        if path is None:
+            continue
+        value = rc.get(result, path)
+        if value is not None:
+            rc.put(result, path, prompt_weighting.normalize_model_text(value))
+    return result
+
+
 def check_delivery(external: dict, request: Any, prompt: str, *, delivery_file: str | None = None) -> None:
     """Compare literal source texts independently of rendering and reference expansion."""
     if external['prompt_field'] is None:
@@ -219,7 +231,7 @@ def check_delivery(external: dict, request: Any, prompt: str, *, delivery_file: 
     compared_prompt = (record['channels']['prompt']['source_text'] if record is not None
                        else rc.get(request, external['prompt_field']))
     c.text(compared_prompt, 'external instruction prompt')
-    if compared_prompt != prompt:
+    if prompt_weighting.normalize_model_text(compared_prompt) != prompt_weighting.normalize_model_text(prompt):
         from production_diagnostics import ProductionError
         def newlines(value):
             pairs = value.count('\r\n')
@@ -236,8 +248,7 @@ def check_delivery(external: dict, request: Any, prompt: str, *, delivery_file: 
             guidance={'document_path': 'references/runtime/production-external-inputs.md#exact-target-and-provider-schema',
                       'schema': 'schemas/authoring/image-input-plan.schema.json'},
             required_action='Use build-inputs to derive the request from the single delivery source. '
-                            'Exact text includes every newline; write manual delivery bytes as UTF-8 with LF, '
-                            'because Windows text-mode writes may introduce CRLF.')
+                            'Correct any remaining content or internal line-ending difference.')
 
 
 def _request(plan: dict, external: dict, request: Any) -> None:
@@ -404,7 +415,7 @@ def _vocabulary_problem(error, external: dict, *, sources: Mapping | None = None
         required_action='Search the exact positive and negative text from ' + ', '.join(locations) +
             ' with prompt_retrieval.py --search-vocabulary using the current model and grammar. '
             'Resolve its choices, follow its settle action and select that output at the existing '
-            'vocabulary record selector. Exact text includes whitespace and line endings.',
+            'vocabulary record selector.',
         guidance={'document_path': 'references/runtime/production-external-inputs.md#exact-target-and-provider-schema'},
         context_differences=differences, input_sources=owners, vocabulary_record=copy.deepcopy(selector))
 
@@ -415,8 +426,9 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
     if resolve_prompt_input(model_record)['mode'] == 'none':
         return {'state': 'no-prompt', 'model': model_record['id'],
                 'model_constraints': {}, 'vocabulary': None}
-    prompt = rc.get(request, external['prompt_field'])
-    negative = rc.get(request, external['negative_field']) if external.get('negative_field') is not None else ''
+    prompt = prompt_weighting.normalize_model_text(rc.get(request, external['prompt_field']))
+    negative = (prompt_weighting.normalize_model_text(rc.get(request, external['negative_field']))
+                if external.get('negative_field') is not None else '')
     require_prompt_recommendations(model_record, prompt=prompt, negative_prompt=negative,
                                    native_negative=negative,
                                    recommendation_exclusions=external.get('recommendation_exclusions', ()))
@@ -431,7 +443,8 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
         errors = validate_against_schema(receipt, c.load(ROOT / 'schemas/prompt-retrieval-record.schema.json'))
         if errors:
             raise ValueError('external vocabulary record: ' + '; '.join(errors))
-        source = external['reference_text']['channels']['prompt']['text'] if external.get('reference_text') else prompt
+        source = (prompt_weighting.normalize_model_text(external['reference_text']['channels']['prompt']['text'])
+                  if external.get('reference_text') else prompt)
         context = (receipt.get('vocabulary') or {}).get('context', {})
         try:
             if source == prompt or context.get('prompt_sha256') == c.digest(prompt.encode('utf-8')):
@@ -497,8 +510,9 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
     constraints = report.get('model_constraints')
     if not isinstance(constraints, dict) or set(constraints) - set(PROMPT_CONSTRAINTS):
         raise ValueError('external prompt check requires its bound model constraints')
-    prompt = rc.get(request, external['prompt_field'])
-    negative = rc.get(request, external['negative_field']) if external.get('negative_field') is not None else ''
+    prompt = prompt_weighting.normalize_model_text(rc.get(request, external['prompt_field']))
+    negative = (prompt_weighting.normalize_model_text(rc.get(request, external['negative_field']))
+                if external.get('negative_field') is not None else '')
     require_prompt_recommendations(constraints, prompt=prompt, negative_prompt=negative,
                                    native_negative=negative,
                                    recommendation_exclusions=external.get('recommendation_exclusions', ()))
@@ -1269,7 +1283,8 @@ def submission_evidence(binding: dict | None, selector: dict | None, read, *, ex
     request = rc.get(document, selector['request_pointer']) if selector['request_pointer'] else document
     external = binding['external_request']
     expected = external['request'] if expected_request is None else expected_request
-    if c.content_id(request) != c.content_id(expected):
+    if c.content_id(_normalized_request_text(request, external)) != c.content_id(
+            _normalized_request_text(expected, external)):
         raise ValueError('recorded external call differs from the prepared request')
     identity = external.get('model_identity')
     pointer = selector['model_identity_pointer']

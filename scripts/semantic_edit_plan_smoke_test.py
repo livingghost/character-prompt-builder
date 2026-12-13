@@ -1157,7 +1157,7 @@ class ExternalPromptInputTests(unittest.TestCase):
         self.tag_plan(text='ribbed glass\n', negative='lettering\n')
         request = c.load(self.root / 'request.json')
         choice = external_inputs.draft(self.plan, request, root=self.root)
-        choice['request'].update(prompt='An earlier native positive value.', negative_text='lettering')
+        choice['request'].update(prompt='An earlier native positive value.', negative_text='text')
         write(self.root, 'prompt.txt', b'ribbed glass\n')
         write(self.root, 'choices.json', {'external': choice})
         sources = {'prompt_source': {'file': 'prompt.txt', 'pointer': None},
@@ -1175,7 +1175,7 @@ class ExternalPromptInputTests(unittest.TestCase):
                          ('INPUT_CONSISTENCY_ERROR', 'choices.json', '/external/request/negative_text'))
         self.assertEqual(diagnostic['context_differences'], [{
             'field': 'negative_sha256', 'kind': 'negative text',
-            'recorded': c.digest(b'lettering\n'), 'current': c.digest(b'lettering'),
+            'recorded': c.digest(b'lettering'), 'current': c.digest(b'text'),
             'input': {'file': 'choices.json', 'pointer': '/external/request/negative_text'}}])
         self.assertEqual(diagnostic['input_sources']['prompt_sha256'], {'file': 'prompt.txt', 'pointer': None})
         self.assertIn('prompt_retrieval.py --search-vocabulary', diagnostic['required_action'])
@@ -1186,15 +1186,16 @@ class ExternalPromptInputTests(unittest.TestCase):
         located = build(**sources)
         self.assertEqual(located, original)
         actual = c.decode(located[0]['external-request.json'])
-        self.assertEqual((actual['prompt'], actual['negative_text']), ('ribbed glass\n', 'lettering\n'))
+        self.assertEqual((actual['prompt'], actual['negative_text']), ('ribbed glass', 'lettering'))
         self.assertEqual(choice['request']['prompt'], 'An earlier native positive value.')
 
         with self.assertRaises(ProductionError) as raised:
-            build(b'ribbed glass\r\n', **sources)
+            build(b'ribbed glass\r\nwith internal\r\ndifference\n', **sources)
         diagnostic = raised.exception.diagnostic.as_dict()
         self.assertEqual((diagnostic['file'], diagnostic['pointer']), ('prompt.txt', None))
         self.assertEqual([row['field'] for row in diagnostic['context_differences']], ['prompt_sha256'])
-        self.assertEqual(diagnostic['context_differences'][0]['current'], c.digest(b'ribbed glass\r\n'))
+        self.assertEqual(diagnostic['context_differences'][0]['current'],
+                         c.digest(b'ribbed glass\r\nwith internal\r\ndifference'))
 
     def test_selected_request_file_is_the_diagnostic_owner_after_plan_opening(self):
         import production_external_inputs as external_inputs
@@ -1203,7 +1204,7 @@ class ExternalPromptInputTests(unittest.TestCase):
 
         self.tag_plan()
         request = c.load(self.root / 'request.json')
-        request['negative_text'] += '\n'
+        request['negative_text'] += ', text'
         self.request(request)
         write(self.root, 'image-input.json', self.plan)
         with self.assertRaises(ProductionError) as raised:

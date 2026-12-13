@@ -89,12 +89,12 @@ def run(out: Path) -> dict:
         productions=[task['production_id']], variations={}, review_criteria=[])
     repair_scope = copy.deepcopy(diagnostic_scope)
     repair_scope['id'] = 'central-repair'
-    repair_scope['fixed']['prompt'] = 'Change only the central image region.\n'
+    repair_scope['fixed']['prompt'] = 'Change only the central image region.'
     text('repair-authority-basis.txt',
         'Synthetic delegation: prepare and send the initial diagnostic and its central-region repair '
         'to the local synthetic raster fixture, then review and select the repaired result. '
         'The two exact prompts are "Use an unbroken field for the initial diagnostic fixture." '
-        'and "Change only the central image region.", each followed by one LF newline. '
+        'and "Change only the central image region.", using the exact quoted text. '
         'Keep the prepared production, model, request contract, recipient and one-output count; '
         'supply no reference images. This fixture is not real user consent.\n')
     authority = contract.load(out / task['authority'])
@@ -115,13 +115,13 @@ def run(out: Path) -> dict:
         workflow(rid, 'claim-external', '--count', '1', '--authorization', authorize(rid, intent))
         consumer = json.loads(Path(consumers[rid]).read_text(encoding='utf-8'))
         request = consumer['image_input']['external_request']['request']
-        expected = ('Change only the central image region.\n' if corrected
-                    else 'Use an unbroken field for the initial diagnostic fixture.\n')
+        expected = ('Change only the central image region.' if corrected
+                    else 'Use an unbroken field for the initial diagnostic fixture.')
         if request['prompt'] != expected or request['count'] != 1:
             raise ValueError('the fixture host received an unsupported exact request')
         write(filename + '.call.json', {'synthetic_host': True, 'request': request})
         image = Image.new('RGB', (32, 24), (64, 64, 64))
-        if request['prompt'] == 'Change only the central image region.\n':
+        if request['prompt'] == 'Change only the central image region.':
             ImageDraw.Draw(image).rectangle((12, 8, 19, 15), fill=(192, 192, 192))
         image.save(out / filename)
         candidate = workflow(rid, 'capture', '--artifact', filename,

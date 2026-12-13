@@ -448,8 +448,9 @@ def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None 
 
 
 def _read_wording(path: Path | None) -> str:
-    """Preserve UTF-8 line endings for the same text that Studio binds and delivers."""
-    return path.read_bytes().decode("utf-8") if path is not None else ""
+    """Use the same terminal-line-ending normalization as model request compilation."""
+    from prompt_weighting import normalize_model_text
+    return normalize_model_text(path.read_bytes().decode("utf-8")) if path is not None else ""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -466,13 +467,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--model", help="The selected catalog model")
     target.add_argument("--model-file", type=Path, help="An acquired target record with id and any known prompt_input; omitted input evidence remains unknown, and prompt_dialect accompanies a declared tag workflow")
-    parser.add_argument("--negative-file", type=Path, help="UTF-8 negative text. Vocabulary selection includes line endings.")
+    parser.add_argument("--negative-file", type=Path, help="UTF-8 negative text. A trailing file newline is omitted from the model value.")
     parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'], default='literal')
     parser.add_argument("--retain-wording", action='append', default=[], help="After a completed --search-vocabulary call, retain a searched phrase or entry ID with --reason; repeat when the same reason applies, then --settle separately")
     parser.add_argument("--select-sense", nargs=2, action='append', default=[], metavar=('TERM', 'CATEGORY'),
                         help="Select one searched dictionary category for a term or entry id; repeat for different senses")
     parser.add_argument("--query", action='append', default=[], help="Additional conceptual or synonym query for --retain-wording")
-    parser.add_argument("--prompt-file", type=Path, help="UTF-8 prompt. Vocabulary selection includes line endings.")
+    parser.add_argument("--prompt-file", type=Path, help="UTF-8 prompt. A trailing file newline is omitted from the model value.")
     parser.add_argument("--plot-file", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument('--view', choices=['summary', 'selected', 'full'], default='summary',

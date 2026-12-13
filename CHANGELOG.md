@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.13.2
+
+- Remove trailing CR/LF file endings from positive, integrated, negative and native-negative model text before parsing, vocabulary inspection, rating insertion and request preparation, while preserving internal whitespace and line endings.
+- Apply the same normalized values to external delivery and recorded-call comparisons, and document the shared contract and repair guidance.
+
 ## 2026.12.13.1
 
 - Choose framing from the intended encounter instead of a fixed character-coverage default. Develop the requested action, visible degree, setting relationships and independent criteria from the whole active brief while retaining authorized alternatives.

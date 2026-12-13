@@ -604,7 +604,7 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
         self.assertTrue(built['ok'], built.get('unresolved'))
         task = c.load(self.root / built['inputs']['production-task']['path'])
         request = c.load(self.root / built['inputs']['external-request']['path'])
-        self.assertEqual(request['prompt'].encode('utf-8'), delivery + b'Image 1 supplies surface finish.\r\n')
+        self.assertEqual(request['prompt'].encode('utf-8'), delivery + b'Image 1 supplies surface finish.')
         self.assertEqual((self.root / task['delivery']['path']).read_bytes(), authored_delivery)
         self.assertEqual((self.root / self.task['delivery']['path']).read_bytes(), delivery)
         self.assertEqual(request['model'], plan['model']['target']['model_identifier'])

@@ -116,6 +116,25 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
                 self.assertEqual(policy.verify_rating(result['selected_prompt'], result['selected_negative'],
                                                       chosen, intent, syntax='sdEmbeds'), choice)
 
+    def test_terminal_line_endings_are_removed_throughout_the_model_request(self):
+        record = {'recommended_positive_prompt': 'fine detail, clear lines',
+                  'recommended_negative_prompt': 'lowres', 'recommendation_merge_mode': 'tag-list',
+                  'negative_transport_mode': 'separate-field', 'supports_negative_prompt': True}
+        from generation_payload_builder import prepare_text_transports
+        rendered = policy.render_channels({
+            'prompt': {'text': 'fine detail, clear lines, solo\r\n'},
+            'negative_prompt': {'text': 'extra arms\n\n'},
+            'integrated_prompt': {'text': 'solo\r'},
+            'native_negative': {'text': '\r\n'}}, selection(), {'rating': 'general'}, syntax='sdEmbeds',
+            recommended_positive=record['recommended_positive_prompt'])
+        result = prepare_text_transports(model_id='synthetic', model_record=record,
+            weighting_syntax='sdEmbeds', **rendered)
+        self.assertEqual(result['selected_prompt'], 'fine detail, clear lines, general, solo')
+        self.assertEqual(result['selected_negative'], 'lowres, extra arms')
+        self.assertEqual(rendered['integrated_prompt'], 'general, solo')
+        self.assertEqual(rendered['native_negative'], '')
+        image_input.check_delivery({'prompt_field': ['positivePrompt']}, {'positivePrompt': 'solo'}, 'solo\r\n')
+
     def test_exact_rating_forms_in_any_source_are_conflicts(self):
         chosen = selection()
         chosen['policy']['content_rating']['recognized_terms'] = ['rating: general', 'rating: sensitive']
