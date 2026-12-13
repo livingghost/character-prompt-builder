@@ -866,7 +866,11 @@ def _finish_captured(root: Path, run: str, journal, transport: Any, *, loaded,
                 result_packages[index]=dispatch.upscale_result_package(journal,index,path,loaded=loaded)
             except (ValueError,OSError,KeyError,TypeError) as exc:
                 invalid_upscale.add(index)
-                capture_diagnostics.append(from_exception(exc,phase='result-capture',code='UPSCALE_OUTPUT_CONTRACT_MISMATCH'))
+                capture_diagnostics.append(from_exception(
+                    exc, phase='result-capture', code='UPSCALE_OUTPUT_CONTRACT_MISMATCH',
+                    required_action='Inspect the retained image and compare its dimensions and format with '
+                        'the source and the sealed upscale request. Check the selected offering before '
+                        'preparing any new authorized operation. Resume only recovers the existing result.'))
     with stage('candidate-registration'), store.transaction(root):
         result = workflow.record_dispatch_results(root, run, package, journal.path,
             [path for _, path, _ in acquisition['acquired']], journal.document['expected'],
@@ -1586,11 +1590,6 @@ def unclaimed_journals(root: Path) -> list[dict]:
     return output
 
 
-def _logs_by_run(root: Path) -> dict[str, list[str]]:
-    from operation_context import operations_by_run
-    return operations_by_run(root)
-
-
 def _argv(command: str, root: Path, *arguments: str) -> list[str]:
     from cli_invocation import python_argv
     return python_argv(SCRIPT, command, '--root', str(root), *arguments)
@@ -2138,7 +2137,7 @@ def _work_open(root: Path, task_id: str, states: dict) -> bool:
     return states[task_id] in {None, 'active', 'suspended'}
 
 
-def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities: dict, *, loaded=None,
+def _run_status(root: Path, item: dict, authorities: dict, *, loaded=None,
                 previous_runtime=None, work_states: dict | None = None, selected_by_id: bool = True) -> dict:
     import production_operations as workflow
     identifier = item['run_id']
@@ -2146,7 +2145,7 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
     directory, prepared, consumer, rows = loaded
     if prepared['task']['execution'] == 'authored':
         from production_authored import status as authored_status
-        return authored_status(root, loaded, logs=logs.get(identifier, []))
+        return authored_status(root, loaded)
     claims = [row for row in rows if row['event'] == 'dispatch-claim']
     external_claims = [row for row in rows if row['event'] == 'external-claim']
     captures = [row for row in rows if row['event'] == 'capture-status']
@@ -2244,8 +2243,7 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
         'freshness_notices': notices,
         'selection_diagnostics': selection_diagnostics, 'selection_ready': selection_ready, 'settlement_open': settlement_open,
         'execution': None if execution_state is None else {'execution_id': execution_state['execution_id'], 'status': execution_state['status']},
-        'journal': claims[-1]['data']['journal'] if claims else None,
-        'logs': logs.get(identifier, [])}
+        'journal': claims[-1]['data']['journal'] if claims else None}
     if external_summary is not None:
         report['output_counts'] = {key: external_summary[key] for key in
             ('requested_outputs', 'returned_outputs', 'acquired_outputs', 'final')}
@@ -2357,9 +2355,9 @@ def _run_status(root: Path, item: dict, logs: dict[str, list[str]], authorities:
     return report
 
 
-def _blocked_run(root: Path, identifier: str, exc: BaseException, logs: dict[str, list[str]]) -> dict:
+def _blocked_run(root: Path, identifier: str, exc: BaseException) -> dict:
     diagnostic = from_exception(exc, phase='integrity')
-    return {'run': identifier, 'integrity': 'blocked', 'diagnostics': [diagnostic], 'logs': logs.get(identifier, []),
+    return {'run': identifier, 'integrity': 'blocked', 'diagnostics': [diagnostic],
             'next_action': _action('status', root, ['--run', identifier], diagnostic['required_action'])}
 
 
@@ -2394,11 +2392,6 @@ def _status(root: Path, run: str | None = None, *, loaded=None, previous_runtime
                 raise ProductionError('RUN_NOT_REGISTERED', 'No formal run has this ID.', phase='status', run=run,
                     required_action='Run status without --run to list the runs of this Studio, and check that --root '
                                     'names the Studio that holds the run.')
-    try:
-        logs = _logs_by_run(root)
-    except INSPECTION_ERRORS as exc:
-        logs = {}
-        result['diagnostics'].append(from_exception(exc, phase='logs'))
     authorities: dict = {}
     work_states: dict = {}
     current_run_read = None
@@ -2413,16 +2406,19 @@ def _status(root: Path, run: str | None = None, *, loaded=None, previous_runtime
                 current_run_read = observed
             execution_states.extend(accounting.derive(observed.rows, observed.prepared, identifier).values())
         except INSPECTION_ERRORS as exc:
-            result['runs'].append(_blocked_run(root, identifier, exc, logs))
+            result['runs'].append(_blocked_run(root, identifier, exc))
             execution_diagnostics.append({**from_exception(exc, phase='execution-records'),
                                           'run': identifier, 'task_id': item['task_id']})
             continue
         try:
-            result['runs'].append(_run_status(root, item, logs, authorities, loaded=observed,
+            result['runs'].append(_run_status(root, item, authorities, loaded=observed,
                 previous_runtime=previous_runtime if identifier == run else None, work_states=work_states,
                 selected_by_id=identifier == run))
         except INSPECTION_ERRORS as exc:
-            result['runs'].append(_blocked_run(root, identifier, exc, logs))
+            result['runs'].append(_blocked_run(root, identifier, exc))
+    for state in result['runs']:
+        state['logs_action'] = _action('logs', root, ['--run', state['run']],
+            'List the retained operation logs for this run. Status omits log IDs and counts.')
     current = result['current_task']
     selected = (next((item for item in result['runs'] if item['run'] == current.get('production_run')), None)
                 if current is not None else None)

@@ -576,7 +576,10 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(result['execution_completed'])
         self.assertEqual(result['runs'][0]['capture'], 'complete')
         self.assertEqual(len(result['runs'][0]['candidates']), 1)
-        self.assertIn('UPSCALE_OUTPUT_CONTRACT_MISMATCH', {item['code'] for item in result['warnings']})
+        warning = next(item for item in result['warnings'] if item['code'] == 'UPSCALE_OUTPUT_CONTRACT_MISMATCH')
+        self.assertIn('Expected 64x64 pixels from 32x32', warning['message'])
+        self.assertIn('received 61x64', warning['message'])
+        self.assertIn('retained image', warning['required_action'])
         claim = workflow.find(store.event_rows(root, run), 'dispatch-claim')
         journal = c.local(root, claim['data']['journal']) / 'run.json'
         self.assertEqual(c.load(journal)['status'], 'capture-invalid')

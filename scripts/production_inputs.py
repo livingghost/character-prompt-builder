@@ -563,12 +563,13 @@ def _reading_action(root: Path, task: dict, choices: dict, runtime_arguments: di
     return route_reading.reading_action(task['route'], args)
 
 
-def _guidance_gap(root: Path, task: dict, choices: dict, projected: dict,
+def _guidance_gap(root: Path, choices: dict, projected: dict,
                   runtime_arguments: dict | None = None, *, choices_path: str | None = None,
                   authoring_scope: dict | None = None) -> list[dict]:
     if not (choices.get('reading') or {}).get('reading_key') or projected['unresolved']:
         return []
     target = projected.get('resolved_target')
+    task = projected['task']
     try:
         record = _reading(choices['reading'], root=root, task=task, authoring_scope=authoring_scope)
         model = target.model if target is not None and choices['target']['kind'] != 'external' else None
@@ -657,7 +658,7 @@ def _draft_actions(root: Path, task: dict, choices: dict, gaps: list[dict],
                 actions.append(action)
     if any(item['field'].startswith('reading') for item in current_gaps) and not any(
             item.get('operation') == 'read' for item in actions):
-        actions.append(_reading_action(root, task, choices, runtime_arguments, choices_path=path))
+        actions.append(_reading_action(root, projected['task'], choices, runtime_arguments, choices_path=path))
     if not gaps:
         actions.append(continuation_action(root, task, path, runtime_arguments, saved,
                                           production_target.projected_identity(projected)))
@@ -1227,7 +1228,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         choices_path=(Path(out_dir) / 'choices.json').as_posix(), locations=locations)
     gaps.extend(item for item in projected['unresolved'] if item not in gaps)
     gaps.extend(_target_gaps(choices, chosen, projected))
-    gaps.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
+    gaps.extend(_guidance_gap(root, choices, projected, runtime_arguments,
         choices_path=(Path(out_dir) / 'choices.json').as_posix(), authoring_scope=current_scope))
     gaps = authoring.locate_unresolved(gaps, locations)
     actions = _draft_actions(root, chosen, choices, gaps, out_dir, runtime_arguments, saved, projected)
@@ -1535,7 +1536,7 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
             require_subject=authoring_work.requires_subject(task), root=root,
             choices_path=(Path(out_dir) / 'choices.json').as_posix(),
             basis_path=(Path(out_dir) / 'work-basis.json').as_posix()))
-        gaps.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
+        gaps.extend(_guidance_gap(root, choices, projected, runtime_arguments,
             choices_path=(Path(out_dir) / 'choices.json').as_posix(), authoring_scope=scope))
     gaps = authoring.locate_unresolved(gaps, locations)
     choice_path = (Path(out_dir) / 'choices.json').as_posix()
@@ -2103,7 +2104,7 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
         unresolved=_unresolved(projected['choices'],task,root=root,runtime_arguments=runtime_arguments,choices_path=choices_path)+gaps
         unresolved.extend(item for item in projected['unresolved'] if item not in unresolved)
         unresolved.extend(_target_gaps(choices, task, projected))
-        unresolved.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
+        unresolved.extend(_guidance_gap(root, choices, projected, runtime_arguments,
             choices_path=choices_path, authoring_scope=current_scope if 'authoring_stage' in choices else None))
         unresolved = authoring.locate_unresolved(unresolved, locations)
         content=((choices.get('authoring') or {}).get('delivery') or {}).get('content')
@@ -2204,11 +2205,11 @@ def _assemble_current(root: Path, task_path: str | None, choices_path: str, out_
         choices_path=choices_path)+file_gaps
     missing.extend(item for item in projected['unresolved'] if item not in missing)
     missing.extend(_target_gaps(choices, task, projected))
-    missing.extend(_guidance_gap(root, task, choices, projected, runtime_arguments,
+    missing.extend(_guidance_gap(root, choices, projected, runtime_arguments,
         choices_path=choices_path, authoring_scope=final_scope))
     missing = authoring.locate_unresolved(missing, locations)
     if missing:
-        actions = [_reading_action(root, task, choices, runtime_arguments, choices_path=choices_path,
+        actions = [_reading_action(root, projected['task'], choices, runtime_arguments, choices_path=choices_path,
                                    authoring_scope=final_scope)] if any(
             item['field'].startswith('reading') for item in missing) else []
         if actions and final_scope is not None and reading_scope.stage(choices, task) != 'prepare':

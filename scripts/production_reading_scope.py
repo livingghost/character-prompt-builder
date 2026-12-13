@@ -22,10 +22,14 @@ CONDITIONS = frozenset({'image-source', 'unknown-sources', 'references', 'accept
 FIELDS = {'stage', 'composition', 'source_formats', 'documents', 'render_operation', 'conditions'}
 CHANGE_FIELDS = {'change_scope', 'profiles', 'observed_changes', 'change_conflicts', 'comparison_notices'}
 STAGE_MEANINGS = {
-    'definition': 'Establish or revise the concrete character and source applications for this use.',
-    'depiction': 'Develop the intended depiction, actual candidate and independent assessment criteria.',
+    'definition': 'Establish or revise the concrete character and source applications for this use. '
+                  'Carry the active brief into each item. Separate what a reply settles from your own suggestions.',
+    'depiction': 'Develop the depiction, candidate and independent criteria. For a requested degree or change, '
+                 'identify the visible difference in this scene and what must still work.',
     'rendition': 'Write the chosen picture as seen within its frame. Read the full prompt, applicable negative '
-                 'and rendering controls together with the actual attachments.',
+                 'and rendering controls together with the actual attachments. Check that the wording '
+                 'expresses the intended degree in a coherent action. Set any required render_intent.rating for '
+                 'that picture outside both prompts. Choose supported dimensions to suit the composition.',
     'prepare': 'Bind the saved authored content and carriers to the exact native request without changing their meaning.',
 }
 

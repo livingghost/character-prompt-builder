@@ -1223,8 +1223,9 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         bind(external['operation_field'], plan['model']['target']['operation'], 'model.target')
         bind(external['count_field'], external['count'], 'external_request.count')
         prepared_set = c.decode(files['prepared-reference-set.json']) if canonical else None
-        request, reference_text = image_input.resolve_request_text(plan, external, request,
-            prompt=delivery.decode('utf-8'), prepared=prepared_set, prompt_source=prompt_source)
+        request, reference_text = image_input.resolve_request_text(plan, {**external, 'render_intent': intent}, request,
+            prompt=delivery.decode('utf-8'), prepared=prepared_set, prompt_source=prompt_source,
+            vocabulary_sources=vocabulary_sources, recommended_positive=model_record.get('recommended_positive_prompt'))
         if reference_text is not None:
             external['reference_text'] = reference_text
         raw = c.encoded(request)
@@ -1233,7 +1234,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
 
         binding = image_input.validate(plan, validation_root, read=read, task=task, render_intent=intent,
                                       prompt_source=prompt_source, vocabulary_sources=vocabulary_sources)
-        image_input._request(binding, binding['external_request'], request, prompt=delivery.decode('utf-8'))
+        image_input.check_delivery(binding['external_request'], request, delivery.decode('utf-8'))
         files.update({'external-request.json': raw, 'image-input.json': c.encoded(plan)})
         return files, {'source': source, 'state': 'materialized', 'unresolved': [],
             'carriers': carriers, 'request': request, 'model': binding['model'],

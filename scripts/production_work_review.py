@@ -59,6 +59,8 @@ def draft(root: Path, run: str, candidate: str | None = None) -> dict:
     from cli_invocation import python_argv
     from production_workspace import workspace
     candidate_args = ['--candidate', candidate] if candidate else []
+    assessment = ('Assess every criterion.' if candidate is None else
+                  'Assess every hard criterion. Advisory checks may stay not-assessed.')
     return {
         'binding': {'run': run, 'candidate': candidate, 'original': original},
         'choices': {
@@ -79,8 +81,10 @@ def draft(root: Path, run: str, candidate: str | None = None) -> dict:
             'reason': 'Supply only this candidate view to an independent first observer.'},
         'criteria': copy.deepcopy(loaded.prepared['task']['criteria']),
         'instructions': 'Inspect the saved artifact first. Write what you observed, its interpretation and limits. '
-            'Assess every criterion. Supports names observations in this form; the recorder derives array positions '
-            'and the exact artifact binding. Add comparison observations using the evidence sources shown here.',
+            f'{assessment} Use supports to name observations in this form. The recorder derives array positions '
+            'and the exact artifact binding. Add comparison observations using the evidence sources shown here. '
+            'For a hard user-request image failure, cite the view and an observation of the original request '
+            'in supports. See workspace.basis.request_check for the source id.',
     }
 
 
@@ -111,7 +115,7 @@ def compile_answers(binding: dict, answers: dict) -> dict:
 
     expected = [row['criterion'] for row in original['checks']]
     if not isinstance(answers['checks'], dict) or set(answers['checks']) != set(expected):
-        raise ValueError('Assess each retained criterion exactly once; edit criteria at their input owner.')
+        raise ValueError('Keep one check for each retained criterion. Edit criteria at their input owner.')
     for row in original['checks']:
         answer = answers['checks'][row['criterion']]
         c.exact(answer, {'verdict', 'supports', 'reason'}, 'criterion answer')

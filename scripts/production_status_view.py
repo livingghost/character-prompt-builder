@@ -91,7 +91,7 @@ def summary(root: Path, report: dict, *, run: str | None = None,
         item = fields(original, ('run', 'task_id', 'integrity', 'preparation', 'readiness',
             'submission', 'send_started', 'effects', 'capture', 'registration', 'review',
             'task_disposition', 'candidates', 'selection_ready', 'settlement_open',
-            'execution', 'journal', 'authentication', 'recording', 'host_lookup', 'output_counts',
+            'execution', 'journal', 'logs_action', 'authentication', 'recording', 'host_lookup', 'output_counts',
             'provider_output_ids', 'output_seed_records', 'unresolved_response_identities'))
         item['next_action'] = action_view(original.get('next_action'), pointer='/runs/' + str(number) + '/next_action')
         identifier = item['run']
@@ -131,7 +131,6 @@ def summary(root: Path, report: dict, *, run: str | None = None,
                 ['--run', identifier, '--candidate', candidate['candidate']],
                 'Read the complete decision, exceptions and review state for this candidate.')
             item['candidate_states'].append(candidate)
-        item['log_count'] = len(original.get('logs', []))
         result['runs'].append(item)
     result['inventory'] = {}
     for name in ('staging_details', 'unclaimed_journals', 'unregistered_publications'):

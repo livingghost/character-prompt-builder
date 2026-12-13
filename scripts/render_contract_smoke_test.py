@@ -79,6 +79,18 @@ class RenderContractTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout),r.operation_intent('text-to-image'))
 
+    def test_cli_rating_stays_on_the_intent_and_requires_model_support(self):
+        import subprocess
+        import sys
+        run = subprocess.run([sys.executable, str(r.ROOT/'scripts/render_contract.py'), 'intent',
+                              '--mode', 'text-to-image', '--rating', 'sensitive'],
+                             capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.intent = json.loads(run.stdout)
+        self.assertEqual(self.intent, {**r.operation_intent('text-to-image'), 'rating': 'sensitive'})
+        with self.assertRaisesRegex(ValueError, 'no content rating control'):
+            self.compile()
+
     def test_compile_owns_one_checked_profile_and_imports_are_still_validated(self):
         from unittest.mock import patch
         with patch.object(r, 'validate_profile', wraps=r.validate_profile) as validate:

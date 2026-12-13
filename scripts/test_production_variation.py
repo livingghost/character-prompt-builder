@@ -514,6 +514,8 @@ class VariationTests(unittest.TestCase):
         with patch.object(compiler, 'task_field_schema', side_effect=lambda name: copy.deepcopy(schema['properties'][name])):
             parent = workflow.prepare(self.root, 'identity-task.json')
         before = workflow.load_run(self.root, parent['run'])[1]
+        parent_work = c.load(self.root / before['task']['work_basis'])
+        parent_request = 'request:' + parent_work['request_sha256']
         plan_path = workflow.run_dir(self.root, parent['run']) / 'execution-plan.json'
         plan_bytes = plan_path.read_bytes()
         for field, name, changed_key in [('criteria', 'criteria', 'text'), ('source-materials', 'sources', 'reason')]:
@@ -531,8 +533,11 @@ class VariationTests(unittest.TestCase):
                 prepared = workflow.load_run(self.root, child['run'])[1]
                 if name == 'sources':
                     selected = workflow.read_run(self.root, child['run'])
+                    retained = next(row for row in prepared['task']['sources'] if row['id'] == parent_request)
+                    self.assertEqual(variation._captured(selected, retained['path']),
+                                     parent_work['request'].encode('utf-8'))
                     current_sources = {row['id']: row for row in prepared['task']['sources']
-                                       if row.get('applications')}
+                                       if row.get('applications') and row['id'] != parent_request}
                     expected_sources = {row['id']: row for row in value if row.get('applications')}
                     self.assertEqual(current_sources.keys(), expected_sources.keys())
                     for ident, row in current_sources.items():

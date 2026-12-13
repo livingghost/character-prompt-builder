@@ -26,6 +26,7 @@ from route_reading_output import TextReadingOutput
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PAGE_BYTES = 16384
+AUTO_TEXT_PAGE_BYTES = 24576
 MAX_AUTO_PAGE_BYTES = 262144
 INDEX_SOURCE_STATES = {
     'pending': 'No source bytes have been delivered in this snapshot.',
@@ -43,7 +44,8 @@ PRODUCTION_CONTEXT_COMMANDS = frozenset({
 })
 
 
-def page_budget(value: int | str | None = None, host_page_bytes: int | None = None) -> tuple[int, dict]:
+def page_budget(value: int | str | None = None, host_page_bytes: int | None = None, *,
+                text: bool = False) -> tuple[int, dict]:
     """Select a bounded source-text page from a declared host capacity.
 
     The capacity covers source text, not the complete JSON response. The caller
@@ -54,7 +56,8 @@ def page_budget(value: int | str | None = None, host_page_bytes: int | None = No
         raise ValueError('host-page-bytes must be an integer of at least four source bytes')
     selected = DEFAULT_PAGE_BYTES if value is None else value
     if selected == 'auto':
-        budget = min(host_page_bytes or DEFAULT_PAGE_BYTES, MAX_AUTO_PAGE_BYTES)
+        default = AUTO_TEXT_PAGE_BYTES if text else DEFAULT_PAGE_BYTES
+        budget = min(host_page_bytes or default, MAX_AUTO_PAGE_BYTES)
     else:
         if isinstance(selected, str) and selected.isdecimal():
             selected = int(selected)
@@ -71,14 +74,16 @@ def add_context_arguments(parser: argparse.ArgumentParser, *, pages: bool = True
     context = parser.add_mutually_exclusive_group()
     context.add_argument('--reading-context', metavar='ID',
         help='Carry the returned ID for this uninterrupted model context into continuation actions. '
-             'Reading reuses its complete deliveries. Use --fresh-context after compaction or a handoff.')
+             'Reading reuses its complete deliveries. Without an ID, plan, advance, draft-inputs and '
+             'stage-inputs start a new context. Use --fresh-context after compaction or a handoff.')
     context.add_argument('--fresh-context', action='store_true',
         help='Start a new reading context; read current required bodies again while preserving authored work.')
     if pages:
         parser.add_argument('--page-bytes', default=None, metavar='N|auto',
             help=f'Page the reading at this many UTF-8 source bytes. JSON defaults to {DEFAULT_PAGE_BYTES}; '
                  f'auto uses declared --host-page-bytes up to {MAX_AUTO_PAGE_BYTES}, '
-                 'or the default when no capacity is declared. This is not a total-response or token limit.')
+                 f'otherwise {AUTO_TEXT_PAGE_BYTES} for text or {DEFAULT_PAGE_BYTES} for JSON. '
+                 'Reserve additional room for controls.')
         parser.add_argument('--host-page-bytes', type=int, metavar='N',
             help='Safe source-text capacity declared by this host, after reserving separate space for JSON metadata; '
                  'caps fixed and auto source pages, not the complete JSON response. '
@@ -91,6 +96,8 @@ def resolve_context_options(args: argparse.Namespace) -> dict:
     fresh = getattr(args, 'fresh_context', False)
     if fresh and identifier is not None:
         raise ValueError('Choose --fresh-context or the current --reading-context ID.')
+    if identifier is None and getattr(args, 'command', None) in {'plan', 'advance', 'draft-inputs', 'stage-inputs'}:
+        fresh = True
     if fresh:
         identifier = secrets.token_hex(16)
     elif identifier is not None:
@@ -1948,7 +1955,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
               index_source: str | None = None) -> dict:
     """Index or deliver exact section bodies; only complete coverage issues a record."""
     explicit_page_size = page_bytes is not None or host_page_bytes is not None
-    page_bytes, page_sizing = page_budget(page_bytes, host_page_bytes)
+    page_bytes, page_sizing = page_budget(page_bytes, host_page_bytes, text=isinstance(stream, TextReadingOutput))
     if reading_context is not None:
         _hex(reading_context, 32, 'reading context')
     if bind_choices and (studio is None or choices_path is None or choices_sha256 is None):

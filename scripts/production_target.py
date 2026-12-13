@@ -551,6 +551,10 @@ def project(choices: dict, task: dict, root: Path, reader, out_dir: str, source=
     authored = authored if has_authoring else {}
     execution, route = task['execution'], task['route']
     owned_task = authored.setdefault('task', {})
+    if resolved.model.get('prompt_dialect') and 'prompt-dialect' not in task.get('features', []):
+        task['features'] = [*task.get('features', []), 'prompt-dialect']
+        if has_authoring:
+            owned_task['features'] = task['features'].copy()
     if execution == 'authored':
         field = 'model_file' if selected['kind'] == 'acquired' else 'model'
         target = {field: selected[field] if field == 'model_file' else resolved.model_id,

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.13.1
+
+- Choose framing from the intended encounter instead of a fixed character-coverage default. Develop the requested action, visible degree, setting relationships and independent criteria from the whole active brief while retaining authorized alternatives.
+- Declare content ratings through `render_intent.rating` for models that expose that policy. Preparation checks the exact model values, rejects rating terms in authored channels and inserts one unweighted positive tag into the final request. Choose supported width and height together, and reserve `resolution_request` for an actual user instruction.
+- Preserve meaningful request evidence through amendments and variants. A failed hard image criterion cites the candidate and its applicable original request; an unquoted claim remains available under every applicable request instead of being assigned to the newest one.
+- Compare returned candidates after each has a review covering every hard criterion. Advisory checks may remain unassessed, while nonpassing hard criteria and unresolved findings retain their explicit owner-acceptance boundary.
+- Start independent reading contexts automatically for plan and draft entry points, page automatic text reads at 24,576 source bytes unless the host declares another limit, and replace status operation scans with an explicit `logs_action` for each run.
+- Derive prompt-dialect guidance from the selected model and preserve exact UTF-8 prompt and negative line endings during vocabulary inspection and settlement.
+- Plan a requested enlargement together with its base operation, compare the returned image with the source and report expected and actual dimensions when the upscale output contract differs.
+- Seal Runware `safety.checkContent: false` into the previewed and authorized image request, keeping provider content inspection disabled without adding or changing fields during transmission.
+
 ## 2026.12.11.2
 
 - Repeat saved external image requests with retained input bytes, independent execution authority and a new provider call identity when the adapter requires one. Original sources may be moved or removed after preparation.

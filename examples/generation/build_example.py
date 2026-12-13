@@ -118,10 +118,17 @@ def scenario(name: str, root: Path, runtime: list[str], *, case: dict) -> dict:
         return {'run': run, 'next': [command('resume', '--root', R, '--run', run),
                                      command('draft-outcome', '--root', R, '--run', run, '--out', 'outcome/statement.json')]}
     if name == 'partial-review':
-        from production_fixtures import ACTOR
+        from production_fixtures import ACTOR, bind_work_basis, cite_failed_requests
         task = c.load(root / 'task.json')
-        task['criteria'].append({'id': 'colour', 'strength': 'hard', 'text': 'The robot is drawn in red.', 'evidence': 'artifact',
-                                    'origin': {'kind': 'user-request'}, 'observation': {'scope': 'observable'}})
+        request = 'Show a red robot in a 32 by 32 PNG.'
+        brief = next(row for row in task['sources'] if row['id'] == 'brief')
+        brief['path'] = 'review/brief.txt'
+        fixtures.write(root / brief['path'], request)
+        task['criteria'].append({'id': 'colour', 'strength': 'hard', 'text': 'The robot is drawn in red.',
+            'evidence': 'image', 'origin': {'kind': 'user-request', 'quote': 'red robot'},
+            'observation': {'scope': 'observable'}})
+        task['direction']['decisions'][0]['criteria'].append('colour')
+        bind_work_basis(root, task, request=request)
         fixtures.write(root / 'review/task.json', task)
         run = prepared(root, 'review/task.json')
         candidate = executed(root, run, 'review/decisions.json')['runs'][0]['candidates'][0]
@@ -129,13 +136,14 @@ def scenario(name: str, root: Path, runtime: list[str], *, case: dict) -> dict:
         review.update(reviewer=ACTOR, conclusion='Synthetic fixture review; not user approval.',
             observations=[{'evidence': 'candidate', 'locator': {'kind': 'whole'},
                 'observation': 'The decoded synthetic PNG is one flat blue-grey field with no red.',
-                'interpretation': 'The colour criterion fails on this observation alone.',
+                'interpretation': 'The solid field cannot show the requested red robot.',
                 'limitations': ['Only the local synthetic fixture bytes are examined.']}],
             checks=[{'criterion': 'colour', 'verdict': 'fail', 'observation_indices': [0],
                      'reason': 'No red appears anywhere in the image.'},
                     {'criterion': 'output', 'verdict': 'not-assessed', 'observation_indices': [],
                      'reason': 'Not checked; the colour failure already decides this candidate.'}],
             repairs=[], unresolved=['The synthetic transport cannot draw a red robot.'])
+        cite_failed_requests(root, run, review)
         fixtures.write(root / 'review/review.json', review)
         recorded = workflow.review(root, run, 'review/review.json')
         disposition = workflow.draft_disposition(root, run, candidate)
@@ -166,6 +174,8 @@ def main() -> int:
     if out.exists():
         parser.error('Use a new output directory; an example studio is not overwritten.')
     case = fixtures.create(out / 'studio', out / 'runtime',
+        prompt=('A flat graphic portrait of a red robot standing against a plain background.'
+                if args.scenario == 'partial-review' else fixtures.PROMPT),
         with_alternate=args.include_retarget or args.scenario == 'reference-retarget', with_upscale=args.include_upscale)
     if args.include_retarget:
         fixtures.alternate_task(case['root'])

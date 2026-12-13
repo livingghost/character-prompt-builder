@@ -109,7 +109,7 @@ External tasks with a declared image input require a recorded handoff and a curr
 A complete review is not necessarily a passing one.
 `registration` is `unregistered` with candidates when the recording destination is gone; the run keeps the captured bytes.
 `projection-missing` means the destination exists and only its Studio rows are missing.
-Each run also lists its candidates with their states, freshness and selection diagnostics, its execution record, its journal and its logs.
+Each run also lists its candidates with their states, freshness and selection diagnostics, its execution record and its journal. Use the run's `logs_action` to inspect its operation history on demand. Both summary and full status leave that history with the [logs command](operation-logs.md).
 
 For external calls, `output_counts` accumulates actual provider output IDs across saved responses, independently of requested and acquired counts. `capture: complete` means the provider is final and all its returned outputs were acquired, including a terminal short or excess result. A known final response with a missing local download keeps `settlement_open: true`; receive the recovered file on the same run. A null returned count and `unresolved_response_identities` identify different responses whose distinct total cannot be established without stable IDs. The original responses, seeds and per-response counts remain in their receipts.
 

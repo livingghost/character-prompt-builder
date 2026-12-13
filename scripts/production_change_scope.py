@@ -117,16 +117,17 @@ def _evidence(root: Path, evidence, witnesses: dict, *, read_source=None, retain
 
 
 def _render_owners(value):
-    """Separate selected treatment from operation and resolution controls."""
+    """Separate selected treatment from operation, rating and resolution controls."""
     render = copy.deepcopy(value)
-    mode, resolution = None, None
+    mode, resolution, rating = None, None, None
     if isinstance(render, dict):
         render.pop('artifact_type', None)
         mode = render.pop('execution_mode', None)
         # The expression binds authored text; rendition owns that text.
         render.pop('prompt_expression', None)
         resolution = render.pop('resolution_request', None)
-    return render or None, mode, resolution
+        rating = render.pop('rating', None)
+    return render or None, mode, resolution, rating
 
 
 def _external_owners(root: Path, external: dict, *, read_source=None, retained=False) -> dict:
@@ -527,7 +528,7 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
         document_paths={row['path'] for row in external_documents})
     if source_render is not None:
         render = _choose_external_rendering([], ([render] if render is not None else []) + [source_render])
-    render, render_mode, resolution = _render_owners(render)
+    render, render_mode, resolution, rating = _render_owners(render)
     identity = _identity_sources(root, identity_choices, task, basis=basis,
         read_source=read_source, retained=retained)
     definitions_from_sources = [row for row in source_rows if not row.get('identity')]
@@ -613,6 +614,7 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
             'count': _one_value([generation.get('count'), external_owners['count']], 'candidate count'),
             'render_operation': render_mode,
             'resolution_request': resolution,
+            'rating': rating,
             'upscale': authored.get('upscale')},
         'controls.render-intent': render,
         'target': {'selection': target, 'external': external_target,

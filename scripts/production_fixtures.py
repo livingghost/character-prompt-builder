@@ -374,6 +374,23 @@ def observation(value: dict) -> dict:
     return value
 
 
+def cite_failed_requests(root: Path, run: str, review: dict) -> None:
+    """Add one synthetic comparison per instruction behind a failed image check."""
+    import production_operations
+    failed = {row['criterion']: row for row in review['checks'] if row['verdict'] == 'fail'}
+    if not failed:
+        return
+    basis = production_operations.review_basis(root, run)
+    for source in basis.get('request_check', {}).get('requests', []):
+        checks = [failed[key] for key in source['criteria'] if key in failed]
+        if checks:
+            for check in checks:
+                check['observation_indices'].append(len(review['observations']))
+            review['observations'].append({'evidence': source['evidence'], 'locator': {'kind': 'whole'},
+                'observation': source['preview'], 'interpretation': 'Synthetic fixture instruction.',
+                'limitations': ['This comparison exercises the protocol only.']})
+
+
 def selection(root: Path, run: str, value: dict) -> dict:
     import production_operations as w
     value['selector'] = ACTOR

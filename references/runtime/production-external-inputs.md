@@ -276,9 +276,12 @@ one-off subject. Native count, seed and other controls remain in the external
 request, with their actual field mappings. External preparation does not require a catalog
 rendering capability that has not been acquired; such limits remain explicit.
 
-For a commissioned rendering, select the applied `render-intent` or Production
-Specification. Preparation binds that source's exact prompt expression and any
-primary resolution instruction to the request. Continue or retarget from the
+For a commissioned rendering or required rating, select the applied
+`render-intent` or Production Specification. Preparation binds that source's
+exact prompt expression, rating and any primary resolution instruction to the
+request. For a model with a rating policy, keep ratings out of both text
+fields and select `render_intent.rating`. The displayed request includes the
+selected positive tag once. Continue or retarget from the
 same editable source while its choices still apply.
 
 A registered host-call adapter binds its provider task identity during

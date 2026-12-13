@@ -488,24 +488,26 @@ class StatusViewTests(unittest.TestCase):
         result = execution.execute(self.root, run, decisions_file=decisions(self.root, run))
         self.assertTrue(result['execution_completed'])
 
-    def test_run_logs_come_from_each_operation_record_alone(self):
+    def test_selected_status_links_to_run_logs_without_scanning_operations(self):
         import operation_context
         settings = self.case['settings']
         runtime = ['--state-file', str(settings.state_file.resolve()), '--cache-dir', str(settings.cache_dir.resolve()),
                    '--managed-root', str(settings.managed_root.resolve()), '--pack-root', str(self.case['pack'].resolve())]
-        prepared = self.cli('prepare', '--root', str(self.root), '--task', 'task.json', *runtime)
-        self.cli('status', '--root', str(self.root), '--run', prepared['run'])
-        expected = {}
-        for row in operation_context.list_operations(self.root):
-            context = (row.get('metadata') or {}).get('context') or {}
-            if isinstance(context.get('run'), str):
-                expected.setdefault(context['run'], []).append(row['operation_id'])
-        self.assertIn(prepared['run'], expected)
-        # The run of each operation is in its operation.json; no event stream is read for it.
-        with patch.object(operation_context, '_operation_last_event', side_effect=AssertionError('event stream read')):
-            self.assertEqual(operation_context.operations_by_run(self.root), expected)
-            report = execution.status(self.root, prepared['run'])
-        self.assertEqual(report['runs'][0]['logs'], expected[prepared['run']])
+        run = self.cli('prepare', '--root', str(self.root), '--task', 'task.json', *runtime)['run']
+        with patch.object(operation_context, '_log_folders', side_effect=AssertionError('log history scanned')):
+            summary = self.cli('status', '--root', str(self.root), '--run', run)
+            full = c.load(self.root / summary['full_report'])
+        workflow.schema_check(full, 'status')
+        workflow.schema_check(summary, 'status-summary')
+        action = summary['runs'][0]['logs_action']
+        self.assertEqual(action, full['runs'][0]['logs_action'])
+        self.assertEqual(action['command'], 'logs')
+        self.assertEqual(action['argv'][2:], ['logs', '--root', str(self.root), '--run', run])
+        self.assertNotIn('log_count', summary['runs'][0])
+        self.assertNotIn('logs', full['runs'][0])
+        operations = self.cli(*action['argv'][2:])['operations']
+        self.assertIn('prepare', [row['metadata']['arguments']['command'] for row in operations])
+        self.assertTrue(all(row['metadata']['context']['run'] == run for row in operations))
 
     def test_an_unimported_authority_edit_is_reported_before_execution(self):
         from production_diagnostics import ProductionError

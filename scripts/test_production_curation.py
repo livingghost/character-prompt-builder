@@ -618,6 +618,7 @@ class CurationTests(unittest.TestCase):
         review = c.load(self.root / 'review.json')
         criterion = review['checks'][0]['criterion']
         review['checks'][0].update(verdict='fail', reason='An actual synthetic observation reports this fixture exception.')
+        fixture.cite_failed_requests(self.root, self.run, review)
         review['unresolved'] = ['The synthetic owner must decide whether this visible exception is acceptable.']
         f.write(self.root / 'review-exception.json', review)
         recorded = workflow.review(self.root, self.run, 'review-exception.json')

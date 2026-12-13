@@ -147,6 +147,16 @@ class PublicCLITests(unittest.TestCase):
         self.assertEqual(output['outcome-unknown'][1]['outcome'], 'not_executed')
         self.assertEqual([row['disposition'] for row in (output['partial-review'][0], output['partial-review'][2])], ['pending', 'not_selected'])
         self.assertEqual(output['partial-review'][2]['unassessed_criteria'], ['output'])
+        studio = self.base / 'partial-review' / 'studio'
+        task = json.loads((studio / 'review/task.json').read_text('utf-8'))
+        basis = json.loads((studio / task['work_basis']).read_text('utf-8'))
+        review = json.loads((studio / 'review/review.json').read_text('utf-8'))
+        colour = next(item for item in task['criteria'] if item['id'] == 'colour')
+        self.assertIn(colour['origin']['quote'], basis['request'])
+        self.assertIn(colour['origin']['quote'], (studio / task['delivery']['path']).read_text('utf-8'))
+        failed = next(item for item in review['checks'] if item['criterion'] == 'colour')
+        self.assertEqual({review['observations'][i]['evidence'] for i in failed['observation_indices']},
+                         {'candidate', 'task-source:request:' + basis['request_sha256']})
         self.assertEqual(output['log-export'][2]['excluded'][-1], 'stdout.log and stderr.log console output')
 
 

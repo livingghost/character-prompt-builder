@@ -100,6 +100,7 @@ class ImageEditTests(unittest.TestCase):
         d=w.draft_review(self.root,self.run,candidate['sha256'])
         d.update(reviewer='SYNTHETIC REVIEWER',observations=[{'evidence':'candidate','locator':{'kind':'whole'},'observation':'Inspected the synthetic pixels.','interpretation':'Technical check only.','limitations':['Not an acting test.']}],conclusion='Synthetic check.')
         d['checks'][0].update(verdict=verdict,observation_indices=[0],reason='Observed fixture.')
+        fixture.cite_failed_requests(self.root,self.run,d)
         if repair:d['repairs']=[{'id':'crop','decisions':[],'observation_indices':[0],'operation':'Reframe pixels','targets':['delivery'],'reason':'The fixture requires a different frame.'}]
         self.put(name,d);return w.review(self.root,self.run,name)
     def test_crop(self):self.execute();self.assertEqual(self.pixels().size,(6,4))
@@ -208,7 +209,9 @@ class ImageEditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'repairs|unresolved'):self.observed(candidate,'fail')
     def test_unresolved_failure_can_be_recorded(self):
         candidate=self.execute();data=w.draft_review(self.root,self.run,candidate['sha256'])
-        self.observed(candidate);data=c.load(self.root/'review.json');data['checks'][0]['verdict']='fail';data['unresolved']=['Need an actual correction decision.'];self.put('failed.json',data)
+        self.observed(candidate);data=c.load(self.root/'review.json');data['checks'][0]['verdict']='fail';data['unresolved']=['Need an actual correction decision.']
+        fixture.cite_failed_requests(self.root,self.run,data)
+        self.put('failed.json',data)
         self.assertEqual(w.review(self.root,self.run,'failed.json')['event'],'review')
     def test_reviewed_repair_and_completion(self):
         candidate=self.received_candidate()

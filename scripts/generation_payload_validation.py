@@ -419,13 +419,18 @@ def _verify(
     if (sources['prompt']['source_text'] != data['composition_prompt']
             or sources['negative_prompt']['source_text'] != data['composition_negative']):
         raise ValueError('reference input sources differ from the authored composition')
-    authoring_policy = data['render_contract'].get('authoring_policy')
+    from model_authoring_policy import render_channels, verify_rating
+    render = data['render_contract']
+    authoring_policy = render.get('authoring_policy')
+    receipt = data.get('retrieval_record')
+    vocabulary = receipt.get('vocabulary') if isinstance(receipt, dict) else None
+    dialect = vocabulary.get('dialect_guidance') if isinstance(vocabulary, dict) else None
+    texts = render_channels(sources, authoring_policy, render['intent'], syntax=weighting_syntax,
+        recommended_positive=render['model_card']['recommended_positive_prompt'],
+        dialect=dialect)
     for field, source in (('positive', 'prompt'), ('negative', 'negative_prompt'), ('integrated', 'integrated_prompt')):
         entry = recommendation_audit[field]
-        text = sources[source]['text']
-        if authoring_policy is not None and field != 'negative' and text:
-            from model_authoring_policy import rating
-            text, _ = rating(text, authoring_policy['policy'], syntax=weighting_syntax, add_default=True)
+        text = texts[source]
         if entry is not None and entry['source_text'] != text:
             raise ValueError('prompt recommendations do not consume the resolved reference input: ' + field)
     if payload['native_negative'] != sources['native_negative']['text']:
@@ -759,10 +764,8 @@ def _verify(
                     record=model_record, offering=offering,
                     reference_count=delivered_reference_count(reference_set),render_presets=render_presets)
     if authoring_policy is not None:
-        from model_authoring_policy import rating
-        vocabulary = (data.get('retrieval_record') or {}).get('vocabulary') or {}
-        rating(rendition['text' if mode in {'integrated-critical','retained-only'} else 'prompt'],
-               authoring_policy['policy'], syntax=weighting_syntax, dialect=vocabulary.get('dialect_guidance'))
+        verify_rating(selected_prompt, selected_negative, authoring_policy, render['intent'],
+                      syntax=weighting_syntax, dialect=dialect)
     generation_input_hash = generation_input_sha256(data)
     require_concrete_sha256(generation_input_hash, "computed generation_input_sha256")
     for location, value in (

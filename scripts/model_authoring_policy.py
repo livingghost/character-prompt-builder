@@ -148,7 +148,7 @@ def bound_parameters(bound: dict, values: Any, *, resolution=None, require_prese
 
 def parameter_values(selection: dict, paths: dict[str, list], values: Any, *, resolution=None,
                      user_request: str | None = None) -> Any:
-    """Fill unselected policy defaults and verify a geometry change's actual basis."""
+    """Preserve the chosen frame, using policy dimensions only for an unspecified pair."""
     policy = selection['policy']
     default_size = {name: policy['primary_resolution'][name] for name in ('width', 'height')}
     defaults = {**{name: rule['default'] for name, rule in policy['parameters'].items()}, **default_size}
@@ -158,6 +158,8 @@ def parameter_values(selection: dict, paths: dict[str, list], values: Any, *, re
         if user_request is None or resolution['quote'] not in user_request:
             raise ValueError('primary resolution change requires a literal instruction from the acquired user request')
         defaults.update({name: resolution[name] for name in default_size})
+    elif rc.present(result, paths['width']) != rc.present(result, paths['height']):
+        raise ValueError('choose width and height together or omit both to use the model size')
     for name, field in paths.items():
         if not rc.present(result, field):
             rc.put(result, field, defaults[name])
@@ -167,8 +169,8 @@ def parameter_values(selection: dict, paths: dict[str, list], values: Any, *, re
                 raise ValueError(f'{name} must be a positive integer in the exact model request')
         elif type(value) not in (int, float) or not math.isfinite(value):
             raise ValueError(f'{name} must be a finite number in the exact model request')
-        if name in default_size and value != defaults[name]:
-            raise ValueError('primary resolution differs from the model default or the exact requested dimensions')
+        if resolution is not None and name in default_size and value != defaults[name]:
+            raise ValueError('primary resolution differs from the exact requested dimensions')
     return result
 
 
@@ -183,52 +185,92 @@ def rating_terms(policy: dict, dialect: Mapping | None = None) -> dict[str, str]
 
 def _rating_instruction(values: list[str]) -> str:
     tokens = ', '.join(f'`{value}`' for value in values)
-    return f'Use exactly one of {tokens} as a standalone, unweighted tag in the positive prompt.'
+    return (f'Set `render_intent.rating` to one of {tokens} for this depiction. '
+            'Keep rating tags out of all authored positive and negative text. '
+            'Preparation inserts the selected tag once in the positive request.')
 
 
 def guidance(selection: dict) -> dict:
-    """Show the rating choice without changing the policy retained for execution."""
-    return {**selection, 'rating_guidance': _rating_instruction(selection['policy']['content_rating']['values']) +
-            ' Select from content_rating.values. The additional recognized_terms detect alternate forms and conflicts.'}
+    """Show the controls beside their model-specific values and evidence."""
+    return {**selection,
+            'rating_guidance': _rating_instruction(selection['policy']['content_rating']['values']) +
+            ' Choose the visible action and degree from the current brief first. '
+            'The default is a suggestion. recognized_terms identify alternate forms and conflicts.',
+            'resolution_guidance': 'Choose supported width and height together for the intended composition. '
+            'Omitting both uses the primary resolution. Bind a user size or aspect instruction with '
+            'render_intent.resolution_request and its literal quote.'}
 
 
-def _rating_problem(message: str, values: list[str], source: Mapping | None, found: list) -> ProductionError:
+def _rating_problem(message: str, values: list[str], actual: list, source: Mapping | None = None) -> ProductionError:
     source = source or {}
     field = source.get('pointer')
     pointer = '/' + '/'.join(str(part).replace('~', '~0').replace('/', '~1') for part in field) if field else None
     return ProductionError('INPUT_CONSISTENCY_ERROR', message, phase='authoring',
         file=source.get('file'), pointer=pointer,
-        required_action=_rating_instruction(values) + ' Keep the intended rating. Recheck the vocabulary for '
-                        'the exact positive and negative text, then prepare the same draft again.',
+        required_action=_rating_instruction(values) + ' Recheck vocabulary for changed wording and prepare again.',
         guidance={'document_path': 'references/runtime/render-contract.md#declare-controls-by-operation'},
-        expected=list(values), actual=[tag['text'] for _, tag in found])
+        expected=list(values), actual=actual)
 
 
-def rating(prompt: str, policy: dict, *, syntax: str, dialect: Mapping | None = None,
-           add_default: bool = False, prompt_source: Mapping | None = None) -> tuple[str, str]:
-    """Find the sole unweighted rating tag or add the model owner's default."""
+def rating_choice(selection: Mapping | None, intent: Mapping | None, *,
+                  source: Mapping | None = None) -> str | None:
+    """Only the selected model declares the available rating values."""
+    intent = intent or {}
+    if selection is None:
+        if 'rating' in intent:
+            raise ValueError('the selected model has no content rating control. Omit render_intent.rating')
+        return None
+    values = selection['policy']['content_rating']['values']
+    if intent.get('rating') not in values:
+        actual = [intent['rating']] if 'rating' in intent else []
+        raise _rating_problem('render_intent.rating requires one value declared by the selected model',
+                              values, actual, source or {'pointer': ['rating']})
+    return intent['rating']
+
+
+def _rating_tags(text: str, syntax: str, terms: dict) -> list[dict]:
     from prompt_vocabulary_selection import word_key
-    from prompt_weighting import inspect_pair
-    parsed = inspect_pair(prompt, '', syntax)
-    problems = [row['message'] for row in parsed['findings'] if row['severity'] == 'problem']
-    if problems:
-        raise ValueError('invalid prompt rating syntax: ' + '; '.join(problems))
-    positive = parsed['channels']['positive']
+    from prompt_weighting import parse
+    return [tag for clause in parse(text, syntax)['clauses'] for tag in clause['tags']
+            if word_key(tag['text']) in terms]
+
+
+def render_channels(channels: Mapping, selection: Mapping | None, intent: Mapping | None, *,
+                    syntax: str, recommended_positive: str = '', dialect: Mapping | None = None,
+                    sources: Mapping | None = None) -> dict[str, str]:
+    """Compile the rating between reference expansion and model recommendations."""
+    result = {name: channel['text'] for name, channel in channels.items()}
+    choice = rating_choice(selection, intent)
+    if choice is None:
+        return result
+    policy = selection['policy']
     terms = rating_terms(policy, dialect)
-    found = [(terms[word_key(tag['text'])], tag) for clause in positive['clauses'] for tag in clause['tags']
-             if word_key(tag['text']) in terms] if positive is not None else []
-    choice = policy['content_rating']
-    if not found and add_default:
-        if positive is not None and positive['operator'] != 'prompt':
-            raise _rating_problem('place the selected rating tag explicitly in the compound prompt',
-                                  choice['values'], prompt_source, found)
-        default = choice['default']
-        return default + (', ' + prompt if prompt else ''), default
-    if len(found) != 1:
-        raise _rating_problem('the selected model needs exactly one positive content rating tag',
-                              choice['values'], prompt_source, found)
-    token, tag = found[0]
-    if token not in choice['values'] or tag['weights'] != [1.0]:
-        raise _rating_problem('select one unweighted content rating from ' + ', '.join(choice['values']),
-                              choice['values'], prompt_source, found)
-    return prompt, token
+    prefix = (recommended_positive or '').strip()
+    for name, text in result.items():
+        if not text:
+            continue
+        found = _rating_tags(text, syntax, terms)
+        if found:
+            raise _rating_problem(f'{name} contains a rating tag. Remove it from the authored text',
+                                  policy['content_rating']['values'], [tag['text'] for tag in found],
+                                  (sources or {}).get(name))
+        if name in {'prompt', 'integrated_prompt'}:
+            if prefix and (text == prefix or text.startswith(prefix + ',')):
+                result[name] = prefix + ', ' + choice + text[len(prefix):]
+            else:
+                result[name] = choice + ', ' + text
+    return result
+
+
+def verify_rating(prompt: str, negative: str, selection: Mapping, intent: Mapping, *,
+                  syntax: str, dialect: Mapping | None = None) -> str:
+    """Check the exact model text after all recommendation and transport choices."""
+    choice = rating_choice(selection, intent)
+    policy = selection['policy']
+    terms = rating_terms(policy, dialect)
+    positive = _rating_tags(prompt, syntax, terms)
+    excluded = _rating_tags(negative, syntax, terms)
+    if excluded or len(positive) != 1 or positive[0]['text'] != choice or positive[0]['weights'] != [1.0]:
+        raise _rating_problem('final request must contain only the selected unweighted rating in positive text',
+                              policy['content_rating']['values'], [t['text'] for t in positive + excluded])
+    return choice

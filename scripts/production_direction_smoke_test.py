@@ -273,6 +273,7 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
             'interpretation':'The fixture can exercise a declared still-image criterion.',
             'limitations':['No personality, motion or audience response is tested.']}], conclusion='Synthetic process evidence only.')
         data['checks'][0].update(verdict=verdict, observation_indices=[0], reason='Actual fixture byte and pixel inspection.')
+        fixture.cite_failed_requests(self.root, run, data)
         return data
     def record_review(self, run, candidate, verdict='pass', name='review.json'):
         data = self.review_data(run, candidate, verdict)

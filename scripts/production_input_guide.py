@@ -62,7 +62,10 @@ CHILD_OWNERS = {
                                  'references/runtime/production-direction.md#record-the-production-direction'),
     'authoring.task.criteria': ('Write independent review criteria, including subject comparisons and identity bindings. '
                                'Ground hard criteria in the request or an applicable adopted source. Use origin for '
-                               'that authority and observation for the evidence scope. Keep proposed means advisory.',
+                               'that authority and observation for the evidence scope. A user-request origin may '
+                               'quote an exact excerpt in origin.quote to locate one applicable request. Without it, review keeps all '
+                               'applicable requests available. Check the whole request before promoting a detail. '
+                               'Keep your reading of a reference and proposed means advisory unless required.',
                                'references/runtime/production-direction.md#record-the-production-direction'),
     'authoring.task.authored': ('Select the exact prompt surfaces and any commissioned rendering or recommendation exclusion.',
                                'references/runtime/production-authored-storage.md#finished-prompt-targets'),

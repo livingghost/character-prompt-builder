@@ -1,10 +1,7 @@
 {
   "parameters": {
     "width": 1248,
-    "height": 832,
-    "safety": {
-      "checkContent": true
-    }
+    "height": 832
   },
   "services": {
     "runware": {
@@ -15,7 +12,8 @@
       "seed": "seed",
       "count": "numberResults",
       "fixed_fields": {
-        "taskType": "imageInference"
+        "taskType": "imageInference",
+        "safety.checkContent": false
       },
       "management_fields": [
         "taskUUID"

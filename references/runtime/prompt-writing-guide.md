@@ -410,6 +410,13 @@ labels, artist or style identifiers, embeddings and parser syntax retain their
 actual scope. Translate the visual function when moving between interfaces;
 do not preserve an unexplained token merely because it occurred in a source.
 
+Keep the force of a requested quality in the actual input. If the brief
+calls for a menacing smile, name the menace and show how the smile holds
+while the gaze hardens. A steady gaze alone could just as easily read as
+calm. For a tag model, check the meaning and scope of the chosen terms and
+how they work together. Use the supported direct expression when available.
+Keep the model's required wording and the user's specific boundaries.
+
 For a corrective rendition, state the selected replacement or remaining quality
 before refining its boundaries. Carry its necessary premises and preserved
 meaning from the selected baseline and assigned references. Build the main
@@ -445,6 +452,14 @@ need stronger or weaker influence. Select the meaningful concept or related
 group being adjusted; surrounding concepts can retain normal influence. A
 flat list of relevant terms can lose the main attraction even when each term
 is individually appropriate.
+
+Read the combined effect of related terms, camera emphasis, pose and
+weights. Repeating a scale change through several of these can crowd out
+the action even when the individual terms fit. For a revision, compare
+the complete wording to the baseline. Identify the contribution of each
+change, including any newly exposed area or change in viewpoint. Keep
+the choices that realize the requested difference and its physical
+consequences. Give separate subjects their own shapes and actions.
 
 Make this an authoring decision from the first input and revisit it against the
 actual images. A clearly defined character feature that remains weak can need
@@ -509,6 +524,13 @@ history, internal identifiers and review comments outside the model-facing
 text. When a premise is corrected, revise its direction and review criteria
 with the wording. A detailed coherent rendition and a concise coherent
 rendition are both valid; neither length supplies the missing judgment.
+
+Picture the scene from the model's actual inputs. If a milder rendition
+would satisfy the same text just as well, supply the missing visual
+distinction. If the wording now implies incompatible hand positions,
+clothing states or focal points, resolve them in one plausible moment
+while keeping the requested strength. A comparison that varies only
+one control keeps the other prompt text and settings unchanged.
 
 Inspect the exact rendition with the selected parser. Structural checks locate broken delimiters, malformed weights, invalid conditioning clauses, unsupported channels and declared length violations. The report also retains dictionary and dialect evidence for the author's reading.
 

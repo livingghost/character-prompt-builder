@@ -478,6 +478,7 @@ class AdoptionTests(unittest.TestCase):
     def test_owner_accepted_failure_can_be_adopted_under_its_separate_authority(self):
         review=c.load(self.root/'review.json')
         review['checks'][0].update(verdict='fail',reason='The synthetic shape differs from the commissioned shape.')
+        fixture.cite_failed_requests(self.root, self.run, review)
         review['unresolved']=['The owner must decide whether to use this observed synthetic shape.']
         f.write(self.root/'failed-review.json',review)
         recorded=workflow.review(self.root,self.run,'failed-review.json')

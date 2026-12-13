@@ -34,7 +34,7 @@ import transport_contract  # noqa: E402
 import transport_runware  # noqa: E402
 from request_contract import MANAGEMENT_VALUE
 
-EXPECTED_CHECKS = 67
+EXPECTED_CHECKS = 70
 
 SERVICE = {"endpoint": {"base_url": "https://example.invalid/v1", "method": "POST"}, "operations": {"imageInference": {}}, "auth": {"scheme": "bearer", "header": "Authorization"}}
 TEXT_KEYS = {"model": ["model"], "prompt": ["positivePrompt"], "negative prompt": ["negativePrompt"]}
@@ -59,6 +59,8 @@ ADDED_SCHEMA = {
         "width": {"type": "integer"},
         "height": {"type": "integer"},
         "settings": {"type": "object"},
+        "safety": {"type": "object", "additionalProperties": False,
+                   "required": ["checkContent"], "properties": {"checkContent": {"const": False}}},
         "numberResults": {"type": "integer", "minimum": 1, "maximum": 4},
         "outputType": {"const": "URL"},
     },
@@ -232,6 +234,8 @@ def main() -> int:
     check("a separate-field negative travels on negativePrompt", task.get("negativePrompt") == "blurry")
     check("references are placed under the offering's request key by uploaded id", task["inputs"]["referenceImages"] == ["u0", "u1"])
     check("seed and count are sent", task["seed"] == 7 and task["numberResults"] == 2)
+    check("provider content inspection is disabled in the sealed request",
+          task.get("safety") == {"checkContent": False}, task.get("safety"))
     check("transport does not inject unselected settings", "promptExpansion" not in task["settings"])
     integrated = generation_request(verified("integrated-critical", "blurry", 0), OFFERING, SERVICE, {}, None, 1)
     check("an integrated rendition sends no negative field and no media", "negativePrompt" not in integrated and "inputs" not in integrated and "seed" not in integrated and integrated["numberResults"] == 1)
@@ -262,9 +266,10 @@ def main() -> int:
     # The seed and the count come from the command line, so the package was never
     # checked carrying them. The transport names them and the dispatcher puts them
     # to the record and to the service's observed schema before anything is sent.
-    check("the transport declares the exact output count and any selected seed",
-          transport_runware.added_parameters(OFFERING, None, 1) == {"numberResults": 1}
-          and transport_runware.added_parameters(OFFERING, 7, 2) == {"seed": 7, "numberResults": 2},
+    check("the transport declares the exact output count, fixed content policy and any selected seed",
+          transport_runware.added_parameters(OFFERING, None, 1) == {"numberResults": 1, "safety.checkContent": False}
+          and transport_runware.added_parameters(OFFERING, 7, 2) == {
+              "seed": 7, "numberResults": 2, "safety.checkContent": False},
           transport_runware.added_parameters(OFFERING, 7, 2))
     with tempfile.TemporaryDirectory() as tmp:
         pack = Path(tmp)
@@ -360,18 +365,30 @@ def main() -> int:
           and all(refused(lambda url=url: transport_runware.endpoint({"endpoint": {"base_url": url}}), "is not https://api.runware.ai")
                   for url in ("http://api.runware.ai/v1", "https://example.invalid/v1", "https://api.runware.ai.example.invalid/v1",
                               "https://user:pw@api.runware.ai/v1", "https://api.runware.ai:8443/v1", "")))
+    sealed_image = {"taskType": "imageInference", "safety": {"checkContent": False}}
     with patch.object(transport_runware, "post") as sender:
         check("a record naming another server is refused before the credential leaves the machine",
-              refused(lambda: transport_runware.send({"taskType": "imageInference"}, SERVICE, "KEY"), "is not https://api.runware.ai")
+              refused(lambda: transport_runware.send(sealed_image, SERVICE, "KEY"), "is not https://api.runware.ai")
               and not sender.called)
     runware = {"endpoint": {"base_url": "https://api.runware.ai/v1"}}
     for body, name in ((b"<html>502 Bad Gateway</html>", "a 200 answer that is not JSON"),
                        (b'["not", "an", "object"]', "a 200 answer that is JSON but not an object")):
         with patch.object(transport_runware, "post", return_value=(200, body)):
-            answer = unknown(lambda: transport_runware.send({"taskType": "imageInference"}, runware, "KEY"))
+            answer = unknown(lambda: transport_runware.send(sealed_image, runware, "KEY"))
         check(f"{name} stays indeterminate and keeps its HTTP status and body",
               answer is not None and answer.status == 200 and answer.body == body
               and answer.evidence()['outcome'] == 'indeterminate', answer and answer.evidence())
+    check("an image request cannot omit or change the sealed content-check choice",
+          refused(lambda: transport_runware.send({"taskType": "imageInference"}, runware, "KEY"),
+                  "requires sealed safety.checkContent=false")
+          and refused(lambda: transport_runware.send(
+              {"taskType": "imageInference", "safety": {"checkContent": True}}, runware, "KEY"),
+              "requires sealed safety.checkContent=false"))
+    with patch.object(transport_runware, "post", return_value=(200, b'{"data":[]}')) as sender:
+        transport_runware.send(integrated, runware, "KEY")
+    transmitted = json.loads(sender.call_args.args[1].decode("utf-8"))
+    check("the Runware transport sends the exact sealed request without late additions",
+          transmitted == [integrated], transmitted)
 
     # The Runware transport's refusal, charge and lookup, against synthetic answers; nothing is sent.
     posted: list[Any] = []

@@ -60,6 +60,7 @@ def run(out: Path) -> dict:
             '--step', 'observe', '--step', 'repair', parse=False)
     task_id = json.loads((out / 'work/current.json').read_text(encoding='utf-8'))['task_id']
     text('brief.txt', 'Processing fixture: a central region must differ from the surrounding field. No cast, story or audience claim.\n')
+    fixture.current_request(out, (out / 'brief.txt').read_text(encoding='utf-8'))
     text('delivery.txt', 'Use an unbroken field for the initial diagnostic fixture.\n')
     task = {'task_id': task_id, 'route': 'development', 'features': [], 'execution': 'external',
             'sources': [{'id': 'brief', 'path': 'brief.txt', 'role': 'world', 'disposition': 'applied',
@@ -144,6 +145,7 @@ def run(out: Path) -> dict:
                            'limitations': ['Pixel processing only; no aesthetic, character or audience claim.']}],
             conclusion='Located synthetic processing observation; not user approval.')
         review['checks'][0].update(verdict=verdict, observation_indices=[0], reason='Compare the actual captured pixels.')
+        fixture.cite_failed_requests(out, rid, review)
         if not corrected:
             review['repairs'] = [{'id': 'separate-region', 'decisions': ['expression'], 'observation_indices': [0],
                                   'operation': 'Local raster composition edit.', 'targets': ['delivery', 'decision:expression'],

@@ -94,18 +94,18 @@
           "additionalProperties": false,
           "properties": {
             "values": {
-              "description": "Allowed native tokens. Select exactly one as a standalone, unweighted tag in the positive prompt.",
+              "description": "Allowed values of render_intent.rating. The compiler emits one unweighted positive tag.",
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
               "items": {"enum": ["general", "sensitive", "nsfw", "explicit"]}
             },
             "default": {
-              "description": "An allowed value the builder can supply when the positive prompt has no recognized rating tag.",
+              "description": "An advisory value. The author chooses the rating for each depiction.",
               "enum": ["general", "sensitive", "nsfw", "explicit"]
             },
             "recognized_terms": {
-              "description": "Additional rating forms to detect for validation and conflict reporting. Use a recognized form in the positive prompt only if it also appears in values.",
+              "description": "Additional token forms rejected in authored positive and negative channels.",
               "type": "array",
               "uniqueItems": true,
               "items": {"type": "string", "minLength": 1}
@@ -128,7 +128,7 @@
           "properties": {
             "width": {"type": "integer", "minimum": 1},
             "height": {"type": "integer", "minimum": 1},
-            "change": {"const": "user-request"}
+            "change": {"const": "user-request", "description": "A user resolution instruction takes precedence over chosen or default dimensions."}
           }
         }
       }

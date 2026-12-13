@@ -337,7 +337,7 @@ class DocumentationContractSmokeTest(unittest.TestCase):
             self.assertIn(command, run.stdout)
 
         gate = skill.partition("## Artifact-bearing production gate")[2].partition("\n## ")[0]
-        route_command = "`python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`"
+        route_command = "`python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text --page-bytes auto --reading-context ID`"
         self.assertIn(route_command, gate)
         self.assertEqual(1, skill.count(route_command))
         for marker in ("--choices", "actions.continue", "reading.record", "--fresh-context",

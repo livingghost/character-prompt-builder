@@ -78,8 +78,8 @@ for conversational results; use Studio for requested saving or execution.
 
 Read the `definition` selection before forming a new character's first proposal.
 Show the character's appeal and action in a brief provisional direction. Apply
-Production direction's framing procedure: let the character occupy most of the
-image and choose its crop from the pose and action. Read before later decisions.
+Production direction's framing procedure: choose the view that best conveys
+the intended encounter and judge that result. Read before later decisions.
 Proceed within existing delegation.
 
 ## Choose rendering and inspect model controls
@@ -183,25 +183,22 @@ indexes every required section and reason for the complete operation, execution
 and destination contract. Expand whole-source sections with
 `--snapshot ID --index-source SELECTOR`; navigation delivers no body.
 `selection_reason_ids` resolve in shared `selection_reasons`.
-Run the stage's reading action once and read the original sections in its output.
-It uses `--all --view text`. Set a page or host byte limit for paged text.
-The low-level reader defaults to JSON pages. Its index lists the source scope.
-Studio keeps the selection and delivery positions for resuming the work.
-Use `--response-dir DIRECTORY` with text view to export a JSON response explicitly.
-The index provides source selection reasons and alternate actions.
-Read each `body` segment; follow `actions.continue` within a section and
-`actions.next` for remaining material. Retain `reading.record`; a null
-continuation alone does not establish completion.
-Begin with `plan --fresh-context`, `advance --fresh-context` or
-`--fresh-context` on the current phase. Follow returned stage, repair and
-reading actions. Supply the live `--reading-context` ID for independent phase
-commands. The reader
-selects complete current-context readings, delivers missing or changed sections
-and issues the current scope's record. Generated draft actions use
-`--bind-choices` to attach it to the exact unchanged draft. Concurrent edits
-return that owner's inspection action and keep the completed delivery and edits.
-Low-level reads may use explicit `context_reuse.arguments`; prior records retain
-their original scopes. After compaction or a handoff, use
+Read each page of the stage's `--all --view text --page-bytes auto` action.
+Follow `next_action` until `reading` is present. Cap the source bytes with
+`--host-page-bytes N`. Add `--response-dir DIRECTORY` to export JSON.
+Low-level reads default to JSON pages. The index lists sources, reasons and
+actions. Read each `body`. Follow `actions.continue` within sections and
+`actions.next` for the rest. Completion requires `reading.record`.
+Studio retains selection and progress.
+
+Without an ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` start a new
+context. Follow returned actions. Pass `--reading-context ID` on independent
+commands in the same context. The reader reuses matching complete readings,
+delivers missing or changed sections and issues the current scope's record.
+Draft actions use `--bind-choices` on the exact unchanged draft. Concurrent edits
+return its inspection action and preserve edits and delivery. Low-level reads
+may use `context_reuse.arguments`. Prior records retain their original scopes.
+After compaction or a handoff, use
 `inspect-inputs --root STUDIO --choices FILE --fresh-context` and follow its
 reading action. Use the new ID and read the complete applicable bodies. Completed
 decisions remain source content; revisit them when their applicability changes.

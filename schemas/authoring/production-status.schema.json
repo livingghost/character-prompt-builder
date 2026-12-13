@@ -416,6 +416,11 @@
       ],
       "additionalProperties": false
     },
+    "logs_action": {
+      "$ref": "#/$defs/next_action",
+      "type": "object",
+      "properties": {"command": {"const": "logs"}}
+    },
     "next_action": {
       "anyOf": [
         {
@@ -1209,11 +1214,8 @@
             "null"
           ]
         },
-        "logs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "logs_action": {
+          "$ref": "#/$defs/logs_action"
         },
         "next_action": {
           "$ref": "#/$defs/next_action"
@@ -1285,7 +1287,7 @@
         "settlement_open",
         "execution",
         "journal",
-        "logs",
+        "logs_action",
         "next_action"
       ],
       "additionalProperties": false
@@ -1307,11 +1309,8 @@
           },
           "minItems": 1
         },
-        "logs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "logs_action": {
+          "$ref": "#/$defs/logs_action"
         },
         "next_action": {
           "$ref": "#/$defs/next_action"
@@ -1321,7 +1320,7 @@
         "run",
         "integrity",
         "diagnostics",
-        "logs",
+        "logs_action",
         "next_action"
       ],
       "additionalProperties": false

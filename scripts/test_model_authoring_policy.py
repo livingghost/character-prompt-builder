@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 import execution_contract as c
@@ -55,10 +54,15 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         self.assertEqual(policy.bound_parameters(bound, {'CFGScale': 6.5, 'steps': 38})['CFGScale'], 6.5)
         with self.assertRaisesRegex(ValueError, 'must include model authoring controls'):
             policy.bound_parameters(bound, {'steps': 30}, require_present=True)
-        with self.assertRaisesRegex(ValueError, 'differs from the model default'):
+        for width, height in ((832, 1216), (1216, 832), (1024, 1024)):
+            values = {'width': width, 'height': height}
+            exact = policy.bound_parameters(bound, values)
+            self.assertEqual(exact, {**values, 'CFGScale': 6, 'steps': 30})
+            self.assertEqual(policy.bound_parameters(bound, exact, require_present=True), exact)
+        with self.assertRaisesRegex(ValueError, 'width and height together'):
             policy.bound_parameters(bound, {'height': 1216})
 
-    def test_geometry_requires_actual_acquired_request(self):
+    def test_user_size_requires_actual_acquired_request_and_exact_dimensions(self):
         resolution = {'quote': 'Use 832 by 1216 pixels.', 'width': 832, 'height': 1216}
         bound = policy.binding(selection(), offering(), resolution=resolution)
         with self.assertRaisesRegex(ValueError, 'acquired user request'):
@@ -70,27 +74,73 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exact requested dimensions'):
             policy.bound_parameters(bound, {'width': 880}, resolution=resolution)
 
-    def test_rating_default_choices_and_conflicts(self):
-        rules = selection()['policy']
-        text, choice = policy.rating('solo, mechanic', rules, syntax='sdEmbeds', add_default=True)
-        self.assertEqual((text, choice), ('general, solo, mechanic', 'general'))
-        for choice in rules['content_rating']['values']:
-            original = choice + ', solo, mechanic'
-            self.assertEqual(policy.rating(original, rules, syntax='literal'), (original, choice))
-        for text in ('general, sensitive, solo', '(general:1.1), solo', 'questionable, solo'):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                policy.rating(text, rules, syntax='sdEmbeds',
-                    dialect={'rating_terms': ['general', 'sensitive', 'questionable', 'explicit']})
+    def test_rating_requires_an_exact_model_choice_without_a_default(self):
+        chosen = selection()
+        rules = chosen['policy']['content_rating']
+        for default in rules['values']:
+            rules['default'] = default
+            for intent in (None, {}, {'rating': 'questionable'}, {'rating': ['general']}, {'rating': ' General '}):
+                with self.subTest(default=default, intent=intent), self.assertRaises(ProductionError) as refused:
+                    policy.rating_choice(chosen, intent)
+                repair = refused.exception.diagnostic.as_dict()
+                self.assertEqual(repair['pointer'], '/rating')
+                self.assertEqual(repair['actual'], [intent['rating']] if intent else [])
+                self.assertEqual(repair['expected'], rules['values'])
+                self.assertIn('render_intent.rating', repair['required_action'])
+        self.assertIsNone(policy.rating_choice(None, {}))
+        with self.assertRaisesRegex(ValueError, 'no content rating control'):
+            policy.rating_choice(None, {'rating': 'general'})
 
-    def test_owner_declared_rating_forms_are_not_kept_beside_an_inserted_default(self):
-        rules = selection()['policy']
-        rules['content_rating']['recognized_terms'] = ['rating: general', 'rating: sensitive']
-        for text in ('rating: general, solo', 'general, rating: general, solo',
-                     'rating: sensitive, solo'):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                policy.rating(text, rules, syntax='sdEmbeds', add_default=True)
-        self.assertEqual(policy.rating('general, solo', rules, syntax='sdEmbeds', add_default=True),
-                         ('general, solo', 'general'))
+    def test_controls_survive_recommendation_merge_and_preserve_authored_text(self):
+        from generation_payload_builder import prepare_text_transports
+        chosen = selection()
+        record = {'recommended_positive_prompt': 'fine detail, clear lines',
+                  'recommended_negative_prompt': 'lowres', 'recommendation_merge_mode': 'tag-list',
+                  'negative_transport_mode': 'separate-field', 'supports_negative_prompt': True}
+        for choice in chosen['policy']['content_rating']['values']:
+            for prefix in ('', 'fine detail, clear lines, '):
+                intent = {'rating': choice}
+                channels = {'prompt': {'text': prefix + 'solo, mechanic'},
+                            'negative_prompt': {'text': 'extra arms'},
+                            'integrated_prompt': {'text': 'solo, mechanic, oily apron'},
+                            'native_negative': {'text': ''}}
+                original = copy.deepcopy(channels)
+                rendered = policy.render_channels(channels, chosen, intent, syntax='sdEmbeds',
+                    recommended_positive=record['recommended_positive_prompt'])
+                self.assertEqual(channels, original)
+                self.assertEqual(rendered['integrated_prompt'], choice + ', solo, mechanic, oily apron')
+                result = prepare_text_transports(model_id='synthetic', model_record=record,
+                    weighting_syntax='sdEmbeds', **rendered)
+                self.assertEqual(result['selected_prompt'], 'fine detail, clear lines, ' + choice + ', solo, mechanic')
+                self.assertEqual(result['selected_negative'], 'lowres, extra arms')
+                self.assertEqual(policy.verify_rating(result['selected_prompt'], result['selected_negative'],
+                                                      chosen, intent, syntax='sdEmbeds'), choice)
+
+    def test_exact_rating_forms_in_any_source_are_conflicts(self):
+        chosen = selection()
+        chosen['policy']['content_rating']['recognized_terms'] = ['rating: general', 'rating: sensitive']
+        for name in ('prompt', 'integrated_prompt', 'negative_prompt', 'native_negative'):
+            for text in ('general', 'general, sensitive', '(explicit:0.7)', 'NSFW', 'questionable',
+                         'rating: general', 'rating: sensitive'):
+                with self.subTest(name=name, text=text), self.assertRaises(ProductionError) as refused:
+                    policy.render_channels({name: {'text': text}}, chosen, {'rating': 'general'},
+                        syntax='sdEmbeds', dialect={'rating_terms': ['questionable']},
+                        sources={name: {'file': name + '.txt'}})
+                repair = refused.exception.diagnostic.as_dict()
+                self.assertEqual(repair['file'], name + '.txt')
+                self.assertTrue(repair['actual'])
+                self.assertIn(name, repair['message'])
+        neutral = {'prompt': {'text': 'general store, sensitive eyes'}, 'negative_prompt': {'text': 'extra arms'}}
+        self.assertEqual(policy.render_channels(neutral, chosen, {'rating': 'nsfw'}, syntax='literal'),
+                         {'prompt': 'nsfw, general store, sensitive eyes', 'negative_prompt': 'extra arms'})
+        self.assertEqual(policy.render_channels({'prompt': {'text': 'general'}}, None, {}, syntax='literal'),
+                         {'prompt': 'general'})
+
+    def test_final_rating_must_match_after_all_transports(self):
+        for text, negative in (('solo', ''), ('nsfw, solo', ''), ('general, general', ''),
+                               ('(general:1.2), solo', ''), ('general, solo', 'explicit')):
+            with self.subTest(text=text, negative=negative), self.assertRaises(ProductionError):
+                policy.verify_rating(text, negative, selection(), {'rating': 'general'}, syntax='sdEmbeds')
 
     def test_model_card_distinguishes_native_ratings_from_recognized_alternates(self):
         from render_contract_lib import model_card
@@ -105,14 +155,16 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
                                    model_space=lambda model: '@pack/synthetic')
         published = model_card(model, readiness={}, authoring_source=resource)['authoring_policy']
         self.assertEqual(published['policy'], chosen['policy'])
-        self.assertIn('`general`, `sensitive` as a standalone, unweighted tag', published['rating_guidance'])
-        self.assertIn('recognized_terms detect alternate forms and conflicts', published['rating_guidance'])
+        self.assertIn('`general`, `sensitive`', published['rating_guidance'])
+        self.assertIn('render_intent.rating', published['rating_guidance'])
         self.assertNotIn('rating: general', published['rating_guidance'])
+        self.assertIn('width and height together', published['resolution_guidance'])
 
     def test_external_rating_repair_names_the_authored_positive_source_and_native_values(self):
         chosen = selection()
         chosen['policy']['content_rating']['recognized_terms'] = ['rating: general']
         external = {'authoring_policy': policy.binding(chosen, offering()),
+                    'render_intent': {'rating': 'sensitive'}, 'file': 'request.json',
                     'prompt_field': ['positivePrompt'], 'negative_field': ['negativePrompt'],
                     'prompt_syntax': {'default': 'sdEmbeds', 'control': None}, 'reference_fields': []}
         model = {'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
@@ -126,7 +178,7 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
              '/source~1prompt/positive~0candidate'),
         ):
             with self.subTest(source=source):
-                with self.assertRaisesRegex(ProductionError, 'select one unweighted content rating') as refused:
+                with self.assertRaisesRegex(ProductionError, 'prompt contains a rating tag') as refused:
                     image_input.resolve_request_text(plan, external, request, prompt='rating: general, solo',
                                                      prompt_source=source)
                 repair = refused.exception.diagnostic.as_dict()
@@ -134,10 +186,14 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
                                  ('INPUT_CONSISTENCY_ERROR', source['file'], pointer))
                 self.assertEqual(repair['actual'], ['rating: general'])
                 self.assertEqual(repair['expected'], ['general', 'sensitive', 'nsfw', 'explicit'])
-                self.assertIn('Use exactly one of `general`, `sensitive`, `nsfw`, `explicit`', repair['required_action'])
-                self.assertIn('standalone, unweighted tag in the positive prompt', repair['required_action'])
-        accepted, _ = image_input.resolve_request_text(plan, external, request, prompt='general, solo')
-        self.assertEqual(accepted, {**request, 'positivePrompt': 'general, solo'})
+                self.assertIn('render_intent.rating', repair['required_action'])
+        with self.assertRaisesRegex(ProductionError, 'negative_prompt') as refused:
+            image_input.resolve_request_text(plan, external, request, prompt='solo')
+        repair = refused.exception.diagnostic.as_dict()
+        self.assertEqual((repair['file'], repair['pointer']), ('request.json', '/negativePrompt'))
+        accepted, _ = image_input.resolve_request_text(plan, external, {**request, 'negativePrompt': 'lowres'},
+                                                      prompt='solo')
+        self.assertEqual(accepted, {**request, 'positivePrompt': 'sensitive, solo', 'negativePrompt': 'lowres'})
         self.assertEqual(request['positivePrompt'], 'Unused native draft slot.')
 
     def test_external_resolution_binds_rating_to_original_delivery(self):
@@ -146,13 +202,22 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         model = {'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
                  'prompt_dialect': 'test-family'}
         plan = {'model': model, 'references': []}
-        exact, rendered = image_input.resolve_request_text(plan, external, {'positivePrompt': 'solo'})
-        self.assertEqual(exact['positivePrompt'], 'general, solo')
-        self.assertEqual(rendered['channels']['prompt']['source_text'], 'solo')
+        original = {'positivePrompt': 'solo'}
+        with self.assertRaisesRegex(ProductionError, 'render_intent.rating'):
+            image_input.resolve_request_text(plan, external, original, prompt_source={'file': 'prompt.txt'})
+        self.assertEqual(original, {'positivePrompt': 'solo'})
+        external['render_intent'] = {'rating': 'nsfw'}
+        prompt = 'solo, mechanic'
+        exact, rendered = image_input.resolve_request_text(plan, external, original, prompt=prompt)
+        self.assertEqual(exact['positivePrompt'], 'nsfw, ' + prompt)
+        self.assertEqual(rendered['channels']['prompt']['source_text'], prompt)
         external['reference_text'] = rendered
-        self.assertEqual(image_input.resolve_request_text(plan, external, exact, prompt='solo'), (exact, rendered))
+        self.assertEqual(image_input.resolve_request_text(plan, external, exact, prompt=prompt), (exact, rendered))
         with self.assertRaisesRegex(ValueError, 'consumed reference source'):
             image_input.resolve_request_text(plan, external, {'positivePrompt': 'sensitive, solo'})
+        external['render_intent']['rating'] = 'general'
+        with self.assertRaisesRegex(ValueError, 'consumed reference source'):
+            image_input.resolve_request_text(plan, external, exact)
 
 
 

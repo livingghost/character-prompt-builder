@@ -69,6 +69,9 @@ An argument error's final record carries `INPUT_ARGUMENT_INVALID`.
 
 ## Logs and formal records
 
+For a run's operation history use its `logs_action` from `status`, or run
+`python scripts/production_workflow.py logs --root STUDIO --run RUN`.
+Status leaves the list and count of operations to this explicit inspection.
 Logs cannot reconstruct the authoritative execution state.
 Inspect the committed Production claim and result records before resuming any external operation.
 A failed auxiliary log never invalidates results already saved.

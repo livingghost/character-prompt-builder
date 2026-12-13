@@ -48,6 +48,74 @@ class ExpressionAuthoringTests(unittest.TestCase):
         self.validate()
         self.assertIn('looks happy', json.dumps(production_plan.consumer(self.task['direction'])))
 
+    def test_a_retained_excerpt_uses_the_applied_commission_only(self):
+        import authoring_work
+        import production_authoring_work as work
+        import production_operations as operations
+        import execution_contract as c
+        previous = 'The expression should be happy.'
+        later = 'Only change the coat.'
+        record = authoring_work.acquire_source(previous, origin={'kind': 'current-request'})
+        ident = 'request:' + record['sha256']
+        basis = authoring_work.begin_work(operation='compose', request=previous, sources={ident: record})['basis']
+        self.task['criteria'][0]['origin']['quote'] = 'happy'
+        choices, files, _ = work.project(basis, {'authoring': {'task': self.task, 'source_files': {}}}, '.')
+        self.task = choices['authoring']['task']
+        for request in (later, 'Keep that direction and add a scarf.'):
+            baseline = {'task': self.task, 'delivery': 'Synthetic portrait.', 'documents': {}}
+            self.task, files = work.amend_task(basis, baseline=baseline, task=self.task, request=request,
+                delivery=baseline['delivery'], documents={}, read_source=files.__getitem__, out_dir='.')
+            basis = c.decode(files['work-basis.json'])
+            self.assertEqual(work.request_quote_diagnostics(basis, self.task), [])
+        bound = operations._request_checks(self.task, c.encoded(basis))
+        self.assertEqual(bound['requests'][0]['evidence'], 'task-source:' + ident)
+        self.assertEqual(bound['unquoted'], [])
+        basis['applications'].clear()
+        errors = work.request_quote_diagnostics(basis, self.task, criteria_pointer='/task_changes/criteria')
+        self.assertEqual(errors[0]['pointer'], '/task_changes/criteria/0/origin/quote')
+        self.assertEqual(errors[0]['code'], 'UNAUTHORIZED_REQUIREMENT_PROMOTION')
+
+    def test_a_changed_request_never_guesses_an_unquoted_criterion_source(self):
+        import authoring_work
+        import production_authoring_work as work
+        import production_operations as operations
+        import execution_contract as c
+        previous = 'The expression should be happy.'
+        later = 'Only change the coat.'
+        record = authoring_work.acquire_source(previous, origin={'kind': 'current-request'})
+        old_id = 'request:' + record['sha256']
+        basis = authoring_work.begin_work(operation='compose', request=previous, sources={old_id: record})['basis']
+        choices, files, _ = work.project(basis, {'authoring': {'task': self.task, 'source_files': {}}}, '.')
+        baseline = {'task': choices['authoring']['task'], 'delivery': 'Synthetic portrait.', 'documents': {}}
+        self.task, files = work.amend_task(basis, baseline=baseline, task=baseline['task'], request=later,
+            delivery=baseline['delivery'], documents={}, read_source=files.__getitem__, out_dir='.')
+        basis = c.decode(files['work-basis.json'])
+        requests = work.applied_requests(basis)
+        new_id = 'request:' + c.digest(later.encode('utf-8'))
+        self.assertEqual(set(requests), {old_id, new_id})
+        comparison = operations._request_checks(self.task, c.encoded(basis))
+        self.assertEqual({row['evidence'] for row in comparison['requests']},
+                         {'task-source:' + old_id, 'task-source:' + new_id})
+        self.assertTrue(all(row['criteria'] == ['happy'] for row in comparison['requests']))
+        self.assertEqual(comparison['unquoted'], ['happy'])
+        self.assertEqual(work.request_quote_diagnostics(basis, self.task), [])
+        for quote, expected in (('happy', old_id), ('coat', new_id)):
+            with self.subTest(quote=quote):
+                self.task['criteria'][0]['origin']['quote'] = quote
+                self.assertEqual(work.request_quote_diagnostics(basis, self.task), [])
+                comparison = operations._request_checks(self.task, c.encoded(basis))
+                self.assertEqual(comparison['requests'][0]['evidence'], 'task-source:' + expected)
+
+    def test_an_excerpt_cannot_resolve_the_meaning_of_the_whole_instruction(self):
+        import production_operations as operations
+        import execution_contract as c
+        self.task['criteria'][0]['origin']['quote'] = 'happy'
+        request = 'A happy look is optional. The essential impression is relief.'
+        comparison = operations._request_checks(self.task, c.encoded({'request': request, 'applications': {}}))
+        self.assertEqual(comparison['requests'][0]['preview'], request)
+        self.assertIn('happy', comparison['requests'][0]['criteria'])
+        self.assertNotIn('verdict', comparison)
+
     def test_agent_ear_choice_is_advisory_without_new_approval(self):
         criterion = self.task['criteria'][0]
         criterion.update(text='The selected ears point upright.', origin={'kind': 'agent-realization', 'decision': 'expression'})
@@ -185,6 +253,8 @@ class ExpressionAuthoringTests(unittest.TestCase):
     def test_editable_schema_accepts_the_same_owned_criteria_contract(self):
         from state_protocol import validate_against_schema
         schema = {'$ref': 'authoring/production-input-draft.schema.json#/$defs/draftCriterion'}
+        self.assertEqual(validate_against_schema(self.task['criteria'][0], schema), [])
+        self.task['criteria'][0]['origin']['quote'] = 'happy'
         self.assertEqual(validate_against_schema(self.task['criteria'][0], schema), [])
         self.task['criteria'][0]['origin']['kind'] = 'invented-authority'
         self.assertTrue(validate_against_schema(self.task['criteria'][0], schema))

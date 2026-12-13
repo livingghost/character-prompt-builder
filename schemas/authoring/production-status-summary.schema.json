@@ -34,10 +34,11 @@
           "authorization_requirements": {"anyOf": [
             {"type": "null"}, {"$ref": "#/$defs/authorization_requirements"}
           ]},
+          "logs_action": {"$ref": "authoring/production-status.schema.json#/$defs/logs_action"},
           "next_action": {"$ref": "#/$defs/next_action"},
           "details_action": {"$ref": "authoring/production-status.schema.json#/$defs/next_action"}
         },
-        "required": ["run", "integrity", "next_action", "details_action"]
+        "required": ["run", "integrity", "logs_action", "next_action", "details_action"]
       }
     },
     "diagnostics": {"type": "array", "items": {"type": "object"}},

@@ -210,6 +210,11 @@
                 "properties": {
                   "kind": {
                     "const": "user-request"
+                  },
+                  "quote": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional exact excerpt locating one applicable request. Without it, all applicable requests remain available for review. Keep the author's interpretation in the criterion. A matching excerpt alone cannot establish a requirement."
                   }
                 },
                 "required": [

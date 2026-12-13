@@ -457,15 +457,73 @@ Parameter contracts keep their own immutable interface controls; preference chan
 
 ## Declare controls by operation
 
-Read any `authoring_policy` from the selected model card before composing. Use
-one standalone, unweighted positive rating tag from `content_rating.values`.
-`content_rating.recognized_terms` identifies additional forms for validation
-and conflict reporting. Use the exact model's rating spelling when a
-dictionary also lists a site metatag. For example, when the policy lists
-`general` as a value and detects `rating: general` as an alternate form, the
-positive prompt uses `general` for the general rating. If preparation flags a
-rating, edit the named positive prompt source, recheck vocabulary against the
-exact positive and negative text, and prepare the same draft again.
+Read the selected model card's `authoring_policy` before composing. When it
+declares `content_rating`, set `render_intent.rating` once per picture to an
+exact member of `content_rating.values`. The default is advisory. Leave this
+field out for models without that policy. A dictionary or family guide may
+list other labels or describe ratings in a negative prompt. The selected
+model's control determines the input for this operation.
+
+For example, for a model that lists `sensitive`, a text-to-image intent can be
+`{"artifact_type": "render-intent", "execution_mode": "text-to-image", "rating": "sensitive"}`.
+`python scripts/render_contract.py intent --mode text-to-image --rating sensitive`
+writes that structure. Choose the value from the actual model card. Preparation
+checks the choice against the model. Edit the intent already in use to retain
+the other choices.
+
+Write the picture and search its vocabulary without rating tags. Preparation
+checks positive, integrated, negative and native negative sources for declared
+rating terms, including `recognized_terms`, dialect alternatives and weighted
+forms. Remove a reported rating from its source and recheck any changed
+wording. The compiler preserves the authored text, inserts the chosen
+unweighted tag in the positive request and checks the final model text.
+For instance, the source `solo, mechanic` with that intent yields
+`sensitive, solo, mechanic` before any model recommendations. Inspect the
+actual preview. The service receives its normal prompt and native controls.
+
+Keep the model's recommended negative text under its existing rules. Ground
+each extra exclusion in this picture's brief, an applicable source, model
+evidence or an observed defect. A rating or a batch's previous negative
+list supplies no new visual boundary. Check that the combined negative
+preserves the requested action, anatomy, exposure and degree of emphasis.
+
+Choose the rating for each picture from the depicted content and the selected
+model's definitions. Consider what the pose, clothing, contact, emphasis and
+context communicate together. The same character can greet someone in the
+rain or pose suggestively in a wet shirt. The build and clothing alone cannot
+decide the rating. Name the requested action and visible details directly.
+Check the choice again when the depiction changes and for each item in a
+batch. Keep submission authority separate
+from this decision.
+
+Apply a request for a stronger or milder portrayal to the scene before
+classifying it. For example, a quiet everyday action can also be an
+intentionally erotic display. Identify what changes for the viewer
+relative to the source, including the degree of invitation, contact or
+exposure that fits the request. A permission gives the author an option.
+An instruction to change the effect calls for a visible difference. Keep
+both in scope when they occur together. A character can remain dressed
+when that realizes the intended effect. Where the brief calls for visible
+nudity, name the actual state of dress and what is visible.
+
+If the model lists values without definitions, use the available evidence
+and explain consequential judgment calls briefly in the working direction.
+The order of listed options supplies no decision rule. Do not invent a
+threshold, such as a particular act being required, or attribute your
+interpretation to the model. Keep the decision local to this image.
+
+A rating selects a model input. It cannot tell the model which gesture,
+contact or visible area carries the intended emphasis. For a requested
+change in intensity, say which detail changes and what the viewer should
+see, including the requested degree of coverage or exposure. Retain the
+scene and character unless the change affects them. An agent's earlier
+choice of rating carries no authority over a revised request.
+
+Inspect the returned depiction separately. If the result leaves the cause
+unclear and comparison is authorized, hold the seed, dimensions and other
+inputs steady and vary just the suspected wording or just the rating.
+Keep the original and identify what changed in the pictures. One comparison
+only supports a finding about those inputs.
 
 The policy also lists the default rating, control values, recommended ranges,
 primary resolution and exact-approval requirement. The stated ranges guide
@@ -473,15 +531,19 @@ selection within the provider's actual supported control schemas. Inspect the
 final rating tag, complete positive and negative, dimensions, steps, guidance
 and output count together.
 
-For a policy that ties primary resolution to the user request, keep its default
-until the actual instruction selects a change. Record `resolution_request` on
-the authored render intent with the literal `quote` and its intended `width`
-and `height` in pixels. When the user selects an aspect or delegates a supported
-size, choose suitable dimensions and identify them as the author's choice
-within that instruction. Keep the quotation unchanged; do not attribute the
-chosen numbers to the user. The builder checks the quote against the acquired
-current request. An amendment receiving a new instruction uses
-`draft-inputs --from-run RUN --operation amend --request-file REQUEST_FILE`.
+When the brief leaves size open, choose a supported width and height together
+for the intended view, subjects, action and use. Set them on the declared
+parameter paths, for example `width` and `height` in `parameters.json`.
+Omitting both uses the policy's primary resolution. Choose the frame before
+judging whether a crop, occlusion or visible extent serves the encounter.
+
+When the user specifies a size or aspect, bind that instruction with
+`resolution_request` on the render intent. Supply the literal `quote`
+and the intended `width` and `height` in pixels. Match any authored size to
+those dimensions. For an aspect or delegated choice, distinguish the
+author's dimensions from the user's words. The builder checks the quote
+against the acquired current request. An amendment receiving a new instruction
+uses `draft-inputs --from-run RUN --operation amend --request-file REQUEST_FILE`.
 The request file preserves the original requirements and the new instruction.
 
 For dispatcher work, edit the existing generation intent or its selected
@@ -491,10 +553,11 @@ Production Specification that already owns it. Use the existing
 [`acquire-source` procedure](production-authoring.md#acquire-a-production-source)
 with the current choices and source descriptor. The compiler derives
 `external_request.render_intent` from these sources; that field is not an
-editable input. A resolution-only intent needs only `artifact_type`,
-`execution_mode` and `resolution_request`. It adds no `selection`, presentation,
-rendering axes or prompt expression. Keep an existing selected treatment when
-adding the resolution instruction. `schemas/render-intent.schema.json` supplies
+editable input. For control choices alone, add `rating` or
+`resolution_request` as applicable beside `artifact_type` and `execution_mode`.
+These controls add no `selection`, presentation, rendering axes or prompt
+expression. Preserve any existing selected treatment.
+`schemas/render-intent.schema.json` supplies
 the complete public structure.
 
 For exact approval, prepare and show the complete request before obtaining the
@@ -619,6 +682,12 @@ It does not compile an execution profile or a dispatcher render contract for an 
 Only evidence-backed controls enter the request; unavailable controls remain absent.
 
 ## Preserve an image during enlargement
+
+When the requested delivery includes enlargement, plan both operations.
+Check the base dimensions and factor against the intended final size and
+the offering's supported sizes before generation. Keep the chosen crop
+and proportions. Use the selected image as the upscale source and retain
+both results. A finished base image still leaves the enlargement due.
 
 An upscale request also carries `render_intent`, with `execution_mode: upscale`.
 An operation-only declaration is sufficient when no additional rendering

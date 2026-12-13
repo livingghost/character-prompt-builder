@@ -119,7 +119,9 @@ def _reference_bindings(plan: dict, external: dict, *, prepared: dict | None = N
 
 
 def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: str | None = None,
-                         prepared: dict | None = None, prompt_source: Mapping | None = None) -> tuple[Any, dict | None]:
+                         prepared: dict | None = None, prompt_source: Mapping | None = None,
+                         vocabulary_sources: Mapping | None = None,
+                         recommended_positive: str = '') -> tuple[Any, dict | None]:
     """Resolve one editable request before inspecting its actual model text.
 
     A source request owns its literal prompt. A materialized plan retains the
@@ -145,38 +147,36 @@ def resolve_request_text(plan: dict, external: dict, request: Any, *, prompt: st
             raise ValueError('external negative prompt must be text')
         record = resolve_reference_channels(sources, rows,
             reference_mode=mode, negative_transport='separate-field')
-        actual = copy.deepcopy(request)
-        rendered = _with_model_rating(external, actual, record['channels']['prompt']['text'], prompt_source)
-        rc.put(actual, external['prompt_field'], rendered)
-        if external.get('negative_field') is not None:
-            rc.put(actual, external['negative_field'], record['channels']['negative_prompt']['text'])
-        return actual, record
-    record = validate_reference_channels(recorded, rows,
-        reference_mode=mode, negative_transport='separate-field')
-    if prompt is not None and record['channels']['prompt']['source_text'] != prompt:
-        raise ValueError('external reference input source differs from the production delivery')
+    else:
+        record = validate_reference_channels(recorded, rows,
+            reference_mode=mode, negative_transport='separate-field')
+        if prompt is not None and record['channels']['prompt']['source_text'] != prompt:
+            raise ValueError('external reference input source differs from the production delivery')
+        if any(record['channels'][name]['source_text'] for name in ('integrated_prompt', 'native_negative')):
+            raise ValueError('external reference text uses an undeclared text channel')
+    from model_authoring_policy import render_channels
+    policy = external.get('authoring_policy')
+    syntax = 'literal'
+    sources = {}
+    if policy is not None:
+        syntax = prompt_weighting.selected(request, external.get('prompt_syntax', {'default': 'literal', 'control': None}))
+        locations = vocabulary_sources or vocabulary_input_sources(external, prompt_source=prompt_source,
+            request_source={'file': external.get('file')})
+        sources = {'prompt': locations.get('prompt_sha256'), 'negative_prompt': locations.get('negative_sha256')}
+    texts = render_channels(record['channels'], policy, external.get('render_intent'), syntax=syntax,
+                            recommended_positive=recommended_positive, sources=sources)
+    actual = copy.deepcopy(request)
     for name, field in (('prompt', 'prompt_field'), ('negative_prompt', 'negative_field')):
         path = external.get(field)
-        expected = record['channels'][name]['text']
-        if name == 'prompt':
-            expected = _with_model_rating(external, request, expected, prompt_source)
+        expected = texts[name]
         if path is None:
             if expected:
                 raise ValueError('external reference text declares an absent text field')
+        elif recorded is None:
+            rc.put(actual, path, expected)
         elif rc.get(request, path) != expected:
             raise ValueError('external request text differs from its consumed reference source: ' + field)
-    if any(record['channels'][name]['source_text'] for name in ('integrated_prompt', 'native_negative')):
-        raise ValueError('external reference text uses an undeclared text channel')
-    return copy.deepcopy(request), record
-
-
-def _with_model_rating(external: dict, request: Any, prompt: str, prompt_source: Mapping | None) -> str:
-    policy = external.get('authoring_policy')
-    if policy is None:
-        return prompt
-    from model_authoring_policy import rating
-    grammar = prompt_weighting.selected(request, external.get('prompt_syntax', {'default': 'literal', 'control': None}))
-    return rating(prompt, policy['policy'], syntax=grammar, add_default=True, prompt_source=prompt_source)[0]
+    return actual, record
 
 
 def reference_bindings(plan: dict, *, base: Path | None = None) -> list[dict]:
@@ -211,36 +211,15 @@ def _matching_media_paths(value: Any, pattern: tuple, prefix: tuple = ()):
         yield from _matching_media_paths(value[pattern[0]], pattern[1:], prefix + (pattern[0],))
 
 
-def _request(plan: dict, external: dict, request: Any, *, prompt: str | None = None,
-             delivery_file: str | None = None) -> None:
-    if not isinstance(request, (dict, list)):
-        raise ValueError('external request must be one JSON object or array')
-    target = plan['model']['target']
-    if external['model_field'] is not None and rc.get(request, external['model_field']) != target['model_identifier']:
-        raise ValueError('external request substitutes the selected model identifier')
-    if external['operation_field'] is not None and rc.get(request, external['operation_field']) != target['operation']:
-        raise ValueError('external request operation differs from the selected target')
-    mode = resolve_prompt_input(plan['model'])['mode']
-    if mode == 'none':
-        if external['prompt_field'] is not None or external.get('negative_field') is not None:
-            raise ValueError('a model without a prompt surface cannot bind text fields')
-        actual_prompt = None
-    else:
-        if external['prompt_field'] is None:
-            raise ValueError('this model requires an external prompt field')
-        actual_prompt = rc.get(request, external['prompt_field'])
-        c.text(actual_prompt, 'external instruction prompt')
-        if external.get('negative_field') is not None:
-            if not isinstance(rc.get(request, external['negative_field']), str):
-                raise ValueError('external negative prompt must be text')
-        if 'prompt_syntax' in external:
-            prompt_weighting.selected(request, external['prompt_syntax'])
-    # The editable delivery owns literal source text. Its expansion has already
-    # been checked against the actual request by resolve_request_text. Compare
-    # the two source owners exactly before interpreting a differing delivery.
-    compared_prompt = (external['reference_text']['channels']['prompt']['source_text']
-                       if external.get('reference_text') is not None else actual_prompt)
-    if mode != 'none' and prompt is not None and compared_prompt != prompt:
+def check_delivery(external: dict, request: Any, prompt: str, *, delivery_file: str | None = None) -> None:
+    """Compare literal source texts independently of rendering and reference expansion."""
+    if external['prompt_field'] is None:
+        return
+    record = external.get('reference_text')
+    compared_prompt = (record['channels']['prompt']['source_text'] if record is not None
+                       else rc.get(request, external['prompt_field']))
+    c.text(compared_prompt, 'external instruction prompt')
+    if compared_prompt != prompt:
         from production_diagnostics import ProductionError
         def newlines(value):
             pairs = value.count('\r\n')
@@ -259,6 +238,30 @@ def _request(plan: dict, external: dict, request: Any, *, prompt: str | None = N
             required_action='Use build-inputs to derive the request from the single delivery source. '
                             'Exact text includes every newline; write manual delivery bytes as UTF-8 with LF, '
                             'because Windows text-mode writes may introduce CRLF.')
+
+
+def _request(plan: dict, external: dict, request: Any) -> None:
+    if not isinstance(request, (dict, list)):
+        raise ValueError('external request must be one JSON object or array')
+    target = plan['model']['target']
+    if external['model_field'] is not None and rc.get(request, external['model_field']) != target['model_identifier']:
+        raise ValueError('external request substitutes the selected model identifier')
+    if external['operation_field'] is not None and rc.get(request, external['operation_field']) != target['operation']:
+        raise ValueError('external request operation differs from the selected target')
+    mode = resolve_prompt_input(plan['model'])['mode']
+    if mode == 'none':
+        if external['prompt_field'] is not None or external.get('negative_field') is not None:
+            raise ValueError('a model without a prompt surface cannot bind text fields')
+    else:
+        if external['prompt_field'] is None:
+            raise ValueError('this model requires an external prompt field')
+        actual_prompt = rc.get(request, external['prompt_field'])
+        c.text(actual_prompt, 'external instruction prompt')
+        if external.get('negative_field') is not None:
+            if not isinstance(rc.get(request, external['negative_field']), str):
+                raise ValueError('external negative prompt must be text')
+        if 'prompt_syntax' in external:
+            prompt_weighting.selected(request, external['prompt_syntax'])
     if external['count_field'] is not None:
         actual_count = rc.get(request, external['count_field'])
         if type(actual_count) is not int or actual_count != external['count']:
@@ -446,7 +449,7 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
         intent = external.get('render_intent')
         from tag_rendering_policy import acquire_sources, require_style
         sources = acquire_sources(task, file, intent=intent) if task is not None else None
-        rating = _policy_rating(external, request, prompt, grammar, selection, prompt_source=prompt_source)
+        rating = _policy_rating(external, request, prompt, negative, grammar, selection)
         require_style(model_record, prompt=prompt, negative=negative, vocabulary=selection, syntax=grammar,
                       intent=intent, sources=sources, rating=rating,
                       exclusions=external.get('recommendation_exclusions', ()))
@@ -460,16 +463,15 @@ def _prompt_check(external: dict, request: Any, model_record: dict, file, *, tas
             **({'rendering_sources': sources} if selection is not None and sources is not None else {})}
 
 
-def _policy_rating(external: dict, request: Any, prompt: str, grammar: str, selection: dict, *,
-                   prompt_source: Mapping | None = None) -> str | None:
+def _policy_rating(external: dict, request: Any, prompt: str, negative: str,
+                   grammar: str, selection: dict) -> str | None:
     policy = external.get('authoring_policy')
     if policy is None:
         return None
-    from model_authoring_policy import bound_parameters, rating
-    resolution = (external.get('render_intent') or {}).get('resolution_request')
-    bound_parameters(policy, request, resolution=resolution, require_present=True)
-    return rating(prompt, policy['policy'], syntax=grammar, dialect=selection['dialect_guidance'],
-                  prompt_source=prompt_source)[1]
+    from model_authoring_policy import bound_parameters, verify_rating
+    intent = external.get('render_intent') or {}
+    bound_parameters(policy, request, resolution=intent.get('resolution_request'), require_present=True)
+    return verify_rating(prompt, negative, policy, intent, syntax=grammar, dialect=selection['dialect_guidance'])
 
 
 def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -> None:
@@ -521,7 +523,7 @@ def _bound_prompt_check(plan: dict, external: dict, request: Any, report: Any) -
                 or selection['unresolved'] or any(row['choice'] is None for row in selection['entries'])):
             raise ValueError('external vocabulary check differs from its bound text, model or selections')
         from tag_rendering_policy import require_style
-        rating = _policy_rating(external, request, prompt, grammar, selection)
+        rating = _policy_rating(external, request, prompt, negative, grammar, selection)
         require_style(constraints, prompt=prompt, negative=negative, vocabulary=selection, syntax=grammar,
                       intent=external.get('render_intent'), sources=report.get('rendering_sources'), rating=rating,
                       exclusions=external.get('recommendation_exclusions', ()))
@@ -671,25 +673,8 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None,
     if external is not None:
         raw = file(external['file'], external.get('sha256'))
         request = c.decode(raw)
-        request, reference_text = resolve_request_text(result, external, request, prompt_source=prompt_source)
-        adapter = None
-        if prepare_host_call:
-            from service_profile import active_service
-            from transport_contract import load, supports_host_call
-
-            profile = active_service(result['model']['target']['service'])
-            if profile is not None:
-                transport = load(profile['transport'])
-                if supports_host_call(transport):
-                    adapter = transport
-                    request = adapter.prepare_external_task(request)
-                    result['external_transport'] = profile['transport']
-        if reference_text is not None:
-            external['reference_text'] = reference_text
-        delivery = file(delivery_file).decode('utf-8') if delivery_file is not None else None
-        _request(result, external, request, prompt=delivery, delivery_file=delivery_file)
-        _offering_text_fields(external, request, offering)
-
+        if delivery_file is not None:
+            check_delivery(external, request, file(delivery_file).decode('utf-8'), delivery_file=delivery_file)
         from model_authoring_policy import binding, request_source, resolve as resolve_authoring_policy
         from render_contract_lib import validate_intent
         if 'render_intent' in external:
@@ -708,6 +693,25 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None,
             external['authoring_policy'] = expected
         elif 'authoring_policy' in external:
             raise ValueError('external authoring policy must be selected by the model record')
+        request, reference_text = resolve_request_text(result, external, request, prompt_source=prompt_source,
+            vocabulary_sources=vocabulary_sources, recommended_positive=model_record.get('recommended_positive_prompt'))
+        adapter = None
+        if prepare_host_call:
+            from service_profile import active_service
+            from transport_contract import load, supports_host_call
+
+            profile = active_service(result['model']['target']['service'])
+            if profile is not None:
+                transport = load(profile['transport'])
+                if supports_host_call(transport):
+                    adapter = transport
+                    request = adapter.prepare_external_task(request)
+                    result['external_transport'] = profile['transport']
+        if reference_text is not None:
+            external['reference_text'] = reference_text
+        _request(result, external, request)
+        _offering_text_fields(external, request, offering)
+
         if external.get('model_identity') is not None:
             evidence(external['model_identity']['evidence'])
         from production_store import stable_bytes
@@ -797,7 +801,9 @@ def validate_binding(binding: Any) -> None:
             raise ValueError('external request hash differs from the actual resolved request')
         if resolve_prompt_input(binding['model'])['mode'] != 'none' and external.get('reference_text') is None:
             raise ValueError('external input binding requires its consumed reference text')
-        resolve_request_text(binding, external, request)
+        constraints = prompt_check.get('model_constraints') if isinstance(prompt_check, dict) else None
+        resolve_request_text(binding, external, request,
+            recommended_positive=constraints.get('recommended_positive_prompt') if isinstance(constraints, dict) else '')
         _request(binding, external, request)
         external_recovery(binding)
         _bound_prompt_check(binding, external, request, prompt_check)

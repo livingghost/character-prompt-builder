@@ -66120,7 +66120,7 @@
     {
       "id": "content-rating",
       "name": "Content Rating",
-      "description": "Rating vocabulary that sets the content tier of a picture, usable in the positive or the negative.",
+      "description": "Rating vocabulary describes the content tier. For models with a content rating policy, set render_intent.rating outside both prompts. Other models may use positive or negative terms according to their own guidance.",
       "entries": [
         {
           "term": "explicit",

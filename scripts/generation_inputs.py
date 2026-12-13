@@ -138,6 +138,10 @@ class GenerationInputs:
             target=facts['target-contract'];profile=facts['execution-profile']
             intent=authored['render_intent']
             selection=owner_policy.resolve(target.model,source=authoring_source)
+            spec = (authoring_task or {}).get('generation', {}).get('production_spec')
+            owner_policy.rating_choice(selection,intent,source=(
+                {'file':spec,'pointer':['render_intent','rating']} if spec else
+                {'pointer':['generation','render_intent','rating']}))
             parameters=authored['parameters']
             binding=None
             if selection is not None:
@@ -170,6 +174,8 @@ class GenerationInputs:
         prompt_sources = {
             'prompt': {'file': task.get('delivery', {}).get('path')},
             'integrated_prompt': {'file': task.get('generation', {}).get('integrated_prompt')},
+            'negative_prompt': {'file': task.get('generation', {}).get('negative')},
+            'native_negative': {'file': task.get('generation', {}).get('native_negative')},
         }
 
         def channels():
@@ -177,18 +183,15 @@ class GenerationInputs:
             mode=facts['render-intent']['execution_mode']
             sources = facts['reference-input']['channels']
             syntax=selected_weighting(facts['execution-controls'][0],profile['modes'][mode]['prompt_syntax'])
-            prompt=sources['prompt']['text']
-            integrated=sources['integrated_prompt']['text']
-            if facts['authoring-policy'] is not None:
-                policy=facts['authoring-policy']['policy']
-                prompt,_=owner_policy.rating(prompt,policy,syntax=syntax,add_default=True,
-                                             prompt_source=prompt_sources['prompt'])
-                if integrated:
-                    integrated,_=owner_policy.rating(integrated,policy,syntax=syntax,add_default=True,
-                                                     prompt_source=prompt_sources['integrated_prompt'])
+            receipt=authored.get('retrieval_record')
+            vocabulary=receipt.get('vocabulary') if isinstance(receipt,dict) else None
+            texts=owner_policy.render_channels(sources,facts['authoring-policy'],facts['render-intent'],
+                syntax=syntax,recommended_positive=target.model.get('recommended_positive_prompt'),
+                dialect=vocabulary.get('dialect_guidance') if isinstance(vocabulary,dict) else None,
+                sources=prompt_sources)
             result = builder.prepare_text_transports(model_id=target.model_id,model_record=target.model,
-                prompt=prompt,negative_prompt=sources['negative_prompt']['text'],
-                integrated_prompt=integrated,native_negative=sources['native_negative']['text'],
+                prompt=texts['prompt'],negative_prompt=texts['negative_prompt'],
+                integrated_prompt=texts['integrated_prompt'],native_negative=texts['native_negative'],
                 negative_transport=authored['negative_transport'],
                 critical_avoidance_integrated=authored['critical_avoidance_integrated'],
                 recommendation_exclusions=facts['negative-provenance']['recommended_prompt_exclusions'],
@@ -214,9 +217,8 @@ class GenerationInputs:
                 intent=facts['render-intent']
                 rating=None
                 if facts['authoring-policy'] is not None:
-                    _,rating=owner_policy.rating(final['selected_prompt'],facts['authoring-policy']['policy'],
-                        syntax=syntax,dialect=selection['dialect_guidance'],
-                        prompt_source=prompt_sources[texts['selected_channel']])
+                    rating=owner_policy.verify_rating(final['selected_prompt'],final['selected_negative'],
+                        facts['authoring-policy'],intent,syntax=syntax,dialect=selection['dialect_guidance'])
                 sources=(tag_rendering_policy.acquire_sources(authoring_task,read_authoring,intent=intent)
                          if authoring_task is not None else None)
                 tag_rendering_policy.require_style(target.model,prompt=final['selected_prompt'],

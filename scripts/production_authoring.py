@@ -449,7 +449,9 @@ AUTHORED_FIELDS = {
         '"hard" or "advisory", "text": REQUIREMENT, "evidence": "artifact", "text", "image", "motion" or '
         '"audio"}, written from the commission independently of the prompt. For hard criteria, add '
         'origin {"kind": "user-request"} or {"kind": "adopted-source", "source": ID}, and observation '
-        '{"scope": "observable" or "impression"} for the actual evidence. An agent realization stays advisory.',
+        '{"scope": "observable" or "impression"} for the actual evidence. Optional user-request origin.quote '
+        'locates one literal request; without it, all applicable requests remain review evidence. '
+        'Check its meaning in context. An agent realization stays advisory.',
         DIRECTION_GUIDE),
     'delivery.content': (
         'so there is no text to deliver.',
@@ -474,7 +476,8 @@ AUTHORED_FIELDS = {
         'and no Production Specification in authoring.documents owns the render intent.',
         'Set authoring.generation.render_intent to {"artifact_type": "render-intent", "execution_mode": MODE} '
         'with the operation this request performs (' + MODES + '), or to a complete declaration that '
-        'scripts/render_contract.py intent --mode MODE writes.', RENDER_GUIDE),
+        'scripts/render_contract.py intent --mode MODE writes. When the model declares a rating policy, '
+        'set render_intent.rating to one of its content_rating.values or use intent --rating VALUE.', RENDER_GUIDE),
     'generation.render_intent.execution_mode': (
         'so the render intent names no operation.',
         'Set authoring.generation.render_intent.execution_mode to the operation this request performs (' +

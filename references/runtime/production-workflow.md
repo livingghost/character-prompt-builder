@@ -108,6 +108,8 @@ It uses `--all --view text --page-bytes auto` to page through all remaining
 original sections. Read each page, then follow its `next_action` until `reading`
 is non-null. Explicit page and host byte limits remain effective; reserve host
 output space for the reading controls as well as source text.
+Without a reading ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` each
+start a new context with no prior deliveries. Keep the returned ID.
 Supply the current `--reading-context ID` to a production action you invoke
 directly, including `inspect-inputs`, `stage-inputs`, `check`, `save` and
 `prepare`. Follow returned actions unchanged. They carry your live context
@@ -215,8 +217,8 @@ owns the index, section, replay and recovery contract.
 
 `--page-bytes` and `--host-page-bytes` count UTF-8 source bytes, not the whole
 JSON response or model tokens. `--page-bytes auto` uses the declared safe
-source capacity, or 16,384 bytes when none is declared. A host capacity caps a
-fixed page too. Reserve separate room in the host tool's output allowance for
+source capacity. With no declaration, auto selects 24,576 bytes for text and
+16,384 bytes for JSON. A host capacity caps a fixed page too. Reserve separate room in the host tool's output allowance for
 source metadata, escaped text and navigation; a source-byte limit alone cannot
 prevent that tool from truncating its response. Read one complete response
 before following its continuation. If only the tool response was truncated and

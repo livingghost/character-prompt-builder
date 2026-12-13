@@ -227,7 +227,10 @@ def build_upscale_package(
         or abs(output["dimensions"]["height"] - expected_height) > 1
     ):
         raise ValueError(
-            "output dimensions do not match source dimensions multiplied by scale_factor"
+            f"Expected {expected_width}x{expected_height} pixels from "
+            f"{source['dimensions']['width']}x{source['dimensions']['height']} "
+            f"at scale {scale_factor} (tolerance 1 pixel per axis), "
+            f"received {output['dimensions']['width']}x{output['dimensions']['height']}."
         )
     _enforce_output_limits(
         record,

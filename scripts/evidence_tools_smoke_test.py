@@ -231,6 +231,7 @@ class EvidenceToolsTests(unittest.TestCase):
         run, candidate = self.captured()
         review = self.fixture.review_data(run, candidate)
         review['checks'][0].update(verdict='fail', reason='The synthetic candidate differs from the declared condition.')
+        production_fixtures.cite_failed_requests(self.root, run, review)
         review['unresolved'] = ['The declared difference needs a use decision.']
         self.fixture.record_review(run, candidate, review)
         evidence_path = 'owner-selection.txt'

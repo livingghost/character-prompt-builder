@@ -447,6 +447,11 @@ def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None 
     return result
 
 
+def _read_wording(path: Path | None) -> str:
+    """Preserve UTF-8 line endings for the same text that Studio binds and delivers."""
+    return path.read_bytes().decode("utf-8") if path is not None else ""
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _operation_context.ArgumentParser(description=__doc__, epilog=
         'Vocabulary order: first --search-vocabulary, then inspect the saved choices with --view full or '
@@ -461,13 +466,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--model", help="The selected catalog model")
     target.add_argument("--model-file", type=Path, help="An acquired target record with id and any known prompt_input; omitted input evidence remains unknown, and prompt_dialect accompanies a declared tag workflow")
-    parser.add_argument("--negative-file", type=Path)
+    parser.add_argument("--negative-file", type=Path, help="UTF-8 negative text. Vocabulary selection includes line endings.")
     parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'], default='literal')
     parser.add_argument("--retain-wording", action='append', default=[], help="After a completed --search-vocabulary call, retain a searched phrase or entry ID with --reason; repeat when the same reason applies, then --settle separately")
     parser.add_argument("--select-sense", nargs=2, action='append', default=[], metavar=('TERM', 'CATEGORY'),
                         help="Select one searched dictionary category for a term or entry id; repeat for different senses")
     parser.add_argument("--query", action='append', default=[], help="Additional conceptual or synonym query for --retain-wording")
-    parser.add_argument("--prompt-file", type=Path)
+    parser.add_argument("--prompt-file", type=Path, help="UTF-8 prompt. Vocabulary selection includes line endings.")
     parser.add_argument("--plot-file", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument('--view', choices=['summary', 'selected', 'full'], default='summary',
@@ -534,8 +539,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             card = prompt_input_card(model)
             if card['prompt_input']['mode'] == 'none':
                 raise ValueError('the selected model has no text prompt surface')
-            prompt = args.prompt_file.read_text(encoding='utf-8')
-            negative = args.negative_file.read_text(encoding='utf-8') if args.negative_file else ''
+            prompt = _read_wording(args.prompt_file)
+            negative = _read_wording(args.negative_file)
             previous = value.get('vocabulary')
             if args.select_sense and not isinstance(previous, dict):
                 raise ValueError('run --search-vocabulary before --select-sense')
@@ -630,13 +635,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError("--settle requires --prompt-file and --out; include --plot-file when a plot is selected")
             if value.get('vocabulary') is not None and not (args.model or args.model_file):
                 raise ValueError('settling model-bound vocabulary requires --model or --model-file')
+            prompt = _read_wording(args.prompt_file)
             if args.model or args.model_file:
                 from prompt_vocabulary_selection import require_for_model
                 model = resolve_selected_model(args.model, args.model_file)
-                require_for_model(value, prompt=args.prompt_file.read_text(encoding='utf-8'),
-                    negative=args.negative_file.read_text(encoding='utf-8') if args.negative_file else '',
+                require_for_model(value, prompt=prompt, negative=_read_wording(args.negative_file),
                     model_record=model, syntax=args.weighting)
-            value = settle_retrieval_record(value, prompt=args.prompt_file.read_text(encoding="utf-8"),
+            value = settle_retrieval_record(value, prompt=prompt,
                                             plot=json.loads(args.plot_file.read_text(encoding="utf-8")) if args.plot_file else None)
             from pack_manager import atomic_write_json
             atomic_write_json(args.out, value)

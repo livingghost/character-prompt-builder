@@ -324,7 +324,7 @@ class ModelCapabilityTests(unittest.TestCase):
         self.assertEqual(wire, expected)
         rendering.check_wire(contract, compiled["request"], compiled["layout"], seed=fixture["dispatch_seed"], count=2)
         for name in fields["fixed_fields"]:
-            wire.pop(name)
+            take(wire, name)
         self.validate(fixture, wire)
 
     def test_preparation_and_request_limit_boundaries(self):

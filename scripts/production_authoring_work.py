@@ -288,7 +288,15 @@ def _retain_cited_brief(task: dict, basis: dict, request: str | None, applicatio
         cited.add(allowance['source'])
         cited.add(allowance['scope'].get('source'))
     for criterion in task['criteria']:
-        cited.add((criterion.get('origin') or {}).get('source'))
+        origin = criterion.get('origin') or {}
+        cited.add(origin.get('source'))
+        quote = origin.get('quote')
+        if origin.get('kind') == 'user-request':
+            if (criterion.get('strength') == 'hard'
+                    and (not isinstance(quote, str) or not quote.strip())):
+                cited.add(ident)
+            elif isinstance(quote, str) and quote.strip() and quote in basis['request'] and quote not in (request or ''):
+                cited.add(ident)
         cited.update(row['source'] for row in criterion.get('identity_bindings', []))
     if ident in cited and all(row['source'] != ident for row in applications.values()):
         applications[ident] = {'source': ident, 'pointer': ''}
@@ -590,8 +598,8 @@ def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
             original_source = previous_origin.get('source')
             if original_source is not None:
                 record['origin']['source']['path'] = original_source['path']
-            if previous_origin.get('kind') == 'retained-definition':
-                record['origin']['kind'] = 'retained-definition'
+            if previous_origin.get('kind') in {'retained-definition', 'current-request'}:
+                record['origin']['kind'] = previous_origin['kind']
         _retain_acquisition(sources, ident, record)
         selected_records[ident] = {**record, 'origin': {**record['origin'], 'source': copy.deepcopy(row)}}
         if row['disposition'] == 'applied':
@@ -619,6 +627,55 @@ def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
     projected, files, _ = project(work['basis'], choices, out_dir)
     files['work-basis.json'] = c.encoded(work['basis'])
     return projected['authoring']['task'], files
+
+
+def applied_requests(basis: dict) -> dict[str, str]:
+    """Current request first, then complete earlier instructions still applied to this task."""
+    requests = {}
+    if basis['request'] is not None:
+        requests['request:' + c.digest(basis['request'].encode('utf-8'))] = basis['request']
+    for selection in basis['applications'].values():
+        ident = selection['source']
+        if selection['pointer'] or ident in requests:
+            continue
+        record = basis['sources'][ident]
+        if ((record.get('origin') or {}).get('kind') == 'current-request'
+                and record['format'] == 'text' and ident == 'request:' + record['sha256']):
+            requests[ident] = authoring_work.source_bytes(record).decode('utf-8')
+    return requests
+
+
+def request_source(requests: dict[str, str], origin: dict) -> str | None:
+    """Locate one unambiguous request. A literal match says nothing about its meaning."""
+    if 'quote' not in origin:
+        return next(iter(requests), None) if len(requests) == 1 else None
+    quote = origin['quote']
+    if isinstance(quote, str) and quote.strip():
+        return next((ident for ident, body in requests.items() if quote in body), None)
+    return None
+
+
+def request_quote_diagnostics(basis: dict, task: dict, *, choices_path: str | None = None,
+                              criteria_pointer: str = '/criteria') -> list[dict]:
+    result = []
+    requests = None
+    for index, item in enumerate(task.get('criteria') or []):
+        origin = item.get('origin') if isinstance(item, dict) else None
+        if not isinstance(origin, dict) or origin.get('kind') != 'user-request' or 'quote' not in origin:
+            continue
+        if requests is None:
+            requests = applied_requests(basis)
+        if request_source(requests, origin) is None:
+            result.append({'field': 'authoring.task.criteria', 'code': 'UNAUTHORIZED_REQUIREMENT_PROMOTION',
+                'phase': 'authoring-work', 'cause': 'unmatched-request-quote',
+                'message': 'The declared quotation is absent from the applicable requests or blank.',
+                'file': choices_path, 'pointer': f'{criteria_pointer}/{index}/origin/quote',
+                'criterion': item.get('id'), 'request_sources': list(requests),
+                'guidance': {'document_path': 'references/runtime/production-direction.md#record-the-production-direction'},
+                'required_action': 'Read the applicable request in work-basis.json. Quote its exact words in context. '
+                    'Keep a required outcome hard. Cite an applied adopted source for its own requirements. '
+                    'Keep inferred details in a decision or an advisory criterion, then recheck this task.'})
+    return result
 
 
 def protected_requirement_diagnostics(basis: dict, task: dict, *, basis_path: str | None = None,
@@ -707,6 +764,8 @@ def unresolved(basis: dict, choices: dict, *, require_subject: bool = False,
     if not report['errors']:
         changes = choices.get('task_changes') or {}
         task = {**choices['authoring']['task'], **changes}
+        result.extend(request_quote_diagnostics(basis, task, choices_path=choices_path,
+            criteria_pointer='/task_changes/criteria' if 'criteria' in changes else '/authoring/task/criteria'))
         result.extend(protected_requirement_diagnostics(basis, task, root=root,
             choices_path=choices_path, basis_path=basis_path,
             criteria_pointer='/task_changes/criteria' if 'criteria' in changes else None))
@@ -817,9 +876,9 @@ def resolve_task_work(task: dict, *, basis: dict, delivery: str, documents: dict
                 mismatch('A task source differs from its selected acquired values.', file=source['path'], source=ident)
         elif source.get('origin') is not None or raw != files[wanted['path']]:
             mismatch('A task source differs from its exact acquired content.', file=source['path'], source=ident)
-    protected = protected_requirement_diagnostics(basis, task)
-    if protected:
-        diagnostic = protected[0]
+    diagnostics = request_quote_diagnostics(basis, task) + protected_requirement_diagnostics(basis, task)
+    if diagnostics:
+        diagnostic = diagnostics[0]
         raise ProductionError(diagnostic['code'], diagnostic['message'],
             **{key: value for key, value in diagnostic.items() if key not in {'code', 'message'}})
     return {'basis': task['work_basis'], 'content_sha256': authoring_work.digest(resolved['content']),

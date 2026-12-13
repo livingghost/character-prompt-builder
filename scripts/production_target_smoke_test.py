@@ -277,7 +277,8 @@ class TargetProjectionTests(unittest.TestCase):
         shown = _target_knowledge(card)['authoring_policy']
         self.assertEqual(shown['policy'], evidence['policy'])
         self.assertEqual(shown['source'], evidence['source'])
-        self.assertIn('unweighted tag in the positive prompt', shown['rating_guidance'])
+        self.assertIn('render_intent.rating', shown['rating_guidance'])
+        self.assertIn('width and height together', shown['resolution_guidance'])
         no_policy = self.project({'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic'})
         self.assertNotIn('authoring_policy', no_policy['knowledge'])
 
@@ -372,6 +373,32 @@ class TargetProjectionTests(unittest.TestCase):
         self.assertEqual(report['request']['prompt'], fixtures.PROMPT)
         self.assertEqual(report['request']['negative_prompt'], 'synthetic exclusion')
         self.assertEqual((report['request']['width'], report['request']['height']), (800, 640))
+
+    def test_prompt_only_definition_derives_the_selected_models_writing_feature(self):
+        import production_inputs
+        resolved = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
+        model = copy.deepcopy(resolved.model)
+        model['prompt_dialect'] = 'synthetic-family'
+        selected = target.AcquiredTarget(resolved.model_id, model, resolved.offering)
+        task = {'route': 'prompt-only', 'execution': 'authored', 'features': ['vocabulary']}
+        choices = {'target': {'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': None},
+                   'authoring': {'task': copy.deepcopy(task)}, 'authoring_stage': 'definition'}
+        with patch.object(target, '_resolve', return_value=(selected, None)), \
+             patch.object(target, '_knowledge', return_value={}):
+            projected = target.project(choices, task, self.root, self.reader, 'built')
+            self.assertEqual(projected['unresolved'], [])
+            expected = ['vocabulary', 'prompt-dialect']
+            self.assertEqual(projected['task']['features'], expected)
+            self.assertEqual(projected['choices']['authoring']['task']['features'], expected)
+            action = production_inputs._reading_action(self.root, projected['task'], projected['choices'],
+                                                       choices_path='work/draft/choices.json')
+            self.assertEqual(action['args']['feature'], expected)
+            self.assertEqual(action['args']['model'], fixtures.MODEL_ID)
+            self.assertEqual(action['argv'].count('prompt-dialect'), 1)
+            again = target.project(projected['choices'], projected['task'], self.root, self.reader, 'built')
+            self.assertEqual(again['task']['features'], expected)
+        self.assertEqual(task['features'], ['vocabulary'])
+        self.assertEqual(choices['authoring']['task']['features'], ['vocabulary'])
 
     def test_automatic_host_mapping_uses_the_single_selected_vocabulary_record(self):
         import transport_runware

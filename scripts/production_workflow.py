@@ -104,7 +104,9 @@ def _status_epilog() -> str:
             textwrap.fill(text, 100, initial_indent=f'  {name.ljust(width)}  ', subsequent_indent=' ' * (width + 4))
             for name, text in values.items())
     return (block('readiness values', READINESS_HELP) + '\n\n'
-            + block('task_disposition values, of the run and not of its work task', DISPOSITION_HELP))
+            + block('task_disposition values, of the run and not of its work task', DISPOSITION_HELP)
+            + '\n\nBoth status views omit operation log IDs and counts. Follow each run\'s logs_action\n'
+              'or use logs --root STUDIO --run RUN to list its retained operations.')
 
 
 # One sentence for each option, by destination; a (command, destination) entry is more specific.

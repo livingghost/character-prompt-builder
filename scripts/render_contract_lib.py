@@ -16,7 +16,7 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 AXES = ('medium', 'dimensionality', 'linework', 'shading', 'surface', 'detail')
 INTENT_FIELDS = {'artifact_type', 'execution_mode'}
-INTENT_OPTIONAL = {'resolution_request'}
+INTENT_OPTIONAL = {'resolution_request', 'rating'}
 RENDERING_FIELDS = {'preset', 'axes', 'presentation', 'selection', 'prompt_expression', 'regional_overrides'}
 STATUSES = {'required', 'optional', 'not-applicable', 'backend-managed'}
 BINDINGS = {'package', 'dispatch-seed', 'dispatch-count', 'dispatch-generated'}
@@ -122,6 +122,8 @@ def validate_intent(value: Any, *, for_generation: bool = True, prompt: str | No
     if (value['artifact_type'] != 'render-intent' or not isinstance(value['execution_mode'], str)
             or value['execution_mode'] not in MODES):
         raise ValueError('render intent: invalid artifact type or execution mode')
+    if 'rating' in value:
+        text(value['rating'], 'render_intent.rating')
     if 'resolution_request' in value:
         from model_authoring_policy import resolution_basis
         resolution_basis(value['resolution_request'])
@@ -593,8 +595,9 @@ def compile_contract(record: Mapping, offering: Mapping | None, intent: dict,
         raise ValueError('an upscaler without a text channel cannot receive a rendering prompt expression')
     profile = selected_profile(record, offering)
     mode = intent['execution_mode']
-    from model_authoring_policy import binding, bound_parameters, resolve
+    from model_authoring_policy import binding, bound_parameters, rating_choice, resolve
     selection = resolve(record)
+    rating_choice(selection, intent)
     policy = None
     if selection is not None:
         resolution = intent.get('resolution_request')
@@ -638,7 +641,11 @@ def verify_contract(value: Any, *, intent: dict, parameters: dict, prompt: str,
                 'recommended_positive_prompt': card['recommended_positive_prompt'],
                 'recommended_negative_prompt': card['recommended_negative_prompt'],
                 'recommendation_merge_mode': card['recommendation_merge_mode'], 'size_hints': card['size_choices']}
-    expected = compile_contract(snapshot, None, intent, value['authored_parameters'],
+    # The profile snapshot covers native controls only. Check the bound policy separately.
+    from model_authoring_policy import rating_choice
+    rating_choice(value.get('authoring_policy'), intent)
+    native_intent = {key: item for key, item in intent.items() if key != 'rating'}
+    expected = compile_contract(snapshot, None, native_intent, value['authored_parameters'],
                                 prompt=prompt, reference_count=reference_count,
                                 render_presets=render_presets)
     for key in ('parameter_decisions', 'parameters', 'reference_count', 'prompt_expression'):
@@ -742,6 +749,8 @@ def summary(contract: dict) -> str:
     lines = ['Render contract', '  model: ' + str(contract['model_card']['model']),
              '  service: ' + str(contract['model_card']['service']),
              '  mode: ' + contract['intent']['execution_mode']]
+    if 'rating' in contract['intent']:
+        lines.append('  rating: ' + contract['intent']['rating'])
     lines += ['  ' + key + ': ' + axes[key] for key in AXES if key in axes]
     if 'selection' in contract['intent']:
         selection = contract['intent']['selection']

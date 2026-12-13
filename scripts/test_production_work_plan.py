@@ -19,6 +19,7 @@ import production_work_review as reviews
 import production_curation as curation
 import test_production_adoption as adoption
 import test_production_authored as authored
+import test_production_review as review_cases
 import work_ledger
 from production_fixtures import ACTOR
 from production_diagnostics import ProductionError
@@ -49,6 +50,88 @@ class WorkPlanImageDependencyTests(unittest.TestCase):
                 request['items'][1]['source'].update(change)
                 with self.assertRaises(ValueError):
                     plans._request_shape(request)
+
+
+class WorkPlanCandidateReviewTests(review_cases.ReviewCase):
+    count = 2
+    share_prepared_case = True
+
+    @staticmethod
+    def fixture_inputs(root, task):
+        next(row for row in task['criteria'] if row['id'] == 'palette')['strength'] = 'advisory'
+        return {}
+
+    def delivery_plan(self):
+        task = work_ledger.read_current(self.root)
+        return plans.create(self.root, request={'source': {'run': self.run}, 'result': {'scope': 'delivery-only'},
+            'work_steps': {str(step['n']): 'results' for step in task['steps']}})['plan']
+
+    def test_comparison_accepts_an_omitted_advisory_check_and_preserves_an_advisory_failure(self):
+        first, second = self.candidates
+        self.record_review([('output', 'pass')], first)
+        data = self.review_data([('output', 'pass'), ('palette', 'fail')], second, unresolved=[])
+        data['repairs'] = [{'id': 'palette-change', 'decisions': [], 'observation_indices': [0],
+            'operation': 'Try a lighter palette.', 'targets': ['delivery'], 'reason': 'Optional fixture improvement.'}]
+        f.write(self.root / 'review.json', data)
+        operations.review(self.root, self.run, 'review.json')
+        path = self.delivery_plan()
+        comparison = plans.advance(self.root, path)['items'][0]
+        self.assertEqual(comparison['phase'], 'selection')
+        candidates = comparison['current']['candidates']
+        self.assertEqual([row['candidate'] for row in candidates], [first, second])
+        partial, failed = [row['evaluation'] for row in candidates]
+        self.assertEqual((partial['evaluation'], partial['unassessed_criteria']), ('partially_reviewed', ['palette']))
+        self.assertEqual(failed['evaluation'], 'nonconforming')
+        self.assertFalse(any(failed['selection_requirements'].values()))
+        chosen = plans.advance(self.root, path, answer_file=comparison['current']['answer_file'],
+            answer={'keep': [2], 'use': 2, 'actor': ACTOR, 'reason': 'The optional palette can remain unchanged.'})
+        self.assertEqual(chosen['items'][0]['phase'], 'curation')
+        file = chosen['items'][0]['current']['answer_file']
+        answer = c.load(self.root / file)
+        self.assertNotIn('owner_acceptance', answer)
+        answer['approval'].update(actor=ACTOR, mode='direct',
+            evidence={'path': 'fixture-authority-basis.txt', 'locator': 'whole'})
+        completed = plans.advance(self.root, path, answer_file=file, answer=answer)
+        self.assertEqual(completed['state'], 'complete', completed)
+        self.assertEqual(self.state(first)['disposition'], 'not_selected')
+        selected = self.state(second)
+        self.assertEqual((selected['evaluation'], selected['disposition'], selected['owner_acceptance']),
+                         ('nonconforming', 'selected', None))
+
+    def test_comparison_waits_for_hard_assessment_then_leaves_findings_for_curation(self):
+        self.record_review([('output', 'pass')], self.candidates[1])
+        path = self.delivery_plan()
+        observe = plans.advance(self.root, path)['items'][0]
+        self.assertEqual(observe['phase'], 'observe')
+        file = observe['current']['answer_file']
+        observation = c.load(self.root / file)
+        observation['reviewer'] = ACTOR
+        observation['observations'][0].update(observation='A synthetic PNG was captured.',
+            interpretation='Only fixture content was inspected.')
+        review = plans.advance(self.root, path, answer_file=file, answer=observation)['items'][0]
+        self.assertEqual(review['phase'], 'review')
+        file = review['current']['answer_file']
+        answer = c.load(self.root / file)
+        answer['conclusion'] = 'The fixture dimensions still need assessment.'
+        waiting = plans.advance(self.root, path, answer_file=file, answer=answer)['items'][0]
+        self.assertEqual((waiting['phase'], waiting['current']['answer_file']), ('review', file))
+        self.assertEqual(self.state()['selection_requirements']['unassessed_hard_criteria'], ['output'])
+        answer['checks']['output'].update(verdict='indeterminate', reason='The fixture dimensions are unclear.')
+        answer['unresolved'] = ['The fixture border needs a decision.']
+        answer['conclusion'] = 'The synthetic reviewer cannot establish the dimensions.'
+        comparison = plans.advance(self.root, path, answer_file=file, answer=answer)['items'][0]
+        self.assertEqual(comparison['phase'], 'selection')
+        state = comparison['current']['candidates'][0]['evaluation']
+        self.assertEqual(state['unassessed_criteria'], ['palette'])
+        self.assertEqual(state['selection_requirements'], {'unassessed_hard_criteria': [],
+            'nonpassing_hard_criteria': ['output'], 'unresolved_indices': [0]})
+        chosen = plans.advance(self.root, path, answer_file=comparison['current']['answer_file'],
+            answer={'keep': [1], 'use': 1, 'actor': ACTOR, 'reason': 'Request a decision on the first fixture.'})
+        self.assertEqual(chosen['items'][0]['phase'], 'curation')
+        current = chosen['items'][0]['current']
+        self.assertEqual(current['review_findings'], {'criteria': ['output'], 'unresolved': answer['unresolved']})
+        self.assertIsNone(c.load(self.root / current['answer_file'])['owner_acceptance'])
+        self.assertFalse(any(row['event'] == 'selection' for row in store.event_rows(self.root, self.run)))
 
 
 class WorkPlanTests(unittest.TestCase):

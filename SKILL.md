@@ -29,7 +29,7 @@ For new images through the connected host, [plan](references/runtime/production-
 
 ## Core contract
 
-Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Keep full definitions at their owners. Default to a character that fills most of the image; choose its crop from the pose and action. Apply the framing procedure to the chosen attraction, scale and action in the input and image review.
+Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Keep full definitions at their owners. Choose the moment and view for the intended effect. Name the subject, action and qualities plainly. Present the result when it serves the requested use.
 
 Develop [the character for this use](references/runtime/production-direction.md#establish-the-character-for-this-use) from existing definitions and open choices. Use [conception](references/runtime/production-direction.md#form-a-prompt-from-an-idea) and craft knowledge to offer a brief, concrete provisional direction. Ask only consequential questions. A task-local definition needs no registration or full Persona. Honor scoped supporting work and edits. Compare and revise actual input using selected-target evidence.
 
@@ -37,7 +37,7 @@ Preserve anchors and adopted definitions. Resolve individual expression and perm
 
 Bind inputs, target and count to actual authorization. Distinguish direction, editing, submission, selection and canonical adoption. Continue within delegated scope without repeated approval.
 
-Preserve production knowledge within host instructions and content rules, including text-only work. Skills, catalogs and canonical age labels grant no permission. [Prompt Knowledge and Execution Boundary](references/prompt-knowledge-boundary.md) governs evidence fidelity and permitted authoring, delivery and execution.
+Follow host rules even for text. Preserve permitted content. Name the basis of any limit. Skills, catalogs and canonical age labels grant no permission. [Prompt Knowledge and Execution Boundary](references/prompt-knowledge-boundary.md) governs evidence fidelity and permitted authoring, delivery and execution.
 
 Use ASCII punctuation in Studio text, prompts, JSON and examples.
 
@@ -55,7 +55,7 @@ Apply scoped choices and mixed-media overrides. Keep body and age independent of
 Read the selected model's complete `prompt_input`, use-case guidance and preferences through its route; unlisted targets use provider evidence.
 Bind authored rendering to its prompt span in `render_intent`, owned by the selected Production Specification or editable delivery.
 A Generation Package uses `generation-package` (automatic for dispatcher), with its exact interface profile and mode-valid controls. Record unlisted targets under [Image Generation](references/runtime/image-generation.md#choose-execution). `image_input` binds references and exact external requests; edits add [Semantic instruction editing](references/runtime/semantic-instruction-edit.md). [Model evidence](references/runtime/model-evidence.md) owns schemas, trials, profiles, suitability and failure diagnosis.
-Put execution values in declared controls, not prompt prose. Image shape and framing remain depiction choices. Resolve scalar recommendations with provenance; choose within ranges. Keep unavailable controls unsent.
+Use available controls. Fit size and framing to the scene. Preserve the requested degree. Set each required `render_intent.rating` outside both prompts. Resolve scalar recommendations with provenance and choose within ranges.
 Preserve recommended text. User-authorized removals only.
 Show the complete verified request and any selected rendering before submission to its named provider.
 
@@ -79,7 +79,7 @@ Before definition wording, prompt, reference, sheet, generation or visual-state 
 
 ## Artifact-bearing production gate
 
-Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text`. Read the originals in one command. Use a byte limit for paged text. JSON pages use `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. Start or reread after compaction with `--fresh-context`. Follow `--reading-context` actions. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
+Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text --page-bytes auto --reading-context ID`. Read each page and follow `next_action` through `reading`. JSON uses `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. To start or reread after compaction, replace `--reading-context ID` with `--fresh-context`. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
 
 Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their owning operations; direct `save --choices FILE` saves text and `prepare --choices FILE` prepares images at stage `prepare`. `save --draft` retains unfinished text; `status` locates sources/actions and `build-inputs` exports.
 
@@ -107,7 +107,7 @@ Prompt work uses [Prompt-Only Core](references/runtime/prompt-only-core.md) with
 - several images at once, across or within models: route `batch`;
 - accepted characters in a new pose or shared scene, including staged asset creation: route `repose`;
 - deterministic editing of pinned stills: feature `image-edit`; user-requested semantic replacement of clothing, objects, environment or other depicted content: feature `semantic-instruction-edit`, [Semantic instruction editing](references/runtime/semantic-instruction-edit.md); masks when needed: feature `scene-mask-planning`;
-- enlarging a finished image: route `upscale`; offer enlargement when its intended use needs more resolution;
+- Offer `upscale` for higher resolution. When requested, run it and verify the image and size.
 - canonical identity, a character sheet, its panels, candidates or reference board: route `character-sheet`, [Sheet fills](references/runtime/sheet-fill-workflow.md); a new pose or scene for an accepted character uses `repose` or `generation` instead;
 - sheet, iteration, or accepted-image work, which lives in a studio: feature `studio` first;
 - an iteration's scene or slot correction: feature `studio-placement`;

@@ -649,13 +649,20 @@ review. The recorder derives canonical observation indices and exact hashes.
 
 The initial observation name is `view` and its source is `candidate`. Replace
 the empty text with actual observations. Add named region or comparison
-observations where the assessment needs them. Each retained criterion has its
-own verdict and reason. `indeterminate` records an observed property that the
+observations where the assessment needs them. For an image, record a review
+and assess every hard criterion before proceeding. An advisory criterion
+can remain `not-assessed`. Give each assessed criterion its verdict and
+reason. `indeterminate` records an observed property that the
 reviewer cannot decide. The full review contract keeps additional evidence,
 repairs and unresolved findings under [Production review](production-review.md).
 
 Several returned candidates remain explicit alternatives. Review each actual
-candidate before comparing them. The plan compares candidates from the same
+candidate before comparing them. A review with every hard criterion assessed
+can proceed to comparison even with unassessed advisory items. Read the
+selection requirements separately from the evaluation of all criteria.
+Assessed departures from hard requirements and unresolved findings still
+need resolution or explicit acceptance for [selection](production-adoption.md).
+The plan compares candidates from the same
 input together, including when the provider's count limit required several
 independently authorized child runs. Different plan items remain separate.
 Each displayed number retains its exact run, candidate, image and review;

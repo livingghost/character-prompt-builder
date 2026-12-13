@@ -88,17 +88,6 @@
                 },
                 "status": "optional"
               },
-              "safety.checkContent": {
-                "binding": "package",
-                "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it.",
-                "recommendation": "safety.checkContent",
-                "schema": {
-                  "description": "Enable or disable content safety checking. Increases total generation time.",
-                  "title": "Check Content",
-                  "type": "boolean"
-                },
-                "status": "required"
-              },
               "scheduler": {
                 "binding": "package",
                 "reason": "The instruction model exposes no scheduler control.",
@@ -230,17 +219,6 @@
                 },
                 "status": "optional"
               },
-              "safety.checkContent": {
-                "binding": "package",
-                "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it.",
-                "recommendation": "safety.checkContent",
-                "schema": {
-                  "description": "Enable or disable content safety checking. Increases total generation time.",
-                  "title": "Check Content",
-                  "type": "boolean"
-                },
-                "status": "required"
-              },
               "scheduler": {
                 "binding": "package",
                 "reason": "The instruction model exposes no scheduler control.",
@@ -342,9 +320,7 @@
           ]
         }
       },
-      "recommended_parameters": {
-        "safety.checkContent": false
-      },
+      "recommended_parameters": {},
       "recommended_positive_prompt": "",
       "recommended_negative_prompt": "",
       "recommendation_merge_mode": "advisory-only",
@@ -358,7 +334,7 @@
       },
       "note": "Preserve complete recommended prompt text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them requires an explicit user instruction. Interface validity and observed image quality are separate evidence."
     },
-    "profile_sha256": "59edaa66ccb0bde9650824b224b393759b3f1fb1705766f74b146af8c26b6685",
+    "profile_sha256": "bb02d5f99b7c010294d84b6446a59d86677407dd5b55ae96102298a50fee5679",
     "authored_parameters": {
       "width": 1024,
       "height": 1024,
@@ -368,9 +344,6 @@
     },
     "parameters": {
       "height": 1024,
-      "safety": {
-        "checkContent": false
-      },
       "settings": {
         "quality": "high"
       },
@@ -400,12 +373,6 @@
         "status": "not-selected",
         "value": null,
         "reason": "Optional output encoding from the stored schema."
-      },
-      {
-        "key": "safety.checkContent",
-        "status": "model-recommendation",
-        "value": false,
-        "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it."
       },
       {
         "key": "scheduler",
@@ -9593,9 +9560,6 @@
     },
     "parameters": {
       "height": 1024,
-      "safety": {
-        "checkContent": false
-      },
       "settings": {
         "quality": "high"
       },
@@ -9630,10 +9594,10 @@
     "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9",
     "negative_transport_instruction": "Use transports.integrated: send its text verbatim through the single prompt field. The author has reviewed its image instructions and necessary exclusions.",
     "visual_continuity_sha256": "ed145435680f3a1b8eb1f3a8b6cff1167f9fe61c4cacf179e19e7f752054feec",
-    "route_reading_sha256": "1fab82c3ecd2664cb1754d7eb23c4f21aec10dcf082164e7d481d08a80512a56",
-    "request_validation_sha256": "04ceb63747858d88de011fedf0439b4fae59e810fbbdc495f8c770a6b1fcc2f4",
-    "input_snapshots_sha256": "ec020960593a0d83f0c66a7233bd8982254cdae844bee50d9b8d5267314d1f6c",
-    "generation_input_sha256": "92649d3309bb5706e8807073a501a7ab1a4111e9657b2d1cfebfcaf3955ed110"
+    "route_reading_sha256": "1f0ca98f519b3ea9fd98a4c9907e5e30e373f6b0c1a11565b18c2fc298502c29",
+    "request_validation_sha256": "eae46d0aafb6893d8c57d56f4214d438152e49c06c77d1362ff6332eba733877",
+    "input_snapshots_sha256": "c47e6109bfb9b2fe0b528ce9033f6703c7757106f23a465af631d07c9135702f",
+    "generation_input_sha256": "a877fb9721b6c7eb16478d26087ae56f2710b777ad8798201a165c9c79791ee8"
   },
   "visual_continuity": {
     "purpose": "image",
@@ -9719,13 +9683,13 @@
           },
           {
             "section_id": "read-the-current-stage",
-            "sha256": "de3f25da68e16ad6ac3629fd133e523e8ca973698822b59dcfae9c78c81f3358",
-            "size": 8214
+            "sha256": "9952f8ebe78429b13312e96d05d557e8ca25f1d6ad2e34fce17d252b96b3f058",
+            "size": 8362
           },
           {
             "section_id": "read-an-operation-without-editable-choices",
-            "sha256": "7668a338b319724b2d20fee1f44710b636122518913400dc60eb15439570d97e",
-            "size": 7364
+            "sha256": "2b790ff1f51a6c7f44d407bafc6657d5733bf82554006cb558043161b50b2a96",
+            "size": 7408
           },
           {
             "section_id": "edit-and-produce-the-requested-artifact",
@@ -9759,13 +9723,13 @@
           },
           {
             "section_id": "establish-the-character-for-this-use",
-            "sha256": "a78055b07fd562ab1613301ab76c722dd518211396c13b34150e5af8ce2b873c",
-            "size": 5392
+            "sha256": "9cf272b09162b46951315a25f180b7dcd911c0f07c92fb7de8e600353a2f51e6",
+            "size": 6020
           },
           {
             "section_id": "translate-established-facts-into-the-current-appearance",
-            "sha256": "dab5153fa02c9af3bbbaff829a13bf51cad7a1834e04155413dd8da55fb6ca94",
-            "size": 2994
+            "sha256": "4dd35cea3acf73240e83efe4b4be8184fa72dfb00ae6185520451819e940d3ac",
+            "size": 4317
           },
           {
             "section_id": "choose-the-expression",
@@ -9779,8 +9743,8 @@
           },
           {
             "section_id": "choose-framing-from-the-intended-effect",
-            "sha256": "4a17708c48df97d5ff7b8c86db98fcfdaf9ff5d538154cac390748e40e3ac73d",
-            "size": 4324
+            "sha256": "17bfa4cb338bbbae969e3158d027e22ac67f4f1bac746624bc8745df6c48c6d6",
+            "size": 2875
           },
           {
             "section_id": "form-a-prompt-from-an-image",
@@ -9794,8 +9758,8 @@
           },
           {
             "section_id": "form-a-prompt-from-an-idea",
-            "sha256": "b7b392678c4feca2c5a9766c9eecf561ca88e20a98204b51c75f3451bb92dc63",
-            "size": 6761
+            "sha256": "8a4d47f286ce1c02eae053406508802c18f0408d9e7db0516a7ae7eebac6c526",
+            "size": 6717
           },
           {
             "section_id": "worked-depictions",
@@ -9804,8 +9768,8 @@
           },
           {
             "section_id": "record-the-production-direction",
-            "sha256": "229020590ea5bc084b6520046dda0ee9a3ae307d2c6cc95dea7fe5dabf995354",
-            "size": 10148
+            "sha256": "ac212a59e0813bd64c579e7c4b62f5f5a00f3b38b6eb9974ea5ddfdec69050a5",
+            "size": 11676
           },
           {
             "section_id": "keep-authoring-context-out-of-consumer-instructions",
@@ -9914,8 +9878,8 @@
           },
           {
             "section_id": "deliver-every-required-byte",
-            "sha256": "accf16786217741a7832a422e3575fc1caa4211a0b304f80d6ffb730824b1918",
-            "size": 4933
+            "sha256": "956e2d12f51b87dfb6102c2dc79adec6ba2c96732fe72adac6adfe09abe80271",
+            "size": 4956
           },
           {
             "section_id": "recover-an-interrupted-source-delivery",
@@ -9929,8 +9893,8 @@
           },
           {
             "section_id": "reuse-complete-knowledge-in-this-context",
-            "sha256": "efdce3100e14c177b732b523ab2f6b9df7df5faf07b8f1add7a3ab2fe17c9fe8",
-            "size": 4569
+            "sha256": "9416dd16d8cf2b65f31209cb3476d3a252a4eb25fc782b1d4da7ae23c171b262",
+            "size": 4708
           },
           {
             "section_id": "rebuild-knowledge-in-a-fresh-context",
@@ -9994,8 +9958,8 @@
           },
           {
             "section_id": "keep-branches-and-reopen-completed-work",
-            "sha256": "6593d65187eeeb27c1d2577890de52769308081dc5337673c8ecaf5df26d1ade",
-            "size": 3156
+            "sha256": "32fabbe0918fcb7ca130c63de5a373a568bb8835940587af28490c5f58ab5fdf",
+            "size": 3483
           },
           {
             "section_id": "resume-input-authoring",
@@ -10019,8 +9983,8 @@
           },
           {
             "section_id": "host-authority-applies-at-every-stage",
-            "sha256": "a705ccf36291c02e5295f81bb38ca379e791db8e1af21c58f0bd9521cb1b6982",
-            "size": 1585
+            "sha256": "11faa486eeea67da7accbb35fcfd44edb194a8ea8710c6032d962e145d1fcf87",
+            "size": 2097
           },
           {
             "section_id": "preserve-relevant-knowledge-before-execution",
@@ -10369,13 +10333,13 @@
           },
           {
             "section_id": "describe-the-intended-result-first",
-            "sha256": "8526b0d9d4b6b67e4261b61ee61bacc17827791bc5f31ad37e00a06b19dfd5d0",
-            "size": 5461
+            "sha256": "804e86a227c991aa64c3beb88978bc32989e539901c54563fea2d2c1d006598c",
+            "size": 5901
           },
           {
             "section_id": "weighting-and-prompt-pressure",
-            "sha256": "5e5d9b4efe69387fb3ee3ffc3aca263d9ed4eb8b3edcbfdfe8bd62b24e81e284",
-            "size": 4569
+            "sha256": "395a7b1bd47c1df2fe5827f3916060fa38ce5be901b7a632562c9e50ef395a54",
+            "size": 5059
           },
           {
             "section_id": "controlled-comparison",
@@ -10389,8 +10353,8 @@
           },
           {
             "section_id": "read-the-rendition-back-before-it-is-sent",
-            "sha256": "b5f3ebe9866715437dc395e2d494e41e45289fd0cb007e6bfe1ce207ca244871",
-            "size": 3243
+            "sha256": "d8c9f4bf06d4520b1a945414b8ea6ecdf2a9a391337afb6f7a9b23e9be07fa4b",
+            "size": 3655
           },
           {
             "section_id": "failure-policy",
@@ -10549,8 +10513,8 @@
           },
           {
             "section_id": "declare-controls-by-operation",
-            "sha256": "70b12aacce4b2a4219c211c45bced36ad7b9cedc4385e73e79adcb85542a9f46",
-            "size": 6584
+            "sha256": "6cbbf6671e3514e0c552676ae4787ee0167f7546360e747d2d9c41aad02e13c4",
+            "size": 10291
           },
           {
             "section_id": "resolve-and-inspect-the-exact-input",
@@ -10559,8 +10523,8 @@
           },
           {
             "section_id": "preserve-an-image-during-enlargement",
-            "sha256": "e9d51f1611be95ce2210dea4957aaeed170f2da2be2d6aeb47b82d7460729a40",
-            "size": 1768
+            "sha256": "aa7005853fec56190534c9ed74d06ae38296fa16b141505fea1436df6fbde6ef",
+            "size": 2128
           }
         ]
       },
@@ -10676,9 +10640,9 @@
     ],
     "model": {
       "id": "gpt-image-2.5-flare",
-      "record_sha256": "9de6097e64ba8907ef03d61f710694c5d539d1440507e657109be6569a6f6cb7",
+      "record_sha256": "fe474de0d6b8af8b7fdbfb839858e63cc6071146158e30f94f9307e166121de9",
       "service": null,
-      "guidance_sha256": "9106c3e6768674908b1968fbea9994e8dd2b2fcdd47fb0268c0ca35c3d02e578"
+      "guidance_sha256": "cade59320e0578d05e42ccf2f9087b9651202c01b5ae31280def82536eb1422a"
     },
     "operation": "prepare",
     "resources": {
@@ -10686,23 +10650,23 @@
         "status": "present",
         "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
         "path": "resources/prompt-writing-guide/guide.json",
-        "sha256": "a13050d4114713d5e29e71886dc54be8ee0b694e3e855c572790a67c1cc77533",
+        "sha256": "34fa81b4598fecc8ba89c63aebcdff7e0a547811426c498ca94d7c2f8865c4a5",
         "dialect": null
       },
       "prompt-dialects": {
         "status": "present",
         "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
         "path": "resources/prompt-dialects/dialects.json",
-        "sha256": "f0d3e971d5e99722b62efa934d7d062a72bb966abdbeac54720fa1fa6c63efed",
+        "sha256": "689859be3758644c09f2dd2a1cc61162dbe69f749663d6a1dd6eec707ca13bdb",
         "dialect": null
       }
     },
     "route": "state-series",
     "scope": null,
     "source_kind": null,
-    "reading_key": "df7e58d927476b4b0d2fdab3f49c4cf7"
+    "reading_key": "25de710debf68411625d63ce19cdbfa2"
   },
-  "route_reading_sha256": "1fab82c3ecd2664cb1754d7eb23c4f21aec10dcf082164e7d481d08a80512a56",
+  "route_reading_sha256": "1f0ca98f519b3ea9fd98a4c9907e5e30e373f6b0c1a11565b18c2fc298502c29",
   "request_validation": {
     "mode": "target-schema",
     "target": {
@@ -10711,54 +10675,54 @@
       "operation": "generate"
     },
     "service_execution_sha256": "80141596a08241f1de783942b4249b52594e4320348dcb309487907d8490d14d",
-    "offering_contract_sha256": "a097046a268e0c88d30fe5b101d5a6921fee5ae1fda1ab2250ca1b32d733a58b",
-    "transport_sha256": "4efcf2de768b79cd89bd574427a9919faf107166ee358b373d38b2eea0534a4a",
+    "offering_contract_sha256": "413e896e9ea04d15b6d8e28cec5ae68ad076fb64ca3541b2c3ea15bb405aed93",
+    "transport_sha256": "54acec77f1986752856a69a9a2aeb00a2dfc95e3acf71aa7a16ebb1973f3d058",
     "contract": {
-      "path": "synthetic-validation/2e7b2e6a89a41286/contract.json",
+      "path": "synthetic-validation/12e3b9b6911d8b78/contract.json",
       "sha256": "cdd7df03e86e1987057c723ddd339a0cf6e6399f23d1a4e09c0b82f66e07c2b4"
     },
     "evidence": {
-      "path": "synthetic-validation/2e7b2e6a89a41286/acquisition.json",
-      "sha256": "1dba9c4c9ba886978fbcab6a49c5c1cb04ef8a3329c6216a5a0adb687dafa3bf"
+      "path": "synthetic-validation/12e3b9b6911d8b78/acquisition.json",
+      "sha256": "d241c52ea054040363046f62730719bdf33f7cfcf2d07feae3b2f12d8ede1a0a"
     },
     "execution_policy": {
-      "path": "synthetic-validation/2e7b2e6a89a41286/policy.json",
-      "sha256": "c7714f157f8d94e5d13cbdfc725a4c1a699879db7dfaba8fad731276c5e20c8b"
+      "path": "synthetic-validation/12e3b9b6911d8b78/policy.json",
+      "sha256": "3c84bf48b645184a171cd516766341fafea33617a589315aa7a26b420d7bda12"
     },
     "unmeasured": []
   },
   "production_binding": null,
-  "request_validation_sha256": "04ceb63747858d88de011fedf0439b4fae59e810fbbdc495f8c770a6b1fcc2f4",
+  "request_validation_sha256": "eae46d0aafb6893d8c57d56f4214d438152e49c06c77d1362ff6332eba733877",
   "input_snapshots": {
-    "synthetic-validation/2e7b2e6a89a41286/contract.json": {
+    "synthetic-validation/12e3b9b6911d8b78/contract.json": {
       "sha256": "cdd7df03e86e1987057c723ddd339a0cf6e6399f23d1a4e09c0b82f66e07c2b4",
       "size": 304,
       "base64": "eyJhcnRpZmFjdF90eXBlIjoibW9kZWwtc2NoZW1hLWNvbnRyYWN0IiwibG9jYWxfb3ZlcmxheSI6bnVsbCwicmVzcG9uc2VfcG9pbnRlciI6Ii9zY2hlbWEiLCJzY2hlbWEiOnsidHlwZSI6Im9iamVjdCJ9LCJzY2hlbWFfc2hhMjU2IjoiOTA5MWE4MTY0Zjk3ZWFjYTE4MmIzZDA2ZDBlNWE1OWU5MjNjODgwZWJjMDE0ODA1NmM0NTNjNjUxZjViNDZjYiIsInRhcmdldCI6eyJtb2RlbF9pZGVudGlmaWVyIjoib3BlbmFpOmdwdC1pbWFnZUAyLjUtZmxhcmUiLCJvcGVyYXRpb24iOiJnZW5lcmF0ZSIsInNlcnZpY2UiOiJydW53YXJlIn19Cg=="
     },
-    "synthetic-validation/2e7b2e6a89a41286/acquisition.json": {
-      "sha256": "1dba9c4c9ba886978fbcab6a49c5c1cb04ef8a3329c6216a5a0adb687dafa3bf",
+    "synthetic-validation/12e3b9b6911d8b78/acquisition.json": {
+      "sha256": "d241c52ea054040363046f62730719bdf33f7cfcf2d07feae3b2f12d8ede1a0a",
       "size": 474,
-      "base64": "eyJhY3F1aXJlZF9hdCI6IjIwMDAtMDEtMDFUMDA6MDA6MDBaIiwiYXJ0aWZhY3RfdHlwZSI6InNjaGVtYS1hY3F1aXNpdGlvbiIsInJlc3BvbnNlIjp7InBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8yZTdiMmU2YTg5YTQxMjg2L2ludGVyZmFjZS5qc29uIiwic2hhMjU2IjoiN2I1MGYzMGMwOTE5MTJhYTU4YjIxYWJiNDE4YjYzNTJhODE2NGZjNWQxMmQyNzUwN2FiN2IyODE3NGJjY2FlOCJ9LCJzb3VyY2UiOnsiaWRlbnRpZmllciI6IlN5bnRoZXRpYyBpbnRlcmZhY2UgZml4dHVyZSIsImtpbmQiOiJkb2N1bWVudCIsImxvY2F0b3IiOiJzY2hlbWEgbWVtYmVyIn0sInN0YXR1cyI6eyJkb2N1bWVudF9zdGF0dXMiOiJzY2hlbWEtcHJvdmlkZWQifSwidGFyZ2V0Ijp7Im1vZGVsX2lkZW50aWZpZXIiOiJvcGVuYWk6Z3B0LWltYWdlQDIuNS1mbGFyZSIsIm9wZXJhdGlvbiI6ImdlbmVyYXRlIiwic2VydmljZSI6InJ1bndhcmUifX0K"
+      "base64": "eyJhY3F1aXJlZF9hdCI6IjIwMDAtMDEtMDFUMDA6MDA6MDBaIiwiYXJ0aWZhY3RfdHlwZSI6InNjaGVtYS1hY3F1aXNpdGlvbiIsInJlc3BvbnNlIjp7InBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8xMmUzYjliNjkxMWQ4Yjc4L2ludGVyZmFjZS5qc29uIiwic2hhMjU2IjoiN2I1MGYzMGMwOTE5MTJhYTU4YjIxYWJiNDE4YjYzNTJhODE2NGZjNWQxMmQyNzUwN2FiN2IyODE3NGJjY2FlOCJ9LCJzb3VyY2UiOnsiaWRlbnRpZmllciI6IlN5bnRoZXRpYyBpbnRlcmZhY2UgZml4dHVyZSIsImtpbmQiOiJkb2N1bWVudCIsImxvY2F0b3IiOiJzY2hlbWEgbWVtYmVyIn0sInN0YXR1cyI6eyJkb2N1bWVudF9zdGF0dXMiOiJzY2hlbWEtcHJvdmlkZWQifSwidGFyZ2V0Ijp7Im1vZGVsX2lkZW50aWZpZXIiOiJvcGVuYWk6Z3B0LWltYWdlQDIuNS1mbGFyZSIsIm9wZXJhdGlvbiI6ImdlbmVyYXRlIiwic2VydmljZSI6InJ1bndhcmUifX0K"
     },
-    "synthetic-validation/2e7b2e6a89a41286/policy.json": {
-      "sha256": "c7714f157f8d94e5d13cbdfc725a4c1a699879db7dfaba8fad731276c5e20c8b",
+    "synthetic-validation/12e3b9b6911d8b78/policy.json": {
+      "sha256": "3c84bf48b645184a171cd516766341fafea33617a589315aa7a26b420d7bda12",
       "size": 549,
-      "base64": "eyJhcnRpZmFjdF90eXBlIjoiZXhlY3V0aW9uLXBvbGljeSIsImJhc2lzIjp7ImxvY2F0b3IiOiJ3aG9sZSIsInBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8yZTdiMmU2YTg5YTQxMjg2L2Jhc2lzLnR4dCIsInNoYTI1NiI6IjQyNGRiMWMxM2Y2YzM5ODAyNmE5ZDlhZTM5ZDRlOGYyOTRlMTI3NGQ0ZTJkMWRlYzFhYjUwMWU3ZDYxZTA2YzUifSwicmVmZXJlbmNlX2luc3RydWN0aW9uX3RyYW5zcG9ydCI6eyJjb250cmFjdCI6eyJwYXRoIjoic3ludGhldGljLXZhbGlkYXRpb24vMmU3YjJlNmE4OWE0MTI4Ni9yZWZlcmVuY2VzLmpzb24iLCJzaGEyNTYiOiI2NzA3ZWU0MDBlYWFhNjQzYjg1YjIzNTkwNzkzY2ZkYmNiMGY1MzMzNTZiY2YxNjJkNGMxNDRkNGI1MTc0ZThjIn0sIm1vZGUiOiJhdXRob3JlZC1yZW5kaXRpb24ifSwidGFyZ2V0Ijp7Im1vZGVsX2lkZW50aWZpZXIiOiJvcGVuYWk6Z3B0LWltYWdlQDIuNS1mbGFyZSIsIm9wZXJhdGlvbiI6ImdlbmVyYXRlIiwic2VydmljZSI6InJ1bndhcmUifSwidGV4dF9kaWFsZWN0Ijoic3ludGhldGljLXByb3NlIn0K"
+      "base64": "eyJhcnRpZmFjdF90eXBlIjoiZXhlY3V0aW9uLXBvbGljeSIsImJhc2lzIjp7ImxvY2F0b3IiOiJ3aG9sZSIsInBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8xMmUzYjliNjkxMWQ4Yjc4L2Jhc2lzLnR4dCIsInNoYTI1NiI6IjQyNGRiMWMxM2Y2YzM5ODAyNmE5ZDlhZTM5ZDRlOGYyOTRlMTI3NGQ0ZTJkMWRlYzFhYjUwMWU3ZDYxZTA2YzUifSwicmVmZXJlbmNlX2luc3RydWN0aW9uX3RyYW5zcG9ydCI6eyJjb250cmFjdCI6eyJwYXRoIjoic3ludGhldGljLXZhbGlkYXRpb24vMTJlM2I5YjY5MTFkOGI3OC9yZWZlcmVuY2VzLmpzb24iLCJzaGEyNTYiOiIzNWZlZTViMTM5MDEyMDBkNTliOWVmNGM4ZmRkZDU4ZDQ3YjM0MjdmMTk5ZTQ0YjZmZDllYWRjODQ5ZmNiMzRjIn0sIm1vZGUiOiJhdXRob3JlZC1yZW5kaXRpb24ifSwidGFyZ2V0Ijp7Im1vZGVsX2lkZW50aWZpZXIiOiJvcGVuYWk6Z3B0LWltYWdlQDIuNS1mbGFyZSIsIm9wZXJhdGlvbiI6ImdlbmVyYXRlIiwic2VydmljZSI6InJ1bndhcmUifSwidGV4dF9kaWFsZWN0Ijoic3ludGhldGljLXByb3NlIn0K"
     },
-    "synthetic-validation/2e7b2e6a89a41286/interface.json": {
+    "synthetic-validation/12e3b9b6911d8b78/interface.json": {
       "sha256": "7b50f30c091912aa58b21abb418b6352a8164fc5d12d27507ab7b28174bccae8",
       "size": 46,
       "base64": "eyJzY2hlbWEiOnsidHlwZSI6Im9iamVjdCJ9LCJzeW50aGV0aWMiOnRydWV9Cg=="
     },
-    "synthetic-validation/2e7b2e6a89a41286/basis.txt": {
+    "synthetic-validation/12e3b9b6911d8b78/basis.txt": {
       "sha256": "424db1c13f6c398026a9d9ae39d4e8f294e1274d4e2d1dec1ab501e7d61e06c5",
       "size": 60,
       "base64": "U3ludGhldGljIGludGVyZmFjZSBkZWNsYXJhdGlvbi4gTm8gcHJvdmlkZXIgd2FzIGNvbnRhY3RlZC4K"
     },
-    "synthetic-validation/2e7b2e6a89a41286/references.json": {
-      "sha256": "6707ee400eaaa643b85b23590793cfdbcb0f533356bcf162d4c144d4b5174e8c",
+    "synthetic-validation/12e3b9b6911d8b78/references.json": {
+      "sha256": "35fee5b13901200d59b9ef4c8fddd58d47b3427f199e44b6fd9eadc849fcb34c",
       "size": 380,
-      "base64": "eyJhcnRpZmFjdF90eXBlIjoicmVmZXJlbmNlLXJlbmRlci1jb250cmFjdCIsImJhc2lzIjp7ImxvY2F0b3IiOiJ3aG9sZSIsInBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8yZTdiMmU2YTg5YTQxMjg2L2Jhc2lzLnR4dCIsInNoYTI1NiI6IjQyNGRiMWMxM2Y2YzM5ODAyNmE5ZDlhZTM5ZDRlOGYyOTRlMTI3NGQ0ZTJkMWRlYzFhYjUwMWU3ZDYxZTA2YzUifSwiZGlhbGVjdHMiOlsic3ludGhldGljLXByb3NlIl0sImZpZWxkcyI6W10sIm1vZGUiOiJhdXRob3JlZC1yZW5kaXRpb24iLCJ0YXJnZXQiOnsibW9kZWxfaWRlbnRpZmllciI6Im9wZW5haTpncHQtaW1hZ2VAMi41LWZsYXJlIiwib3BlcmF0aW9uIjoiZ2VuZXJhdGUiLCJzZXJ2aWNlIjoicnVud2FyZSJ9fQo="
+      "base64": "eyJhcnRpZmFjdF90eXBlIjoicmVmZXJlbmNlLXJlbmRlci1jb250cmFjdCIsImJhc2lzIjp7ImxvY2F0b3IiOiJ3aG9sZSIsInBhdGgiOiJzeW50aGV0aWMtdmFsaWRhdGlvbi8xMmUzYjliNjkxMWQ4Yjc4L2Jhc2lzLnR4dCIsInNoYTI1NiI6IjQyNGRiMWMxM2Y2YzM5ODAyNmE5ZDlhZTM5ZDRlOGYyOTRlMTI3NGQ0ZTJkMWRlYzFhYjUwMWU3ZDYxZTA2YzUifSwiZGlhbGVjdHMiOlsic3ludGhldGljLXByb3NlIl0sImZpZWxkcyI6W10sIm1vZGUiOiJhdXRob3JlZC1yZW5kaXRpb24iLCJ0YXJnZXQiOnsibW9kZWxfaWRlbnRpZmllciI6Im9wZW5haTpncHQtaW1hZ2VAMi41LWZsYXJlIiwib3BlcmF0aW9uIjoiZ2VuZXJhdGUiLCJzZXJ2aWNlIjoicnVud2FyZSJ9fQo="
     },
     "fixture-visual-basis.txt": {
       "sha256": "8214731768861c3035f864cd014f4f7256ab4f8cfdf94d186935321a01e4d683",
@@ -10766,6 +10730,6 @@
       "base64": "U3ludGhldGljIHZpc3VhbCBkZWNpc2lvbnMgZm9yIG9uZSBkZWNsYXJlZCB0ZXN0IGlucHV0LiBOb3QgYW4gYXV0aG9yIGFwcHJvdmFsLgo="
     }
   },
-  "input_snapshots_sha256": "ec020960593a0d83f0c66a7233bd8982254cdae844bee50d9b8d5267314d1f6c",
-  "generation_input_sha256": "92649d3309bb5706e8807073a501a7ab1a4111e9657b2d1cfebfcaf3955ed110"
+  "input_snapshots_sha256": "c47e6109bfb9b2fe0b528ce9033f6703c7757106f23a465af631d07c9135702f",
+  "generation_input_sha256": "a877fb9721b6c7eb16478d26087ae56f2710b777ad8798201a165c9c79791ee8"
 }

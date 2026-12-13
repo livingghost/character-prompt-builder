@@ -1110,6 +1110,15 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         basis['change_scope'] = {'retain': ['controls'], 'change': ['rendition']}
         self.assertEqual(self.compare(current, basis)['change_conflicts'], ['controls'])
 
+    def test_rating_change_uses_the_parameter_owner_and_preserves_rendering(self):
+        before, acquired = self.apply(self.before, self.initial_basis, {**self.intent, 'rating': 'general'})
+        basis = self.amend(before, acquired, retain=('finish', 'references', 'target'))
+        current, basis = self.apply(before, basis, {**self.intent, 'rating': 'sensitive'})
+        result = self.compare(current, basis)
+        self.assertEqual(result['observed_changes'], ['controls.parameters'])
+        self.assertEqual(result['profiles'], ['amend-controls'])
+        self.assertEqual(result['change_conflicts'], [])
+
     def test_operation_change_has_a_control_owner_without_reopening_finish(self):
         before, acquired = self.apply(self.before, self.initial_basis, self.intent)
         basis = self.amend(before, acquired)
@@ -1127,6 +1136,8 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         specification['subjects'][0]['identity'] = {'name': 'Synthetic subject'}
         before, acquired = self.apply(self.before, self.initial_basis, specification, role='production-spec')
         cases = (
+            ('rating', 'controls.parameters', 'finish',
+             lambda value: value['render_intent'].update(rating='sensitive')),
             ('resolution', 'controls.parameters', 'finish',
              lambda value: value['render_intent'].update(resolution_request=self.resolution)),
             ('finish', 'controls.render-intent', 'finish',
@@ -1145,7 +1156,7 @@ class ExternalRenderingScopeTests(unittest.TestCase):
                 current, basis = self.apply(before, basis, value, role='production-spec')
                 result = self.compare(current, basis)
                 self.assertEqual(result['observed_changes'], [expected])
-                self.assertEqual(result['change_conflicts'], [] if name == 'resolution' else [retained])
+                self.assertEqual(result['change_conflicts'], [] if expected == 'controls.parameters' else [retained])
                 self.assertEqual(result['comparison_notices'], [])
 
     def test_editable_specification_supersedes_its_generated_template_path(self):
@@ -1529,8 +1540,10 @@ class StageCliTests(unittest.TestCase):
                         existing.extend(text[match.end():match.end() + size])
                         page_bytes += size
                     self.assertGreater(page_bytes, 0)
-                    self.assertLessEqual(page_bytes, route_reading.DEFAULT_PAGE_BYTES)
+                    self.assertLessEqual(page_bytes, route_reading.AUTO_TEXT_PAGE_BYTES)
                     delivery = json.loads(control)
+                    if delivery['progress']['remaining_bytes']:
+                        self.assertGreaterEqual(page_bytes, route_reading.AUTO_TEXT_PAGE_BYTES - 3)
                     pages += 1
                     self.assertEqual(delivery['reading_context'], report['reading_context']['id'])
                     self.assertEqual(delivery['progress']['reused_bytes'], 0)

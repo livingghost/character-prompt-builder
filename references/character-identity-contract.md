@@ -320,8 +320,10 @@ The chosen view determines what can be observed; a whole-subject review does
 not require exposing the whole figure or demonstrating an unseen property.
 The author can perform this review using the original source independently
 of the current prompt's interpretation. Several subjects may share the
-comparison when its question covers them together. Report additional mismatches or uncertainty through the existing
-review's repairs and unresolved issues.
+comparison when its question covers them together. Describe additional
+mismatches and uncertainty in the observations and limitations. Offer useful
+repairs as proposals. Reserve `unresolved` for matters that require resolution
+or explicit owner acceptance before selection.
 
 ### Identity carrier example
 

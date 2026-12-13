@@ -771,7 +771,8 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         parent = workflow.read_run(self.root, run)
         before = copy.deepcopy(parent.rows)
         expected_inputs = [row['sha256'] for row in parent.consumer['image_input']['references']]
-        inspected = production('inspect-inputs', '--from-run', run, '--view', 'full')
+        inspected = production('inspect-inputs', '--from-run', run, '--view', 'full', '--fresh-context')
+        context = inspected['reading_context']['id']
         reuse = inspected['source_run']['input_reuse']
         self.assertFalse(reuse['automatic_output_selection'])
         self.assertIn('saved authored inputs', reuse['meaning'])
@@ -788,7 +789,8 @@ class ExternalExecutionDeliveryTests(DeliveryFixture, unittest.TestCase):
         write(self.root, 'follow-up.txt', b'Change only the fixture wall color in the captured output.')
         draft = production('draft-inputs', '--from-run', run, '--operation', 'amend',
             '--new-task', 'Synthetic follow-up to the captured result.', '--request-file', 'follow-up.txt',
-            '--out-dir', 'follow-up', '--focus', 'supporting-setting')
+            '--out-dir', 'follow-up', '--focus', 'supporting-setting', '--reading-context', context)
+        self.assertEqual(draft['reading_context']['id'], context)
         for key, value in reuse.items():
             self.assertEqual(draft['derived_from']['source_run']['input_reuse'][key], value, key)
         choices = c.load(self.root / draft['choices_file'])

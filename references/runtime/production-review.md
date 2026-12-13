@@ -241,6 +241,26 @@ An agent's earlier direction is a proposed means; the authored review basis
 names it `source_task_direction` and its checks `source_task_criteria`. It
 remains available for comparison without becoming the user's commission.
 
+For generated images, `basis.request_check` in the decision and review
+workspaces groups hard `user-request` claims by their saved request evidence.
+Check each claim against the full instruction before submission. Read the
+linked text when `truncated` is true. `unquoted` lists claims without a literal
+excerpt. If several request entries list the same unquoted claim, choose the
+original that actually establishes it rather than the newest; cite that request
+in a failure check. The runtime supplies all applicable texts but does not choose
+their meaning. A quote still requires judgment about its meaning in context.
+
+To record `fail` for one of these claims, cite observations of both the
+candidate image and that request text in the same check. Read the original
+and describe the required outcome separately from your interpretation.
+For example, name the observations `view` and `brief`, set the latter's
+`source` to the listed request evidence ID and its locator to
+`{"kind":"whole"}`, and use `"supports":["view","brief"]`. In a direct
+review file use `evidence` and the corresponding `observation_indices`.
+Reuse one comparison for the checks it actually supports. Explain how
+the visible result misses the instruction. Keep incidental differences
+in observations or optional proposals.
+
 For a materialized JSON source selection, `task-source:SOURCE_ID` supplies the
 currently applied content and `source-origin:SOURCE_ID` supplies the complete
 acquired original. Read the selected scope and compare it with that original;
@@ -275,6 +295,22 @@ when correcting a criterion grounded only in the author's chosen means.
 Keep uncertainty about an unsupported judgment in the review's limitations.
 An intentionally ambiguous portrayal is itself assessable when the artifact
 requests it. Changes to a live task leave this prepared review basis unchanged.
+
+For comparison with an example, distinguish the requested likeness
+from satisfaction with the idea. A viewer can like the action while the
+character's proportions, the intensity of a gesture or the requested
+exposure fall short. Compare the relevant visible relationships side by
+side and state any material gap. Respect a deliberate departure chosen
+in the conversation and say how it affects resemblance. The selected
+rating, prompt words and enlargement factor describe inputs. Make this
+judgment from the picture.
+
+When comparing a change in degree, assess the gain and any loss separately.
+Check whether the character still performs the requested action and whether
+the visible pose, garment tension, overlaps and contacts make sense together
+in the chosen style. A larger silhouette alone can conceal a change in view
+or a lost interaction. Report useful partial results and the particular
+tradeoff. Apply the commission's own acceptance criteria.
 
 For adopted identity sources, the `decision` and `review` workspaces include
 the frozen `identity_coverage` report in their assessment basis. It preserves original
@@ -421,6 +457,15 @@ those findings.
 ## Review, repair and a new run
 
 The same review carries repairs (`id`, decision IDs, observation indices, operation, changed targets, reason).
+If the criterion turned a guess into a requirement, correct the criterion
+before deciding on an image repair. Reopen the task with
+`draft-inputs --from-run RUN --operation amend`. Preserve the actual request,
+move the inferred detail to its decision or mark it advisory, and check the
+revised task. For protected requirements follow the reported authority and
+application owners, retaining the binding instruction until an authorized
+change. Keep the earlier candidate and its evidence. A mistaken assessment
+alone supplies no reason to regenerate or change the prompt.
+
 Identify the responsible layer from the observations before choosing the
 operation. [Production direction](production-direction.md#observe-and-repair)
 connects the criterion, construction, presentation and rendition. A wrong

@@ -461,6 +461,11 @@
             "additionalProperties": false
           }
         },
+        "rating": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Required only for a model with a content rating policy. Select one exact value from content_rating.values. Preparation emits its positive tag."
+        },
         "resolution_request": {
           "type": "object",
           "required": [

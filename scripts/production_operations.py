@@ -1868,6 +1868,34 @@ def _review_criterion(task: dict, criterion: dict, craft_questions: list[str]) -
                                   if criterion['id'] in allowance['criteria']]}
 
 
+def _request_checks(task: dict, work: bytes) -> dict:
+    """Group hard image claims by applicable request evidence. Quote matches locate text only."""
+    from production_authoring_work import applied_requests, request_source
+    requests = applied_requests(c.decode(work))
+    groups, unquoted = {}, []
+    for criterion in task['criteria']:
+        origin = criterion.get('origin') or {}
+        if criterion['strength'] != 'hard' or origin.get('kind') != 'user-request':
+            continue
+        if 'quote' in origin:
+            source = request_source(requests, origin)
+            sources = [source] if source is not None else []
+        else:
+            sources = list(requests)
+            unquoted.append(criterion['id'])
+        for source in sources:
+            groups.setdefault(source, []).append(criterion['id'])
+    return {'requests': [
+        {'evidence': 'task-source:' + ident, 'criteria': ids, 'preview': requests[ident][:512],
+         'truncated': len(requests[ident]) > 512} for ident, ids in groups.items()],
+        'unquoted': unquoted,
+        'instruction': 'Compare hard claims with the whole instruction before submission and assessment. '
+            'For an unquoted claim with several requests, choose the applicable original rather than the newest. '
+            'A literal quote still needs its context. '
+            'Correct an inferred detail at the criterion before retrying the picture. '
+            'A failed request check must cite the candidate image and the chosen applicable request text.'}
+
+
 @read_context.operation
 def review_basis(root: Path, run: str, candidate: str | None = None) -> dict:
     """Read frozen assessment context separately from the reviewer's editable answers."""
@@ -1890,6 +1918,12 @@ def review_basis(root: Path, run: str, candidate: str | None = None) -> dict:
               'criteria': [_review_criterion(task, item, questions.get(item['id'], [])) for item in task['criteria']],
               'evidence': _review_reference_evidence(directory, run, consumer, prepared,
                   artifacts=loaded.artifacts, read_object=loaded.evidence.read)}
+    if task['artifact'] == 'image':
+        context = _review_authoring_basis(prepared, loaded.evidence.read)
+        if context is not None:
+            checks = _request_checks(task, context[1])
+            if checks['requests']:
+                result['request_check'] = checks
     if 'identity_coverage' in prepared:
         result['identity_coverage'] = prepared['identity_coverage']
         result['identity_instruction'] = (
@@ -2004,6 +2038,9 @@ def review_authoring_guide(root: Path, run: str, candidate: str | None = None, *
             'and limits. To compare an original source, add an observation naming that comparison entry\'s id.',
             'checks[].observation_indices are zero-based positions in the complete observations array. '
             'A passing identity criterion must cite an actual candidate observation in its required medium.',
+            'For a failed hard user-request image criterion, cite both the candidate image and the original '
+            'request text. Find its comparison id in workspace --phase review under basis.request_check. '
+            'Explain which required result is missing, separating your interpretation from the source.',
             'whole and description locators support text for text/JSON evidence and image for decoded '
             'images. An image-region uses normalized x, y, width and height. Motion or audio needs a time '
             'locator with an actual measured stream index and decimal-string start_seconds/end_seconds '
@@ -2044,6 +2081,7 @@ def validate_review(data: Any, prepared: dict, candidate: dict, raw: bytes,
         supported.append(media.locator(observation['locator'], measured, contents))
     expected = {x['id']: x for x in prepared['task']['criteria']}
     unresolved_identity = _unresolved_identity_criteria(prepared)
+    request_sources = None
     seen = set()
     for check_index, check in enumerate(data['checks']):
         if check['criterion'] in seen or check['criterion'] not in expected:
@@ -2055,12 +2093,41 @@ def validate_review(data: Any, prepared: dict, candidate: dict, raw: bytes,
         if check['verdict'] in {'pass', 'fail', 'indeterminate'} and not indices:
             raise ValueError('a judged criterion must cite actual observations')
         requirement = expected[check['criterion']]['evidence']
+        criterion = expected[check['criterion']]
+        if (check['verdict'] == 'fail' and prepared['task']['artifact'] == 'image'
+                and prepared['task']['execution'] != 'authored' and criterion['strength'] == 'hard'
+                and (criterion.get('origin') or {}).get('kind') == 'user-request'):
+            if request_sources is None:
+                work = material.get('authoring-work')
+                rows = _request_checks(prepared['task'], work[0])['requests'] if work else []
+                request_sources = {}
+                for row in rows:
+                    for key in row['criteria']:
+                        request_sources.setdefault(key, set()).add(row['evidence'])
+            sources = request_sources.get(check['criterion'], set())
+            citations = {(data['observations'][i]['evidence'], medium)
+                         for i in indices for medium in supported[i]}
+            if ((REVIEW_CANDIDATE_EVIDENCE, 'image') not in citations
+                    or not any((source, 'text') in citations for source in sources)):
+                raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                    'A failed hard image requirement needs the candidate and its actual request.',
+                    phase='review', file=review_file, pointer=f'$.checks[{check_index}].observation_indices',
+                    run=prepared['run'], criterion=check['criterion'], cause='missing-request-comparison',
+                    expected={'image': REVIEW_CANDIDATE_EVIDENCE,
+                              'text': next(iter(sources)) if len(sources) == 1 else sorted(sources)},
+                    actual=[data['observations'][i]['evidence'] for i in indices],
+                    guidance={'document_path': 'references/runtime/production-review.md#apply-the-prepared-review-basis'},
+                    required_action='Read the applicable request in workspace --phase review and inspect the image. '
+                        'When several requests are listed, choose the original that owns this criterion, not the newest. '
+                        'If the requested outcome is missing, cite the candidate and that request in this check '
+                        'using supports or their zero-based indices. Explain the discrepancy. '
+                        'If a detail was inferred, correct its authority in the editable task before retrying. '
+                        'Keep protected requirements until an authorized revision changes them.')
         if check['verdict'] == 'pass' and not any(requirement in supported[i] for i in indices):
             raise ValueError('evidence medium or range cannot support the claimed pass')
         if check['verdict'] == 'pass':
             if check['criterion'] in unresolved_identity:
                 raise ValueError('an unresolved identity obligation cannot support a passing review criterion')
-            criterion = expected[check['criterion']]
             if (criterion.get('identity_review') or criterion.get('identity_bindings')) and not any(
                     data['observations'][i]['evidence'] == REVIEW_CANDIDATE_EVIDENCE and requirement in supported[i]
                     for i in indices):
@@ -2116,7 +2183,6 @@ def review(root: Path, run: str, review_file: str) -> dict:
             supplemental[spec['id']] = (contents, media.inspect(contents, spec['kind']))
             records.append(evidence_file)
         raw = loaded.evidence.read(candidate['data']['files'][0]['sha256'])
-        validate_review(data, prepared, candidate, raw, supplemental, review_file=review_file)
         recorded = {'candidate': candidate['sha256'], 'files': [item], 'evidence': records,
                     'media': {k: v[1] for k, v in supplemental.items()}, 'review': data}
         reviews = [r for r in rows if r['event'] == 'review' and r['data']['candidate'] == candidate['sha256']]
@@ -2127,6 +2193,7 @@ def review(root: Path, run: str, review_file: str) -> dict:
         if latest is not None and {k: v for k, v in latest['data'].items() if k != 'previous_review'} == recorded:
             row = latest
         else:
+            validate_review(data, prepared, candidate, raw, supplemental, review_file=review_file)
             row = append_record(loaded, 'review',
                                 {**recorded, 'previous_review': latest['sha256'] if latest else None})
     return _refresh_studio_projection(root, row, prepared=loaded.prepared)

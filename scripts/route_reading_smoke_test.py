@@ -3938,6 +3938,62 @@ class TextReadingOutputTests(unittest.TestCase):
                 self.assertEqual(next_action['argv'][next_action['argv'].index('--reading-context') + 1], 'c' * 32)
                 self.assertNotIn('--fresh-context', next_action['argv'])
 
+    def test_stage_start_gives_returned_actions_a_new_empty_context(self):
+        import production_workflow
+        parser = production_workflow.build_parser()
+        self.choice_owner()
+        action = {'argv': [sys.executable, str(r.ROOT / 'scripts/execution_routes.py'), 'read',
+                           '--root', str(self.root), '--choices', 'draft/choices.json', '--all', '--view', 'text']}
+        for command, extra in [('plan', []), ('advance', []),
+                               ('draft-inputs', ['--operation', 'compose', '--out-dir', 'work/draft']),
+                               ('stage-inputs', ['--choices', 'draft/choices.json', '--stage', 'definition'])]:
+            with self.subTest(command=command):
+                args = [command, '--root', str(self.root), *extra]
+                start = r.resolve_context_options(parser.parse_args(args))
+                self.assertTrue(start['fresh_context'])
+                context = start['reading_context']
+                active = r.decorate_context(action, **start)
+                _, _, first, _ = self.displayed(active['argv'][3:])
+                self.assertEqual(first['reading_context'], context)
+                self.assertGreater(first['progress']['delivered_bytes'], 0)
+                self.assertEqual(first['progress']['reused_bytes'], 0)
+                self.assertIsNotNone(first['reading'])
+                same = r.resolve_context_options(parser.parse_args([*args, '--reading-context', context]))
+                _, _, repeated, reused = self.displayed(r.decorate_context(action, **same)['argv'][3:])
+                self.assertEqual(reused['body'], [])
+                self.assertEqual(repeated['progress']['reused_bytes'], first['progress']['required_bytes'])
+                self.assertNotEqual(r.resolve_context_options(parser.parse_args(args))['reading_context'], context)
+
+    def test_auto_text_boundaries_preserve_originals_and_explicit_limits(self):
+        self.assertEqual(r.AUTO_TEXT_PAGE_BYTES, 24576)
+        self.assertEqual(r.DEFAULT_PAGE_BYTES, 16384)
+        prefix = _document_bytes(self.root, 'notes/always')
+        work = b'# Work\n' + b'a' * (24575 - len(prefix) - len(b'# Work\n'))
+        work += '\u03a9'.encode('utf-8') + b' End of original.\n' * 900
+        _write_document(self.root, 'notes/work', _section('work', work))
+        words = ['generation', '--execution', 'dispatcher', '--root', str(self.root), '--all', '--fresh-context']
+        for flags, expected in [(['--page-bytes', 'auto'], 24576),
+                                (['--page-bytes', 'auto', '--host-page-bytes', '8192'], 8192),
+                                (['--page-bytes', '12000'], 12000)]:
+            with self.subTest(flags=flags):
+                pending = [*words, '--view', 'text', *flags]
+                received = bytearray()
+                while pending is not None:
+                    _, _, controls, response = self.displayed(pending)
+                    self.assertEqual(response['page_sizing']['source_bytes'], expected)
+                    page = b''.join(row['text'].encode('utf-8') for row in response['body'])
+                    self.assertLessEqual(len(page), expected)
+                    received.extend(page)
+                    action = controls['next_action']
+                    if action is not None:
+                        self.assertGreaterEqual(len(page), expected - 3)
+                        self.assertIsNone(controls['reading'])
+                    pending = action['argv'][3:] if action else None
+                self.assertEqual(received, prefix + work)
+                self.assertIsNotNone(controls['reading'])
+        json_page = self.command([*words, '--page-bytes', 'auto'])
+        self.assertEqual(sum(len(row['text'].encode('utf-8')) for row in json_page['body']), 16384)
+
     def test_one_text_read_delivers_every_outstanding_section_in_order(self):
         first = b'# First\n' + b'Opening material.\n' * 1200
         middle = b'## Middle\nPreviously selected section.\n'

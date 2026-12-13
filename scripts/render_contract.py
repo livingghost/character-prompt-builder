@@ -109,6 +109,9 @@ def main(argv=None) -> int:
     make.add_argument('--adopted-source', help='Applied source ID for --request-quote; otherwise the actual user request')
     make.add_argument('--presentation')
     make.add_argument('--prompt-expression', help='Exact span for a selected rendering declaration; complete before generation')
+    make.add_argument('--rating', metavar='VALUE',
+                      help='Set render_intent.rating to one content_rating.values entry from the model card. '
+                           'Preparation checks the selected model and adds its tag to the positive request.')
     make.add_argument('--out')
     check = sub.add_parser('validate-intent');check.add_argument('file')
     check.add_argument('--draft', action='store_true')
@@ -176,6 +179,9 @@ def main(argv=None) -> int:
                                       reason=args.reason, presentation=args.presentation,
                                       prompt_expression=args.prompt_expression or '',render_presets=render_presets,
                                       basis=basis)
+            if args.rating is not None:
+                result['rating'] = args.rating
+                r.validate_intent(result, for_generation=False, render_presets=render_presets)
         elif args.command == 'validate-intent':
             r.validate_intent(load(args.file), for_generation=not args.draft,render_presets=render_presets);result={'ok':True}
         elif args.command == 'validate-profile':

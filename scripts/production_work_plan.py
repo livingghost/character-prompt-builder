@@ -31,7 +31,8 @@ def add_request_arguments(parser) -> None:
                              'prepared-input stops before image execution; delivery-only completes a reviewed '
                              'image result; studio-slot accepts it into a slot; sheet/catalog adds canonical use; '
                              'withdraw records canonical withdrawal.')
-    parser.add_argument('--candidate', help='Explicit candidate of --run; omit to retain the normal candidate choice.')
+    parser.add_argument('--candidate', help='Explicit candidate of --run. Omit to compare all returned candidates. '
+                        'Each needs a review assessing every hard criterion. Advisory checks may remain unassessed.')
     parser.add_argument('--influence', choices=INTENDED_INFLUENCES,
                         help='Intended canonical influence; required for sheet or catalog scope.')
     parser.add_argument('--goal', help='Actual goal when opening a new task for retained work.')
@@ -889,19 +890,22 @@ def _publish(root: Path, entry: dict) -> None:
         entry['evidence']['prepared'] = {'run': run}
 
 
+def _reviewed_for_comparison(state: dict) -> bool:
+    """Keep acceptance of assessed findings with the selected candidate's owner."""
+    return state['review'] is not None and not state['selection_requirements']['unassessed_hard_criteria']
+
+
 def _review(root: Path, directory: Path, entry: dict, run: str, candidate: str | None) -> bool:
     import production_operations as operations
     import production_work_review
-    loaded = operations.read_run(root, run)
-    reviews = [row for row in loaded.rows if (row['event'] == 'authored-review' if candidate is None
-               else row['event'] == 'review' and row['data']['candidate'] == candidate)]
+
     def ready(current):
         if candidate is None:
             import production_authored
             return 'review' not in production_authored.pending(current.prepared, current.rows)
-        return not operations.candidate_state(root, run, candidate)['unassessed_criteria']
+        return _reviewed_for_comparison(operations.candidate_state(root, run, candidate, loaded=current))
 
-    if reviews and ready(loaded):
+    if ready(operations.read_run(root, run)):
         return True
     key = 'review-' + (candidate[:16] if candidate else 'text')
     observation_key = 'observe-' + (candidate[:16] if candidate else 'text')
@@ -929,17 +933,15 @@ def _review(root: Path, directory: Path, entry: dict, run: str, candidate: str |
     draft['first_observation'] = copy.deepcopy(entry['evidence'][observation_key])
     answers, record = _answer(root, directory, entry, key, draft)
     if answers is None:
-        _waiting(entry, 'review', record, reason='Observe this exact artifact and complete its criterion judgments.')
+        _waiting(entry, 'review', record, reason='Complete the required checks against this exact artifact.')
         return False
-    if record.get('applied_sha256') == c.content_id(answers):
-        _waiting(entry, 'review', record, reason='Complete the remaining criterion judgments in the same review answer.')
-        return False
-    receipt = production_work_review.apply(root, directory, answers, binding=record['binding'])
-    entry['evidence'][key] = receipt
-    record['applied_sha256'] = c.content_id(answers)
-    if ready(operations.read_run(root, run)):
-        return True
-    _waiting(entry, 'review', record, reason='Complete the remaining criterion judgments in the same review answer.')
+    if record.get('applied_sha256') != c.content_id(answers):
+        entry['evidence'][key] = production_work_review.apply(root, directory, answers, binding=record['binding'])
+        record['applied_sha256'] = c.content_id(answers)
+        if ready(operations.read_run(root, run)):
+            return True
+    remaining = 'criteria' if candidate is None else 'hard criteria'
+    _waiting(entry, 'review', record, reason=f'Assess the remaining {remaining} in the same review answer.')
     return False
 
 
@@ -1239,8 +1241,11 @@ def _compare_candidates(root: Path, directory: Path, entry: dict,
         loaded = operations.read_run(root, run)
         candidate = row['sha256']
         state = operations.candidate_state(root, run, candidate, loaded=loaded)
-        if not state['review'] or state['unassessed_criteria']:
-            raise ValueError('Review every actual candidate before comparing this set.')
+        if not _reviewed_for_comparison(state):
+            raise ProductionError('REVIEW_INCOMPLETE', 'Comparison needs a review assessing every hard criterion.',
+                phase='selection', run=run, candidate=candidate,
+                required_action='Advance the plan to review this candidate and assess any remaining hard criteria.',
+                selection_requirements=state['selection_requirements'])
         binding.append({'run': run, 'candidate': candidate, 'review': state['review']})
         displayed.append({'number': number, 'run': run, 'candidate': candidate,
             'files': [{'path': str(loaded.directory / 'objects' / item['sha256']),
@@ -1250,7 +1255,10 @@ def _compare_candidates(root: Path, directory: Path, entry: dict,
     draft = {'choices': {'keep': None, 'use': None, 'actor': '', 'reason': ''},
         'binding': {'candidates': binding, 'results': results, 'destination': copy.deepcopy(destination)},
         'candidates': displayed, 'result_counts': results,
-        'instructions': 'Review the displayed candidates together. Set keep to their numbers, including [] when '
+        'instructions': 'Compare the displayed candidates. Each evaluation summarizes all criteria. A failed '
+            'or unassessed advisory check alone needs no owner acceptance. Check selection_requirements for '
+            'nonpassing hard criteria and unresolved findings that need owner acceptance for the chosen use. '
+            'Set keep to the retained numbers, including [] when '
             'none is kept. Any number may remain on the shortlist. Set use to one kept number only when this '
             'destination needs a specific result; leave it null to defer that choice. Reason explains the '
             'comparison and any chosen use; actor and reason record explicit nonselection. Selection is '

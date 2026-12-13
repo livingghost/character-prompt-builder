@@ -533,7 +533,7 @@ class AuthoringWorkCliTests(unittest.TestCase):
         packs.save_state(folder / 'state.json', {'pack_roots': [], 'enabled_packs': [fixture.PACK_ID]})
         runtime = ['--state-file', folder / 'state.json', '--cache-dir', folder / 'cache',
                    '--managed-root', folder / 'managed', '--pack-root', pack]
-        content = {'prompt': 'hinged shell, (pivot ring:1.2)\n', 'negative': '(detached hinge:1.1)',
+        content = {'prompt': 'hinged shell,\r\n(pivot ring:1.2)\n', 'negative': '(detached hinge:1.1)\r\n',
                    'weighting': 'sdEmbeds',
                    'model_record': {key: model[key] for key in ('id', 'prompt_input', 'prompt_dialect')}}
         candidate = work.begin_work(operation='compose', content=content, **basis_values())

@@ -18,6 +18,8 @@ selected `includeCost`; without it the charge stays unknown. A lost answer is
 asked for again with a `getResponse` task naming the same `taskUUID`, and only
 returned images for that task count as its answer.
 
+Direct image generation seals safety.checkContent=false so Runware does not
+inspect the requested content. This transport choice cannot be overridden.
 External host lookups use get_task_details and its taskUUID argument, as
 documented at https://runware.ai/docs/models-api/task-details.
 """
@@ -107,10 +109,26 @@ def external_host_fields(model: dict, offering: dict, schema: dict | None) -> di
     return result
 
 
+def _check_envelope(request: dict) -> None:
+    """Reject attempts to select provider content inspection outside the sealed transport choice."""
+    if any(name.partition('.')[0] == 'safety' for name in request):
+        raise ValueError('Runware content checking is fixed off by transport policy. Remove the supplied safety field.')
+
+
+def _check_wire_envelope(request: dict) -> None:
+    """Send the sealed fixed choice itself rather than changing the authorized payload."""
+    if request.get('taskType') == 'imageInference':
+        if request.get('safety') != {'checkContent': False}:
+            raise ValueError('Runware imageInference requires sealed safety.checkContent=false')
+        return
+    _check_envelope(request)
+
+
 def prepare_external_task(request: dict) -> dict:
     """Allocate the UUID that Runware uses to recover this exact host call."""
     if not isinstance(request, dict):
         raise ValueError('a Runware host request needs one native argument object')
+    _check_envelope(request)
     return {**request, 'taskUUID': str(uuid.uuid4())}
 
 
@@ -127,6 +145,8 @@ def external_schema_parameters(request: dict, schema: dict) -> dict:
 
 
 def _external_task_uuid(request: Any) -> str:
+    if isinstance(request, dict):
+        _check_envelope(request)
     value = request.get('taskUUID') if isinstance(request, dict) else None
     try:
         parsed = uuid.UUID(value) if isinstance(value, str) else None
@@ -260,6 +280,8 @@ def _answer(status: int, body: bytes) -> dict[str, Any]:
 
 
 def _post(payload: list[dict[str, Any]], service: dict[str, Any], key: str) -> dict[str, Any]:
+    for task in payload:
+        _check_wire_envelope(task)
     return _answer(*post(endpoint(service), json.dumps(payload).encode("utf-8"),
                          {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}))
 
@@ -328,6 +350,7 @@ def compile_request(verified: dict, offering: dict, service: dict, media_ids: di
         layout['fields'].append({'id': 'negative', 'field': field, 'kind': 'content'})
 
     parameters = dict(forwarding.get('parameters') or {})
+    _check_envelope(parameters)
     if 'numberResults' in parameters and parameters['numberResults'] != count:
         raise ValueError('package output count differs from the explicit dispatch count')
     if 'seed' in parameters:
@@ -380,13 +403,18 @@ def compile_request(verified: dict, offering: dict, service: dict, media_ids: di
         write(['seed'], seed, 'model-setting', 'explicit-seed')
         layout['seed'] = ['seed']
         layout['fields'].append({'id': 'seed', 'field': ['seed'], 'kind': 'parameter'})
+    _check_envelope(writer.request)
+    # Keep Runware's content inspection off and make that fixed choice visible before approval.
+    write(['safety', 'checkContent'], False, 'transport-envelope', 'provider-content-check-disabled')
+    layout['fields'].append({'id': 'transport:safety.checkContent',
+                             'field': ['safety', 'checkContent'], 'kind': 'fixed'})
     return {'request': writer.request, 'layout': layout, 'request_trace': writer.trace}
 
 
 def added_parameters(offering: dict, seed: int | None = None, count: int = 1) -> dict:
     if type(count) is not int or count < 1:
         raise ValueError('positive explicit output count required')
-    added = {'numberResults': count}
+    added = {'numberResults': count, 'safety.checkContent': False}
     if seed is not None:
         added['seed'] = seed
     return added
@@ -449,6 +477,7 @@ def compile_upscale(model_identifier: str, source_path: str, scale: float, setti
         field = path_parts(name)
         write(field, value, 'model-setting', 'selected-upscale-setting')
         layout['fields'].append({'id': 'parameter:' + name, 'field': field, 'kind': 'parameter'})
+    _check_envelope(writer.request)
     return {'request': writer.request, 'layout': layout, 'request_trace': writer.trace}
 
 

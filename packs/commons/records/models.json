@@ -286,17 +286,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "No source-image denoising control exists on this interface; reference influence is not weightable here."
-                  },
-                  "safety.checkContent": {
-                    "status": "required",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": "safety.checkContent",
-                    "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it."
                   }
                 },
                 "parameter_schema": {},
@@ -428,17 +417,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "No source-image denoising control exists on this interface; reference influence is not weightable here."
-                  },
-                  "safety.checkContent": {
-                    "status": "required",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": "safety.checkContent",
-                    "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it."
                   }
                 },
                 "parameter_schema": {},
@@ -670,9 +648,6 @@
             }
           }
         }
-      },
-      "recommended_parameters": {
-        "safety.checkContent": false
       }
     },
     {
@@ -976,17 +951,6 @@
                     },
                     "recommendation": null,
                     "reason": "Image quality level."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
                   },
                   "numberResults": {
                     "status": "required",
@@ -1527,17 +1491,6 @@
                     "recommendation": null,
                     "reason": "Image quality level."
                   },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
-                  },
                   "numberResults": {
                     "status": "required",
                     "binding": "dispatch-count",
@@ -2070,17 +2023,6 @@
                     },
                     "recommendation": null,
                     "reason": "Image quality level."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
                   },
                   "numberResults": {
                     "status": "required",
@@ -2779,17 +2721,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "No source-image denoising control exists on this interface; reference influence is not weightable here."
-                  },
-                  "safety.checkContent": {
-                    "status": "required",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": "safety.checkContent",
-                    "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it."
                   }
                 },
                 "parameter_schema": {},
@@ -2921,17 +2852,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "No source-image denoising control exists on this interface; reference influence is not weightable here."
-                  },
-                  "safety.checkContent": {
-                    "status": "required",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": "safety.checkContent",
-                    "reason": "Default off: content judgment stays with the creator's own review of each candidate. Re-enable per task when a deliverable requires it."
                   }
                 },
                 "parameter_schema": {},
@@ -3163,9 +3083,6 @@
             }
           }
         }
-      },
-      "recommended_parameters": {
-        "safety.checkContent": false
       }
     },
     {
@@ -3473,17 +3390,6 @@
                     "recommendation": null,
                     "reason": "Optional thinking mode. The provider rejects this field whenever promptExtend is false, including thinking=false."
                   },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
-                  },
                   "numberResults": {
                     "status": "required",
                     "binding": "dispatch-count",
@@ -3724,17 +3630,6 @@
                     },
                     "recommendation": null,
                     "reason": "Optional thinking mode. The provider rejects this field whenever promptExtend is false, including thinking=false."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
                   },
                   "numberResults": {
                     "status": "required",
@@ -3987,17 +3882,6 @@
                     },
                     "recommendation": null,
                     "reason": "Optional thinking mode. The provider rejects this field whenever promptExtend is false, including thinking=false."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "schema": {
-                      "title": "Check Content",
-                      "description": "Enable or disable content safety checking. Increases total generation time.",
-                      "type": "boolean"
-                    },
-                    "recommendation": null,
-                    "reason": "Optional provider setting. The profile applies no content-check override."
                   },
                   "numberResults": {
                     "status": "required",
@@ -4465,15 +4349,6 @@
                     "schema": null,
                     "reason": "The separate no-prompt layer operation returns multiple PNG layers. The ordinary image Generation Package does not collect that output contract."
                   },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "recommendation": null,
-                    "schema": {
-                      "type": "boolean"
-                    },
-                    "reason": "Optional provider content-check flag; no local override is selected by default."
-                  },
                   "settings.safetyIdentifier": {
                     "status": "required",
                     "binding": "dispatch-generated",
@@ -4723,15 +4598,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "The separate no-prompt layer operation returns multiple PNG layers. The ordinary image Generation Package does not collect that output contract."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "recommendation": null,
-                    "schema": {
-                      "type": "boolean"
-                    },
-                    "reason": "Optional provider content-check flag; no local override is selected by default."
                   },
                   "settings.safetyIdentifier": {
                     "status": "required",
@@ -5154,15 +5020,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "Reference-guided edits do not expose seedImage or a denoising-strength control."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "recommendation": null,
-                    "schema": {
-                      "type": "boolean"
-                    },
-                    "reason": "Optional provider content-check flag; no local override is selected by default."
                   }
                 },
                 "parameter_schema": {
@@ -5376,15 +5233,6 @@
                     "recommendation": null,
                     "schema": null,
                     "reason": "Reference-guided edits do not expose seedImage or a denoising-strength control."
-                  },
-                  "safety.checkContent": {
-                    "status": "optional",
-                    "binding": "package",
-                    "recommendation": null,
-                    "schema": {
-                      "type": "boolean"
-                    },
-                    "reason": "Optional provider content-check flag; no local override is selected by default."
                   }
                 },
                 "parameter_schema": {

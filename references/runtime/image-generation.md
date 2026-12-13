@@ -204,6 +204,15 @@ Output is JSON on stdout: the width, the height, the pixel count, the ratio, whe
 
 ### Upscale preparation
 
+For a requested enlargement, follow the selected candidate through a separate
+upscale run. Compare the decoded result with the actual source. Report both
+pixel sizes, check the requested factor on each axis and inspect the framing,
+identity and fine detail at comparable scale. A provider can return an image
+with different dimensions. Keep that image with the discrepancy, report the
+actual size and check the offering before considering another submission.
+A requested factor or a successful transfer alone cannot establish the final
+size.
+
 An upscale goes the same way, from one image rather than a package. Write its input declaration and prepare the upscale task as [Upscale Adapter](../adapters/upscale.md) shows, then execute the run like a generation. The dispatcher previews the upscale run of the studio's open task and refuses any input that differs from the sealed declaration:
 
 ```bash

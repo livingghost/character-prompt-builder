@@ -156,6 +156,7 @@ class ReviewCase(unittest.TestCase):
             conclusion='Synthetic fixture review.',
             unresolved=unresolved if unresolved is not None else (
                 ['Palette criterion deliberately fails in this synthetic negative case.'] if any(v=='fail' for _,v in checks) else []))
+        fixture.cite_failed_requests(root, run, value)
         fixtures.write(root / 'review.json', value)
         return value
 
@@ -660,6 +661,72 @@ class ReviewTests(ReviewCase):
         events = store.event_rows(self.root, self.run)
         self.assertEqual(sum(e['event']=='disposition' for e in events), 1)
         self.assertFalse(any(e['event']=='review' for e in events))
+
+    def test_request_claims_use_saved_text_in_decision_and_review(self):
+        task = c.load(self.root / 'task.json')
+        basis = c.load(self.root / task['work_basis'])
+        original = basis['request']
+        basis['request'] = 'A live edit cannot change an earlier instruction.'
+        fixtures.write(self.root / task['work_basis'], basis)
+        decision = workspace.workspace(self.root, self.run, phase='decision')['basis']['request_check']
+        review = workspace.workspace(self.root, self.run, phase='review', candidate=self.candidate)
+        self.assertEqual(review['basis']['request_check'], decision)
+        self.assertIn('output', decision['unquoted'])
+        self.assertEqual(decision['requests'][0]['preview'], original)
+        self.assertEqual(decision['requests'][0]['evidence'], 'task-source:request:' + c.digest(original.encode()))
+        self.assertNotIn('request_check', workspace.workspace(self.root, self.run, phase='observe', candidate=self.candidate))
+
+    def test_failed_request_needs_observations_of_its_text_and_the_candidate(self):
+        value = self.review_data([('output', 'fail')])
+        for indices in ([0], [1]):
+            invalid = copy.deepcopy(value)
+            invalid['checks'][0]['observation_indices'] = indices
+            fixtures.write(self.root / 'invalid.json', invalid)
+            with self.assertRaises(ProductionError) as caught:
+                workflow.review(self.root, self.run, 'invalid.json')
+            self.assertEqual(caught.exception.diagnostic.code, 'INPUT_CONSISTENCY_ERROR')
+            self.assertEqual(caught.exception.diagnostic.pointer, '$.checks[0].observation_indices')
+        wrong = copy.deepcopy(value)
+        wrong['observations'][1]['evidence'] = 'authoring-work'
+        fixtures.write(self.root / 'invalid.json', wrong)
+        with self.assertRaises(ProductionError):
+            workflow.review(self.root, self.run, 'invalid.json')
+        self.assertFalse(any(row['event'] == 'review' for row in store.event_rows(self.root, self.run)))
+        row = workflow.review(self.root, self.run, 'review.json')
+        self.assertEqual(workflow.review(self.root, self.run, 'review.json'), row)
+
+    def test_unquoted_failure_can_cite_the_original_request_after_a_variant(self):
+        import production_variation as variation
+        prepared = workflow.load_run(self.root, self.run)[1]
+        work = c.load(self.root / prepared['task']['work_basis'])
+        original = 'task-source:request:' + c.digest(work['request'].encode('utf-8'))
+        fixtures.write(self.root / 'request-source-variant.json', {
+            'changes': {'parameter:steps': 22}, 'reason': 'Retain the original criterion under a synthetic variant.'})
+        run = variation.derive(self.root, self.run, changes_file='request-source-variant.json', prepare=True)['run']
+        result = execution.execute(self.root, run, decisions_file=decisions(self.root, run))
+        candidate = result['runs'][0]['candidates'][0]
+        value = self.write_review(self.root, run, candidate, [('output', 'fail')])
+        basis = workflow.review_basis(self.root, run, candidate)['request_check']
+        self.assertGreater(len(basis['requests']), 1)
+        self.assertIn('output', basis['unquoted'])
+        failed = next(row for row in value['checks'] if row['criterion'] == 'output')
+        cited = {value['observations'][index]['evidence'] for index in failed['observation_indices']}
+        self.assertIn(original, cited)
+        workflow.review(self.root, run, 'review.json')
+        self.assertIsNotNone(workflow.candidate_state(self.root, run, candidate)['review'])
+
+    def test_task_quote_must_match_the_acquired_request(self):
+        task = c.load(self.root / 'task.json')
+        request = c.load(self.root / task['work_basis'])['request']
+        origin = task['criteria'][0]['origin']
+        origin['quote'] = request[:8]
+        workflow.check_authoring_work(task, read=lambda path: c.read(self.root / path))
+        for quote in ('A precise detail invented from a visual example.', '  '):
+            origin['quote'] = quote
+            with self.assertRaises(ProductionError) as caught:
+                workflow.check_authoring_work(task, read=lambda path: c.read(self.root / path))
+            self.assertEqual(caught.exception.diagnostic.code, 'UNAUTHORIZED_REQUIREMENT_PROMOTION')
+            self.assertEqual(caught.exception.diagnostic.pointer, '/criteria/0/origin/quote')
 
     def test_partial_failure_preserves_unassessed_criterion(self):
         self.record_review([('output','fail')])

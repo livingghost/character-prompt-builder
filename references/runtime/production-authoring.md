@@ -470,12 +470,12 @@ values of that owner. Use `rendition.prompt` for the primary prompt alone. Revis
 carry retained scene meaning through the current depiction and source scope.
 Retaining `finish`
 preserves the rendering choices while permitting numeric parameter edits.
-A render intent's `resolution_request` supplies the instruction and dimensions
-for `controls.parameters`; it is compared there when owned by generation
-choices, a selected Production Specification or an applied external
-`render-intent` source. An applied rendering document contributes to those
-controls rather than to image-reference selection. Retaining `controls`
-preserves both the rendering choices and that resolution instruction. The changed owners select
+A render intent's `rating` and `resolution_request` belong to
+`controls.parameters`. Compare them there when owned by generation choices,
+a selected Production Specification or an applied external `render-intent`
+source. An applied rendering document contributes to those controls
+independently of image-reference selection. Retaining `controls` preserves
+the rendering choices, rating and resolution instruction. Changed owners select
 the following knowledge; combined edits receive the union of complete sections
 for the decisions made at the current stage. A prompt-only edit keeps its
 `rendition.prompt` classification when parameters or the recording slot also
@@ -758,8 +758,8 @@ It applies to section and full deliveries alike and preserves UTF-8 boundaries.
 `--page-bytes auto --host-page-bytes N` uses the host's explicitly declared
 safe source-text capacity, bounded at 262,144 bytes. Reserve separate space for
 JSON metadata when declaring that capacity. Without a declared capacity, auto
-keeps the 16,384-byte default. A fixed budget is also capped by a supplied host
-capacity. `page_sizing` reports the selected budget and its meaning; successful
+selects 24,576 bytes for plain text and 16,384 bytes for JSON. A supplied host
+capacity also caps fixed budgets. `page_sizing` reports the selected budget and its meaning; successful
 output does not prove that the host displayed every byte.
 
 Follow `actions.continue` while the selected section or full delivery has another
@@ -836,7 +836,9 @@ remain resolvable there. Both ledgers retain their existing history.
 
 Start the current uninterrupted model context with `--fresh-context` on the
 saved plan, a reading command, or a phase command such as `inspect-inputs`.
-The returned `reading_context` identifies that live context. Follow returned
+With no ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` also start an
+empty context. Each such invocation creates a new ID. Use the returned
+`reading_context` for this uninterrupted context. Follow returned
 plan, stage, reading and repair actions unchanged. They carry
 `--reading-context ID` so the reader can select complete earlier deliveries
 from this Studio's ledger. Use the same ID when invoking a direct phase
@@ -1263,7 +1265,11 @@ Both operations seed the draft with the selected candidate's meaningful authored
 content, editable documents and current source applications. `amend` starts from
 the actual selected baseline, keeps its identity source boundary and preserves
 the scene choices retained by the current request. Update the rendition for
-that depiction; the baseline supplies the earlier input for comparison.
+that depiction; the baseline supplies the earlier input for comparison. Preserve
+the request evidence behind each retained hard criterion. If current and earlier
+instructions both apply, `origin.quote` can identify the request that owns the
+criterion. Without it, all applicable instructions remain available for review;
+the newest request never replaces the criterion's actual evidence by default.
 `compose` owns a fresh current source selection.
 The request determines which relationships to retain or reconsider; a property
 name does not determine the operation. Follow [Authoring work](authoring-work.md)

@@ -590,7 +590,7 @@ def validate_event(prepared: dict, rows, event: str, data: dict, read_object) ->
             raise ValueError('authored review differs from its recorded predecessor')
 
 
-def status(root: Path, loaded, *, logs: list | None = None) -> dict:
+def status(root: Path, loaded) -> dict:
     """Project saved, delivered and reviewed facts for this exact authored revision."""
     root = c._root(root)
     from cli_invocation import python_argv
@@ -640,6 +640,6 @@ def status(root: Path, loaded, *, logs: list | None = None) -> dict:
                 'artifact': str(loaded.directory / revision['artifact']['path'])},
             'candidates': [], 'candidate_states': [], 'freshness_diagnostics': [], 'freshness_notices': [],
             'selection_diagnostics': [], 'selection_ready': False, 'settlement_open': False,
-            'execution': None, 'journal': None, 'logs': logs or [], 'authentication': None,
+            'execution': None, 'journal': None, 'authentication': None,
             'cleanup': {'state': 'not-needed', 'eligible': False, 'uploaded': 0, 'deleted': 0,
                         'retained': 0, 'items': []}, 'next_action': next_action}

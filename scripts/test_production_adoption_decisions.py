@@ -730,6 +730,7 @@ class SelectionAdoptionAuthorityTests(unittest.TestCase):
         hard = next(item for item in self.task['criteria'] if item['strength'] == 'hard')['id']
         check = next(item for item in review['checks'] if item['criterion'] == hard)
         check.update(verdict='fail', reason='Explicit synthetic assessed discrepancy retained for owner allowance.')
+        fixture.cite_failed_requests(self.root, self.run, review)
         review['unresolved'] = ['Explicit synthetic unresolved matter accepted for this use only.']
         f.write(self.root / 'allowance-review.json', review)
         reviewed = workflow.review(self.root, self.run, 'allowance-review.json')
