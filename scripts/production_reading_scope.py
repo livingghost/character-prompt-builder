@@ -419,7 +419,14 @@ def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool =
             # A valid placeholder expansion is a derived representation; a
             # mismatched native prompt or transformation still fails here.
             import request_contract
-            _, reference_text = image_input.resolve_request_text(plan, binding, native, prepared=prepared)
+            recommended_positive = ''
+            if plan['model'].get('catalog_status') == 'defined':
+                model_record = c.decode(read_source(plan['model']['evidence']['path']))
+                recommended_positive = model_record.get('recommended_positive_prompt') or ''
+            intent = image_input.external_render_intent(task, read_source)
+            _, reference_text = image_input.resolve_request_text(
+                plan, {**binding, 'render_intent': intent}, native, prepared=prepared,
+                recommended_positive=recommended_positive)
             for channel, field in (('prompt', 'prompt_field'), ('negative_prompt', 'negative_field')):
                 if binding.get(field) is not None:
                     request_contract.put(comparison_request, binding[field],

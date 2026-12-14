@@ -1,9 +1,9 @@
 {
   "package": "character-prompt-builder",
-  "version": "2026.12.13.3",
+  "version": "2026.12.14.1",
   "version_scheme": "YYYY.MM.DD.N",
   "release_timezone": "UTC",
-  "generated_at": "2026-12-13",
+  "generated_at": "2026-12-14",
   "license": "GPL-3.0-only",
   "language": "English project content and canonical English retrieval; user-language interpretation belongs to the calling agent",
   "purpose": "state-aware expansion of character ideas into coherent model-aware image prompts",
@@ -82,7 +82,7 @@
     "included_in_archive": false
   },
   "file_count_excluding_manifest": 1315,
-  "total_bytes_excluding_manifest": 29037305,
+  "total_bytes_excluding_manifest": 29041412,
   "files": [
     {
       "path": ".agents/plugins/marketplace.json",
@@ -97,12 +97,12 @@
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 513,
-      "sha256": "618f8575ac7b2a9818bb76292f0dbca76caaea6d8f4aac31f913140e2e8c585c"
+      "sha256": "c13ac80586b02e36effe72db19116daee32ed01b8bc7e707251622e7bb15c568"
     },
     {
       "path": ".codex-plugin/plugin.json",
       "bytes": 564,
-      "sha256": "4dbacea157b053eb683e0cab68b39d262e15a8c01d40802993d51ddf88924d7d"
+      "sha256": "aa333926177e40d4e17502153c21b751587ff06eae57f5416f4bd04a7c57b157"
     },
     {
       "path": ".python-version",
@@ -116,8 +116,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 185568,
-      "sha256": "14628f404153d4aeb3415c94db56aab52fe32090832b7a5d0907b0c3bc613e0e"
+      "bytes": 185831,
+      "sha256": "28f5f34ce95eb41f76928318c3dd471485c285573e60745b04f75fbc359c5c6e"
     },
     {
       "path": "CLAUDE.md",
@@ -172,7 +172,7 @@
     {
       "path": "config/implementation-files.json",
       "bytes": 39840,
-      "sha256": "91a5a3af32e7780cbc3146d3a76cbd7b80f277420a4f29147c56e9f4e99cb08d"
+      "sha256": "7ee1ab8d7ce95e2fc7767b4dd908fb90b40c3c3fcd1d20abb3976c20684c461c"
     },
     {
       "path": "config/integration-capabilities.json",
@@ -2027,7 +2027,7 @@
     {
       "path": "package-manifest.toml",
       "bytes": 2145,
-      "sha256": "e826a2ac1ebfc8353f9e1b32878a2a8980959c65afc15430b7c6f3236386bfa0"
+      "sha256": "c37852625d6fd9da988e6ae9f57992837d84bb2de861945a0b71885e6d52dcfd"
     },
     {
       "path": "packs/commons/pack.json",
@@ -2872,7 +2872,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 825,
-      "sha256": "7719c8e9056cc313933144bc66e7ad94e99e018c8d64c41c0a7f0a5b3346e4c8"
+      "sha256": "f95ccd9fa0cbabe9ea111a6483cc4c67fc079a64b07549f389ae5e6102f4f284"
     },
     {
       "path": "references/adapters/gpt-image.md",
@@ -4996,8 +4996,8 @@
     },
     {
       "path": "scripts/production_reading_scope.py",
-      "bytes": 31709,
-      "sha256": "cc9113773b9bb64c2faae4b2544e41fcf108a2db0e47ab443fd8f3940b185c9f"
+      "bytes": 32173,
+      "sha256": "f582b0aa40cc4c28108bb94a46d82eaa5549e208ceae54f937a660447b40aa93"
     },
     {
       "path": "scripts/production_reference_inputs.py",
@@ -6081,8 +6081,8 @@
     },
     {
       "path": "scripts/test_production_reading_scope.py",
-      "bytes": 130031,
-      "sha256": "a6625f5960b50a040c5d6a83fe93b4f2cb8ec9ba48879606685f02a1221a4fc0"
+      "bytes": 133411,
+      "sha256": "0b3d4908d25a8fa0396c1e834e18528b3c792b9b99a65cdb8c464ecb13cff9b3"
     },
     {
       "path": "scripts/test_production_reading_selection.py",
@@ -6657,7 +6657,7 @@
     {
       "path": "uv.lock",
       "bytes": 113758,
-      "sha256": "772f5dda12d3218af0dc87ad4e3e105df83658d45f7caa974b8dc725e18f91ee"
+      "sha256": "fd600d0be9ad6fc4ed2c3e20af60bd0d9c600b4404471c56c2097a4d2890b85f"
     }
   ]
 }

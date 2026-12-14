@@ -1121,6 +1121,54 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         self.assertEqual(result['profiles'], ['amend-controls'])
         self.assertEqual(result['change_conflicts'], [])
 
+    def test_saved_external_comparison_restores_applied_rating(self):
+        import image_input
+        import model_authoring_policy as policy
+        from model_prompt_input_fixtures import prompt_input
+        from test_model_authoring_policy import offering, selection
+
+        rendering = {'artifact_type': 'render-intent', 'execution_mode': 'reference-guided',
+                     'rating': 'general'}
+        (self.root / 'spec.json').write_bytes(c.encoded({
+            'target_model': 'synthetic:model', 'render_intent': rendering}))
+        evidence = self.root / 'model-evidence.txt'
+        evidence.write_bytes(c.encoded({'id': 'synthetic:model',
+                                        'recommended_positive_prompt': 'masterpiece'}))
+        model = {'catalog_status': 'defined', 'catalog_model': 'synthetic:model',
+                 'target': {'service': 'synthetic', 'model_identifier': 'synthetic:model',
+                            'operation': 'imageInference'},
+                 'evidence': {'path': evidence.name, 'sha256': c.sha256_file(evidence), 'locator': 'whole'},
+                 'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
+                 'prompt_dialect': 'test-family'}
+        native = {'model': 'synthetic:model', 'positivePrompt': 'masterpiece, general, solo',
+                  'negativePrompt': 'lowres', 'numberResults': 1,
+                  'CFGScale': 6, 'steps': 30, 'width': 1024, 'height': 1024}
+        external = {'file': 'request.json', 'model_field': ['model'], 'operation_field': None,
+                    'count_field': ['numberResults'], 'count': 1,
+                    'prompt_field': ['positivePrompt'], 'negative_field': ['negativePrompt'],
+                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None}, 'reference_fields': [],
+                    'authoring_policy': policy.binding(selection(), offering()),
+                    'render_intent': rendering}
+        plan = {'artifact_type': 'image-input-plan', 'model': model, 'references': [],
+                'external_request': external}
+        exact, reference_text = image_input.resolve_request_text(
+            plan, external, native, prompt='solo', recommended_positive='masterpiece')
+        external.pop('render_intent')
+        external.update(request=exact, reference_text=reference_text)
+        (self.root / 'plan.json').write_bytes(c.encoded(plan))
+        (self.root / 'prompt.txt').write_text('solo', encoding='utf-8')
+        task = copy.deepcopy(self.before['authoring']['task'])
+        task.update(image_input='plan.json', generation={'production_spec': 'spec.json'},
+                    delivery={'path': 'prompt.txt', 'translation_notes': None},
+                    sources=[{'id': 'rendering', 'path': 'spec.json', 'role': 'production-spec',
+                              'disposition': 'applied'}])
+        self.assertEqual(reference_text['channels']['prompt']['source_text'], 'solo')
+        with patch('model_authoring_policy.render_channels', wraps=policy.render_channels) as rendered:
+            result = reading_scope.task_selection(self.root, task,
+                lambda path: (self.root / path).read_bytes(), compare_amend=True)
+        self.assertEqual(rendered.call_args.kwargs['recommended_positive'], 'masterpiece')
+        self.assertEqual(result['target']['model'], 'synthetic:model')
+
     def test_operation_change_has_a_control_owner_without_reopening_finish(self):
         before, acquired = self.apply(self.before, self.initial_basis, self.intent)
         basis = self.amend(before, acquired)

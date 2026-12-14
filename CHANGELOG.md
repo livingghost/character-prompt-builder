@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.14.1
+
+- Restore the applied render intent and selected model's recommended positive text when reopening a saved external request for comparison. Preserve the bound rating and recommendation instead of treating those derived values as changed content.
+
 ## 2026.12.13.3
 
 - Build complete Runware external host tasks from the selected wire operation, with a fresh task UUID, `taskType` and the fixed safety envelope. Strip transport-owned fields when reopening work, and validate authored model controls separately from the envelope under the acquired schema.
