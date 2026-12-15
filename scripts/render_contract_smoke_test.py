@@ -571,7 +571,7 @@ class ExternalPackGuidanceTests(unittest.TestCase):
             'recommendation_merge_mode': 'advisory-only',
             'search_terms': [{'phrase': cls.alias, 'facet': 'model', 'weight': 1.0, 'source': 'author'}],
             'offerings': [],
-            'execution_profile': profile(seed=True, required={
+            'execution_profile': profile(text_only=True, seed=True, required={
                 'steps': control('required', schema={'type':'integer', 'minimum':1}, recommendation='steps'),
                 'CFGScale': control('required', schema={'type':'number', 'minimum':0}, recommendation='guidance'),
             }),

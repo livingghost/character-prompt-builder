@@ -28,7 +28,7 @@ DOCUMENTS = {
     'plot': 'prompt-plot.json',
 }
 CONTENT_FIELDS = frozenset({'prompt', 'negative', 'model', 'model_record', 'weighting',
-                            'documents', 'retrieval_unavailable'})
+                            'documents', 'retrieval_unavailable', 'model_input'})
 
 
 def selected_reference_count(value: Any) -> int:
@@ -44,7 +44,7 @@ def selected_reference_count(value: Any) -> int:
 def check_content(value: Any) -> dict:
     if not isinstance(value, dict) or set(value) - CONTENT_FIELDS:
         raise ValueError('prompt work content requires prompt, optional negative, model or model_record, '
-                         'weighting, documents and retrieval_unavailable')
+                         'weighting, documents, retrieval_unavailable and model_input')
     c.text(value.get('prompt'), 'work content prompt')
     if 'negative' in value and not isinstance(value['negative'], str):
         raise ValueError('work content negative must be text')
@@ -66,21 +66,37 @@ def _checked(report: dict, label: str) -> dict:
     return report
 
 
-def inspect_content(content: dict, *, generation: bool, require_semantics: bool) -> dict:
+def inspect_content(content: dict, *, generation: bool, require_semantics: bool,
+                    work: dict | None = None) -> dict:
     """Use existing target, vocabulary, plot and geometry contract owners."""
     from model_prompt_input import resolve_prompt_input
     from prompt_retrieval import resolve_selected_model, require_generation_retrieval
     prompt, negative = content['prompt'], content.get('negative', '')
+    assembled = None
+    if 'model_input' in content:
+        if work is None or work.get('content') != content:
+            raise ValueError('model_input requires the actual work with its acquired request and image sources')
+        from authoring_input import resolve_input
+        assembled = resolve_input(work, require_prompt=True)
+        prompt, negative = assembled['prompt'], assembled['negative']
+        if generation:
+            raise ValueError('model_input is an authored input template; use production preparation to bind its actual images and provider request for generation')
+    else:
+        # With no selected image uses, a reference marker cannot name an
+        # attachment. Marker-free authored text remains unchanged.
+        from model_rendition import resolve_reference_text
+        prompt = resolve_reference_text(prompt, [])['text']
+        negative = resolve_reference_text(negative, [])['text']
     documents = content.get('documents', {})
-    model_record = content.get('model_record')
+    model_record = assembled['target']['model_record'] if assembled is not None else content.get('model_record')
     if model_record is not None:
         resolve_prompt_input(model_record)
         c.text(model_record.get('id'), 'acquired model id')
-    else:
+    elif assembled is None:
         model_record = resolve_selected_model(content.get('model'), None)
     if generation and model_record is None:
         raise ValueError('generation-ready packaging requires content.model or content.model_record')
-    syntax = content.get('weighting', 'literal')
+    syntax = assembled['weighting'] if assembled is not None else content.get('weighting', 'literal')
     target_contract = None
     if model_record is not None:
         from check_tag_prompt import inspect
@@ -143,7 +159,8 @@ def inspect_content(content: dict, *, generation: bool, require_semantics: bool)
     if generation and ref_count and documents.get('prepared_reference_set') is None:
         raise ValueError('generation-ready reference transport requires content.documents.prepared_reference_set')
     return {'target': target_contract, 'input_validation': validation, 'plot': plot,
-            'retrieval': retrieval, 'selected_reference_count': ref_count, 'semantic_report': semantic_report}
+            'retrieval': retrieval, 'selected_reference_count': ref_count, 'semantic_report': semantic_report,
+            **({'model_input': assembled} if assembled is not None else {})}
 
 
 def publish(work_path: Path, out: Path, *, generation: bool = False,
@@ -156,7 +173,7 @@ def publish(work_path: Path, out: Path, *, generation: bool = False,
     work = c.decode(raw)
     resolved = resolve_work(work, complete=True, require_subject=True)
     content = check_content(resolved['content'])
-    inspected = inspect_content(content, generation=generation, require_semantics=require_semantics)
+    inspected = inspect_content(content, generation=generation, require_semantics=require_semantics, work=work)
     if out.exists():
         if not out.is_dir():
             raise ValueError('output path exists and is not a directory: ' + str(out))
@@ -175,9 +192,21 @@ def publish(work_path: Path, out: Path, *, generation: bool = False,
         put('authoring-work.json', raw, acquired=True)
         report = {key: value for key, value in resolved.items() if key != 'content'}
         put('authoring-report.json', report)
-        put('final-prompt.txt', content['prompt'], text=True)
+        delivered = inspected.get('model_input')
+        put('final-prompt.txt', delivered['prompt'] if delivered is not None else content['prompt'], text=True)
+        if 'model_input' in content:
+            from authoring_input import materialize_input
+            assembled = materialize_input(work, staging / 'input', require_prompt=True)
+            c.atomic_write_json(staging / 'input/input-view.json', assembled)
+            if assembled.get('request_fields') is not None:
+                c.atomic_write_json(staging / 'input/request-fields.json', assembled['request_fields'])
+            for path in sorted((staging / 'input').rglob('*')):
+                if path.is_file():
+                    data = path.read_bytes()
+                    included.append({'path': path.relative_to(staging).as_posix(),
+                                     'bytes': len(data), 'sha256': c.digest(data)})
         if 'negative' in content:
-            put('final-negative.txt', content['negative'], text=True)
+            put('final-negative.txt', delivered['negative'] if delivered is not None else content['negative'], text=True)
         if content.get('model_record') is not None:
             put('model-input.json', content['model_record'])
         if inspected['semantic_report'] is not None:

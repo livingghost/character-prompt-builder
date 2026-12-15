@@ -259,6 +259,54 @@ def check_model_wording_command(root: Path, add: Callable) -> None:
         both_code == 0 and follow_code == 0 and follow[follow.index('--negative-file') + 1] == str(negative)
         and follow[follow.index('--weighting') + 1] == 'sdEmbeds', json.loads(output.getvalue()))
 
+    from authoring_work import begin_work
+    from prompt_artifact_smoke_test import PLOT
+    from prompt_plot import content_sha256
+    work_path, work_record = root / 'work.json', root / 'work-lookups.json'
+    work = begin_work(operation='compose', request='Describe the instrument.', content={
+        'model_record': json.loads(model_file.read_bytes()), 'prompt': 'low angle, engraved dial',
+        'negative': 'soft light', 'weighting': 'sdEmbeds', 'documents': {'plot': PLOT}})
+    work_raw = json.dumps(work).encode('utf-8')
+    work_path.write_bytes(work_raw)
+
+    def from_work(*options):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = retrieval_main([str(work_record), '--work', str(work_path), *options, *runtime])
+        return code, json.loads(output.getvalue())
+
+    with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:
+            acquire(model, dictionary_path=dictionary, dialect_path=dialects)):
+        code, first = from_work('--search-vocabulary', '--view', 'selected')
+        add('work search creates a draft from the actual target, parser and both channels',
+            code == 0 and first['context']['syntax'] == 'sdEmbeds'
+            and first['context']['model'] == work['content']['model_record']['id']
+            and first['coverage']['channels'] == {'positive': 2, 'negative': 1}
+            and first['coverage']['unresolved_count'] == 1 and 'selected_choices' in first, first.get('errors'))
+        code, selected = from_work('--select-sense', 'low angle', 'camera', '--retain-wording', 'engraved dial',
+                                  '--reason', 'The available terms omit the engraving.', '--query', 'dial')
+        action = selected['next_action']
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            settled_code = retrieval_main(action['argv'][2:])
+        evidence = json.loads(Path(action['output']).read_bytes())
+        add('work settlement rereads the same work and binds its actual plot and reviewed wording choices',
+            code == settled_code == 0 and '--work' in action['argv'] and '--prompt-file' not in action['argv']
+            and evidence['context']['plot_content_sha256'] == content_sha256(PLOT)
+            and evidence['vocabulary']['entries'][0]['choice']['selected_category'] == 'camera'
+            and evidence['vocabulary']['entries'][1]['choice']['kind'] == 'authored'
+            and work_path.read_bytes() == work_raw, output.getvalue())
+        prior = work_record.read_bytes()
+        work['content']['negative'] = 'close-up'
+        work_path.write_text(json.dumps(work), encoding='utf-8')
+        stale = root / 'stale.json'
+        refused = [from_work('--settle', '--out', str(stale)), from_work('--select-sense', 'low angle', 'camera'),
+                   from_work('--search-vocabulary', '--weighting', 'literal'),
+                   from_work('--search-vocabulary', '--out', str(work_path))]
+        add('work operations refuse stale decisions, mixed owners and overwriting the work',
+            all(code != 0 for code, _ in refused) and not stale.exists() and work_record.read_bytes() == prior
+            and json.loads(work_path.read_bytes()) == work, [report.get('errors') for _, report in refused])
+
     choose('tag-based', forms=('tags', 'natural-language'))
     record.write_bytes(raw)
     with patch.object(selection, '_resources', side_effect=lambda model, **kwargs:

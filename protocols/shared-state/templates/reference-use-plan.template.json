@@ -49,7 +49,6 @@
           "source pose, camera, crop, environment, lighting, and temporary state unless independently authorized"
         ]
       },
-      "preamble": "Use this faithful-archival-vector only for outfit: garment and wearable construction; garment material class; garment local color; wearable placement and layering. It must not control scene-conditioned presentation outside the declared intended influence; character identity, species, anatomy, permanent markings, hair or fur identity, gaze, expression, and transient body state; source pose, camera, environment, and lighting; source pose, camera, crop, environment, lighting, and temporary state unless independently authorized.",
       "subject_uses": [
         {
           "subject_id": "C01",

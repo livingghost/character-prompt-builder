@@ -2,7 +2,7 @@
 
 Use this document for temporal or causal continuity, approved scene-state carry-over, visible consequences of prior or off-screen events, or an arriving shot-request.
 
-Independent scenes that share identity without carrying scene state use the ordinary image route or `batch`, with `recurring-identity`. Repeated appearance requirements can apply to each scene without asserting that one scene inherits another's condition or history. Apply the complete shared definition and per-image review under [Character Identity Contract](../character-identity-contract.md#source-to-input-and-review-coverage); classify an identity reference's retained and discarded content under [rendered-reference transfer](../character-identity-contract.md#rendered-reference-transfer-boundary). Identity reuse alone requires no event ledger, state snapshots or continuity graph. Keep selected Identity, morphology, Era, Form, Appearance and state authorities at their applicable scopes.
+Independent scenes that share identity without carrying scene state use the ordinary image route or `batch`, with `recurring-identity`. Repeated appearance requirements can apply to each scene without asserting that one scene inherits another's condition or history. Apply the complete shared definition and per-image review under [Character Identity Contract](../character-identity-contract.md#source-to-input-and-review-coverage); apply each source's contribution through [rendered-reference transfer](../character-identity-contract.md#rendered-reference-transfer-boundary). Identity reuse alone requires no event ledger, state snapshots or continuity graph. Keep selected Identity, morphology, Era, Form, Appearance and state authorities at their applicable scopes.
 
 ## Contents
 
@@ -98,36 +98,39 @@ Author only the complete field structure defined by the current Production Speci
 
 ## Rendered-reference identity transfer
 
-A rendered character reference mixes four evidence classes: permanent identity, scene-specific character state, source-render context, and contamination. A request such as `use the same character` does not tell the target model which visible properties are identity. Scene-specific character state is every visible or performance-relevant property that can change while the subject remains the same character unless an approved Identity, Era, Form, or Appearance Contract owns it.
+Read the [identity transfer owner](../character-identity-contract.md#rendered-reference-transfer-boundary)
+for the distinction between adopted design, current scene state and source
+rendering. For this scene, resolve the current state from its commission and
+applicable state snapshots before choosing reference contributions. A source
+image can depict another moment; its visible state supplies only the continuity
+actually selected for this use. Preserve stable construction at its adopted
+scope, including details whose presentation varies with the scene.
 
-Audit the source into five groups before prompt writing:
+Use the existing state, direction and reference owners to retain continuing
+requirements, changed conditions and source choices. Their current values and
+relationships determine what the new depiction must show. Select additional
+performance or construction detail when it communicates that state or resolves
+a consequential source conflict. An unselected source state remains available
+as evidence without becoming a target absence.
 
-1. permanent identity to transfer;
-2. approved scene-specific state to continue because the user or resolved state requires it;
-3. source-only scene-specific state to discard;
-4. source-render context or contamination to discard or rescope, including camera, crop, lighting, environment, finish, readable text, logos, insignia, and watermarks;
-5. target scene state and rendering needed to communicate this image. Select
-   those requirements under [Prompt Composition](prompt-composition.md#select-the-depiction),
-   rather than filling every possible state channel.
-
-Source scene state is unlocked by default. A rendered pixel does not promote a feature into the Identity Contract. Stable hair, mane, ruff, facial hair, and regional covering construction already owned by identity remain stable and must not be discarded as temporary grooming.
-
-Audit scene state through attention and awareness; facial, vocal, gestural, postural, action, contact, and support articulation; physical, physiological, emotional, and surface condition; current appearance and presentation; possession, inventory, equipment, and prop bindings; relationship state, social stance, and viewer awareness; environmental response; and current era, form, transformation, or appearance state.
-
-The audit establishes source scope. The agent expresses the selected target
-and each reference's use through the actual delivered images. Subject IDs,
-lineage and source-state audits remain in their owning records.
+Compose the received input through
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+The text and selected images express the wanted scene; state comparisons,
+subject IDs and lineage remain in their owning records.
 For example, with a synthetic identity source:
 
 ```text
-Use Image 1 for the courier's permanent appearance. Depict the courier handing a sealed parcel to the shopkeeper across the counter. The courier holds the parcel out as the shopkeeper reaches to receive it. Both look at the parcel. Follow the selected wardrobe references for their clothing.
+Use Image 1 for the courier's appearance. Depict the courier handing a sealed parcel to the shopkeeper across the counter. The courier holds the parcel out as the shopkeeper reaches to receive it. Both look at the parcel. Follow the selected wardrobe references for their clothing.
 ```
 
 Specify additional state or construction when it carries the requested meaning
 or resolves a real source conflict. Unneeded source details and unselected
 alternatives are omitted rather than converted into visibility permissions.
 
-Scope pack sources through the canonical Reference Use Plan and direct sources through their reviewed state bindings. Identity evidence supplies only named permanent identity. Scene and structural evidence supplies only its declared composition, support, contact, prop, camera, environment, light, or other influence. Reject source character identity and source-specific text or insignia from nonidentity references. Review identity drift and source-state leakage as separate failure classes.
+Scope pack sources through the canonical Reference Use Plan and direct sources
+through their reviewed state bindings. Select each source's actual contribution
+to the current depiction. Review adopted-design fidelity and current-state
+fidelity independently against their applicable owners.
 
 Keep complete authority in the reference binding. Prompt brevity does not weaken that binding. Communicate an assigned use in text only when it helps the model resolve the requested depiction; otherwise let the scene wording and supplied pixels carry the depiction. Internal identifiers, panel bounds and source-state audits remain in their owning records.
 

@@ -82,10 +82,14 @@ continue under the selected adapter and exact model or provider evidence.
 
 ## Interface rendition
 
-For image preparation with a tag-based target and no selected treatment, use
+For tag-based generation, read the source material as the author. Resolve names
+into visible traits and relationships. Compose the complete positive and negative
+text and choose native controls for text-to-image. With no selected treatment, use
 the operation-only declaration. A subject, mood or generic artifact type alone
-leaves medium, rendering techniques and motion notation to the model. Build the intended image
-through the subject, action, composition, lighting and visible details.
+leaves medium, rendering techniques and motion notation to the model. Develop
+the intended picture from the commission and chosen sources, using subject,
+action, composition, lighting and visible detail as the picture calls for.
+Express its selected contributions through the actual images, fields and text.
 
 Use a separate rendering declaration when the user's request or an applied
 adopted source selects the treatment. Quote the instruction that selects it and
@@ -121,7 +125,7 @@ When the request leaves the form open, choose supported tags, prose or a mixture
 according to the meaning the picture needs. A tag-oriented model is not thereby
 restricted to tags when its input contract also supports natural language.
 Preserve the depiction, hierarchy, visible scope and necessary identity and
-construction detail while adapting its realization to the selected input. Apply
+construction detail through the selected input's media, fields and text. Apply
 parser-specific separators, attention syntax, LoRA notation, negative transport,
 embeddings or editor shortcuts only when the active interface supports that
 exact behavior.
@@ -144,7 +148,7 @@ Search results and guide examples supply candidates and grammar demonstrations.
 Membership establishes wording evidence rather than image correctness or
 learned effectiveness. Integrate useful wording at its selected scope; a source
 or populated field needs no separate clause when its meaning is already carried
-by the prompt and supplied media.
+by the received input.
 
 The Skill-using agent decides which rules are relevant. The exact model or provider contract decides what the interface can receive. The guide governs rendition; image intent and visual authority remain with their owning plans.
 
@@ -213,17 +217,23 @@ formulation may be an agent-selected means. Change an open means when target
 evidence requires it. Keep an exact requirement unresolved when no available
 method can satisfy it; wording alone cannot remove that limitation.
 The [visual construction reference](../finishing-layers-specification.md)
-supplies relationships to consider while making that choice.
+supplies relationships to consider while making that choice. Select the actual
+carriers before deciding what text must contribute. An assigned readable image
+can carry connected design or a whole scene; native controls carry the selected
+information their interface supports. When a source is available only to the
+author, express its necessary contribution through received text or other
+usable controls, including the details and relationships a faithful recreation
+requires.
 
 | Construction to preserve | Rendition question |
 | --- | --- |
-| A recognizable subject in a new situation | Which appearance details are supported by actual delivered media, which must be expressed in text, and does the target support that reference operation? |
-| A gesture or interaction | Do the selected terms express who acts on what, or only name the participants and objects? Retain a supported phrase or conditioning method where the relationship needs it. |
-| A hierarchy of large shapes, light and detail | Which terms describe the visible organization? A mood or quality label alone does not carry the selected contrast, spacing or focal relationship. |
-| Interlocking bodies, lettering, objects or graphic marks | Which form covers which at the consequential crossing, with what opacity and extent? A generic overlap or foreground term can leave the intended relation unresolved. |
-| A designed object with a function | Which shape, attachment, contact or in-use evidence makes the function visible? Preserve that construction rather than reducing the design to its theme name. |
+| A recognizable subject in a new situation | Which appearance is carried by delivered media, and what must text or supported controls add? Does the target support that reference operation? |
+| A gesture or interaction | Does the received input express who acts on what? Naming participants and objects can leave the relationship open. Supply a supported phrase or conditioning method where it needs one. |
+| A hierarchy of large shapes, light and detail | Which carriers convey the selected contrast, spacing and focal relationship? A mood or quality label alone does not establish that organization. |
+| Interlocking bodies, lettering, objects or graphic marks | Which form covers which at the consequential crossing, with what opacity and extent? Express the relation through the actual images or other supported means; a generic overlap or foreground term can leave it unresolved. |
+| A designed object with a function | Which shape, attachment, contact or in-use evidence makes the function visible, and how is it carried by the input? Preserve that construction rather than reducing the design to its theme name. |
 | Several views or multiple subjects | Can this target bind the views and subjects coherently in one request? Use supported regional controls or actual separate operations when required and available. |
-| Exact readable copy | Can this target produce the required spelling, script, size and placement? Preserve the copy and choose an evidenced text or composition operation when generation alone is insufficient. |
+| Exact readable copy | Can the available image, text or composition operation preserve the required spelling, script, size and placement? Preserve the copy and choose an evidenced text or composition operation when needed. |
 
 For finished production artwork, use one depicted character per generation as the
 default for a tag-only rendition when the result must preserve individual
@@ -246,14 +256,17 @@ correct identity assignment, anatomy or instruction following. Review the
 actual result in every case.
 
 A tag rendition selects visual concepts using the dictionary's recorded meanings
-and usage, with the target's vocabulary and ordering. Start from what makes the whole reference
-recognizable: the relationship of large forms, the color and value treatment,
-the density and movement, the viewpoint and surface, and the depicted content.
-Choose a compatible combination that approaches that effect within the target's
-ability. This is a new rendition of the picture, not a sentence-by-sentence
-conversion of a descriptive prompt. More tags do not necessarily preserve more
-meaning; conflicting concepts, dilution and unbound attributes can move the
-whole result away from the source.
+and usage, with the target's vocabulary and ordering. Interpret a source in its
+whole context and selected scope, including the relationships that make its
+contribution recognizable. Choose a compatible combination of tags, delivered
+media and supported controls that carries the selected effect within the target's
+ability. A faithful whole-image recreation can depend on large-form relationships,
+color and value treatment, density, movement, viewpoint, surface and content.
+An author-only source needs its selected contribution conveyed in usable input.
+This is a new rendition of the picture, not a sentence-by-sentence conversion of
+a descriptive prompt. More tags do not necessarily preserve more meaning;
+conflicting concepts, dilution and unbound attributes can move the whole result
+away from the source.
 
 Separate the depicted content from the checkpoint's learned controls. Subject,
 action, viewpoint, material, light and color terms describe the selected picture.
@@ -279,17 +292,18 @@ without assigning each color to a precise region. Keep remaining uncertainty
 explicit in the handoff. In a tags-only rendition, do not append prose instructions
 or disguise them as comma-separated pseudo-tags. In a supported mixed rendition,
 keep a necessary authored phrase where it carries a relationship or distinction
-that the tags would lose. Group related concepts so the subject, action, setting
-and treatment remain intelligible; the phrase need not be a final line after
-every tag. Use weights through the selected parser to adjust
-a concept's influence. An unlisted tag or parser token remains available under
+that the tags would lose. Group related concepts where the combined input needs
+them so the selected subject, action, setting and treatment remain intelligible;
+the phrase need not be a final line after every tag. Use weights through the
+selected parser to adjust a concept's influence. An unlisted tag or parser token remains available under
 the selected input form and parser; the dictionary is not a whitelist. Quality prefixes,
 negative stacks and parser syntax retain their exact model and interface scope.
 
-If a requested detail is beyond the selected tag input, retain it in the
-source specification and say what the tag rendition approximates or cannot
-control. A useful approximation should still pursue the whole visual effect;
-it need not retreat to an ordinary unobscured character portrait. Offer another
+If a requested detail is beyond the selected tag input and the other available
+carriers, retain it in the source specification and say what the rendition
+approximates or cannot control. A useful approximation should still pursue the
+selected visual effect; it need not retreat to an ordinary unobscured character
+portrait. Offer another
 production method only when it serves an unmet requirement and its actual
 availability is established. An optional alternative does not silently replace
 a requested tag prompt, and a proposed later operation is not completed work.
@@ -315,8 +329,9 @@ later step is unfinished work, not a successful rendition. Do not remove fixed
 copy or relabel decorative pseudo-lettering as the requested text to fit a
 target's weakness.
 
-Read compact wording for its effect on the complete construction. For example,
-a monochrome figure against a colored graphic field needs the treatments to
+Read compact wording for its effect on the complete construction. When wording
+must carry a relation, choose terms that communicate it. For example, a
+monochrome figure against a colored graphic field needs the treatments to
 remain in their assigned regions. Global color and monochrome terms can compete
 without expressing that division. A group thrusting from depth needs near and
 far figures, overlap and a shared direction; a group tag plus a foreshortening
@@ -353,11 +368,17 @@ purpose. Target-specific generation remains untested until that target runs.
 
 ## Describe the intended result first
 
+Apply [Write visual instructions](authoring-work.md#write-visual-instructions)
+when composing prose from a brief, reference images or an existing scene.
+Distinguish the words that identify a record to the author from those that
+identify a figure or a change in the delivered image.
+
 Lead a prose rendition with the artifact or edit and its desired result, then
-establish the situation needed to understand its action, appearance,
-relationships, degree and reference uses. The receiving model has the delivered
-input; the agent's conversation and source records are separate knowledge.
-Supply the premises selected through
+supply the situation and distinctions the received input needs. An assigned
+image can carry a whole scene, action, appearance and connected relationships
+within its scope; supported native controls can also carry selected information.
+The receiving model has the delivered input; the agent's conversation and source
+records are separate knowledge. Supply the premises selected through
 [Production direction](production-direction.md#choose-the-expression) where
 they make dependent instructions intelligible. Narrative or emotional intent
 can guide the current performance, including subtlety or a requested double
@@ -367,12 +388,14 @@ channels for the closest available realization. Keep requirements beyond that
 input's control in the handoff under the adaptation procedure above; do not
 translate source notes into additional image tasks.
 
-Write the selected depiction as direct instructions. Adopted design properties
-state what the subject is; the chosen scene states what it is doing and how it
-appears here. Keep investigation history, selection commentary and routine
-confidence qualifiers in the authoring context. Include source roles, conditions
-or uncertainty in the delivered input when they change the intended depiction
-or how the receiving model should use its references.
+Write direct instructions for the result using
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+Choose each passage for the contribution the picture still needs from prose:
+for example, an image assignment, a new situation, a requested change or a
+needed distinction. Keep source analysis, selection commentary and routine
+confidence qualifiers in the authoring context. Deliver a source assignment,
+condition or uncertainty when it changes the intended result or resolves how
+the model should use its actual references.
 
 Use the direct name of an activity, state or relationship when it carries the
 intended meaning. A useful concept can carry a connected visual construction:
@@ -384,14 +407,16 @@ action unresolved. "Holding a tool" does not preserve "passing a tool to a
 colleague." Keep the latter relationship through a phrase or supported tag
 combination when one dictionary entry cannot express it.
 
-Select concepts for the desired appearance, then retain its distinguishing
-choices. A glass bird, a bird inside a glass vessel and a bird-shaped reflection
-require different constructions despite sharing nouns. Material, viewpoint,
+Select concepts the prose needs, and retain the desired appearance's
+distinguishing choices through the full input. A glass bird, a bird inside a
+glass vessel and a bird-shaped reflection require different constructions
+despite sharing nouns. Material, viewpoint,
 performance and finish words can work together; they are not independent
-slots to maximize. Add wording for a meaningful distinction, an explicit fine
-requirement or an evidenced target weakness. A faithful recreation can require
-many such distinctions. Ordinary consequences of a selected concept need no
-separate clause unless the intended result depends on controlling them.
+slots to maximize. Add wording when the combined input needs a meaningful
+distinction, an explicit fine requirement or an evidenced target weakness. A
+faithful recreation can require many such distinctions. Ordinary consequences
+of a selected concept need no separate clause unless the intended result
+depends on controlling them.
 
 Keep each word's contribution at its own scope while combining it with the
 others. Clothing state and visible extent are different choices. An emphasized
@@ -411,8 +436,9 @@ actual scope. Translate the visual function when moving between interfaces;
 do not preserve an unexplained token merely because it occurred in a source.
 
 Keep the force of a requested quality in the actual input. If the brief
-calls for a menacing smile, name the menace and show how the smile holds
-while the gaze hardens. A steady gaze alone could just as easily read as
+calls for a menacing smile, the combined input needs to communicate that
+menace. When wording must supply it, name the menace and show how the smile
+holds while the gaze hardens. A steady gaze alone could just as easily read as
 calm. For a tag model, check the meaning and scope of the chosen terms and
 how they work together. Use the supported direct expression when available.
 Keep the model's required wording and the user's specific boundaries.
@@ -421,10 +447,12 @@ For a corrective rendition, state the selected replacement or remaining quality
 before refining its boundaries. Carry its necessary premises and preserved
 meaning from the selected baseline and assigned references. Build the main
 instruction around that result; a contrast with rejected content is not needed
-to introduce it. Retain a direct exclusion when the owner requests it, an
-applicable adopted definition or reference role requires its boundary, or an
-observed defect needs that scoped correction. Identify the affected subject,
-property or region so its scope remains clear.
+to introduce it. Select a direct exclusion through
+[negative output](prompt-composition.md#negative-output) when the requested
+result, applicable adopted content or an observed defect requires that target
+boundary. Identify its subject, property or region. Resolve reference assignments
+through [input composition](production-direction.md#carry-the-chosen-depiction-into-the-input)
+before choosing the wording that carries the result.
 
 A direct exclusion is complete when only that boundary matters. Required
 negation, modifier scope and a supported negative channel remain available;
@@ -446,12 +474,12 @@ decoration, then reread the complete input with its references.
 
 Translate the chosen picture's hierarchy into the actual conditioning. Identify
 the subject feature, expression, form or action that needs emphasis and the
-setting or detail that supplies support. Set their wording and visible scope
-first, then use the compatible parser's relative weights where those priorities
-need stronger or weaker influence. Select the meaningful concept or related
-group being adjusted; surrounding concepts can retain normal influence. A
-flat list of relevant terms can lose the main attraction even when each term
-is individually appropriate.
+setting or detail that supplies support. Choose how received images, supported
+native controls and wording carry their visible scope, then use the compatible
+parser's relative weights where those priorities need stronger or weaker
+influence. Select the meaningful concept or related group being adjusted;
+surrounding concepts can retain normal influence. A flat list of relevant terms
+can lose the main attraction even when each term is individually appropriate.
 
 Read the combined effect of related terms, camera emphasis, pose and
 weights. Repeating a scale change through several of these can crowd out
@@ -486,14 +514,14 @@ wording where required. Reducing a positive weight, omitting its term and moving
 it to the negative channel are different operations; use [weight and channel
 semantics](prompt-weighting.md#weights-and-conditioning-channels). Inspect the
 combined meaning in both channels. In natural-language interfaces without this
-parser, express priority through the described scale, focus and relationships
-supported by that target.
+parser, express priority through the selected scale, focus and relationships
+available in the actual input.
 
 Assume nothing about a universal 75-token ceiling: prompt capacity, chunking, and truncation are properties of the active encoder and workflow. Read the applicable model adapter for its encoder, parser and guidance behavior, selected under [Interface rendition](#interface-rendition). A token is neither a word nor a tag, and concatenated chunks are not one long transformer context. Keep consequential concepts together within the supported path, and keep required semantics even when a remembered number argues for cutting them.
 
-Remove incidental detail that contributes no requirement, selected effect or observed correction. Retain all specificity needed for identity, visible construction and the chosen depiction, even when that requires a detailed prompt. Consolidate repeated preservation instructions without losing distinct scopes. Preserve the complete canonical identity and scene state at their owners. An omitted detail needs no replacement permission, exclusion or instruction to reveal it.
+Remove incidental detail that contributes no requirement, selected effect or observed correction. Retain the specificity needed for identity, visible construction and the chosen depiction through the actual carriers. A detailed prompt is appropriate when text must supply those distinctions. Consolidate repeated preservation instructions without losing distinct scopes. Preserve the complete canonical identity and scene state at their owners. An omitted detail needs no replacement permission, exclusion or instruction to reveal it.
 
-Use the `negative-policy` resource, available through `python scripts/pack_cli.py resource negative-policy`, to assess applicable sources; a tag family's form is the `negative_form` that `scripts/prompt_dialect.py` returns. Keep required exclusions and corrections scoped to their intended subject, region or failure. A source example's negative can exclude an intentional medium, layout or color treatment, so select its terms by their role in this picture. Resolve a real contradiction by returning to the brief and source authority, then revise the conflicting wording. A repeated word across channels can carry different scopes; the author judges the combined meaning. When exclusions accumulate, use [Production direction](production-direction.md#observe-and-repair) to reconstruct the result, remove unsupported constraints and resolve a missing target or unclear scope before adding another boundary. Retain necessary exclusions; a retry does not automatically inherit the previous negative stack.
+Use the `negative-policy` resource, available through `python scripts/pack_cli.py resource negative-policy`, to assess applicable sources; a tag family's form is the `negative_form` that `scripts/prompt_dialect.py` returns. Keep required exclusions and corrections scoped to their intended subject, region or failure. A source example's negative can exclude an intentional medium, layout or color treatment, so select its terms by their role in this picture. Resolve a real contradiction by returning to the brief and source authority, then revise the conflicting wording. A repeated word across channels can carry different scopes; the author judges the combined meaning. When exclusions accumulate, use [Production direction](production-direction.md#review-the-complete-input) to reconstruct the result, remove unsupported constraints and resolve a missing target or unclear scope before adding another boundary. Retain necessary exclusions; a retry does not automatically inherit the previous negative stack.
 
 ## Controlled comparison
 
@@ -503,34 +531,52 @@ When the task is to test whether a term, placement, weight, LoRA strength, or ne
 
 A tag model can associate a pose, framing, or subject term with a learned presentation that includes the face, linework, shading, background, and visible extent of the subject. It may return a whole figure or a wider scene when the commission leaves the crop open.
 
-Treat deliberate crop, occlusion, and frame-edge continuation as valid constructions. Require complete visibility only when the commission asks for it. After a pose, framing, expression, or visible-extent change, compare the complete resulting image and evaluate whether the selected crop and visible extent serve the commission.
+For a character-led view at open distance, commit to a near, frame-filling
+subject in each first positive draft. Establish the size cue, then fit the
+visible extent and pose to it. Search all three in the same pass. Read the
+actual wording for what makes the character large. A medium shot may only
+specify knees up. An upper body tag may only set the crop. In either case,
+supply the size as well. Give it enough emphasis to carry the view. A low angle,
+single subject, foreshortened hand or detailed face alone leaves distance
+ambiguous. Read the resulting arrangement including the room implied by
+props, movement and background tags. Restrict those cues to what supports
+the character at that scale.
 
-Preserve the commissioned pose, framing, expression, and visible extent. When an alternative does not directly conflict with the commission, compare one construction at a time. For a fixed construction, use a supported face-region or finishing operation within that composition.
-
-When a required neutral standing pose and full-body framing produce a weaker face or finish, preserve that construction and evaluate supported face-region or finishing work. When the pose is open, compare a standing construction with a natural bend or weight shift that does not directly conflict with the commission. Jumping changes the action, camera, and expression; compare it when that action can coexist with the commissioned image.
+Choose the visible extent for the encounter. An intentional crop can carry
+the gesture through an edge. For a whole figure, keep the outer silhouette
+near the edges with enough room to preserve the required design or motion.
+Preserve assigned views, margins, poses and requested environment prominence.
+Use anti-crop wording only for actual coverage constraints. If the chosen
+framing weakens facial detail or finish, assess a supported local correction
+within it. Change a pose only within scope. Reassess the complete image after
+a change, including effects beyond the edited area.
 
 Visible-teeth smiles coordinate the mouth, eyes, cheeks, and head orientation. Review the whole face after changing expression, pose, framing, or visible extent. Record the model, settings, prompt, and observed result. Keep an unresolved cause marked unresolved.
 
 ## Read the rendition back before it is sent
 
-Read the main subject, action, expression, relationships and framing as a
-single depiction. Keep its intended emotion direct. Check that unshown timing,
-internal knowledge and intentions, unsupported comparisons and other senses
+Read the text, actual media and supported fields as a single depiction of the
+main subject, action, expression, relationships and framing. Keep its intended
+emotion direct. Check that unshown timing, internal knowledge and intentions,
+unsupported comparisons and other senses
 have not become literal image requirements. Necessary scene premises and
 secondary figurative impressions may remain when the primary depiction stands
-without them. Check exclusions against the request, applied source roles or an
-observed failure. Keep native settings in their request fields and authoring
+without them. Check each exclusion against the target boundary selected through
+[negative output](prompt-composition.md#negative-output). Keep native settings
+in their request fields and authoring
 history, internal identifiers and review comments outside the model-facing
 text. When a premise is corrected, revise its direction and review criteria
 with the wording. A detailed coherent rendition and a concise coherent
 rendition are both valid; neither length supplies the missing judgment.
 
-Picture the scene from the model's actual inputs. If a milder rendition
-would satisfy the same text just as well, supply the missing visual
-distinction. If the wording now implies incompatible hand positions,
-clothing states or focal points, resolve them in one plausible moment
-while keeping the requested strength. A comparison that varies only
-one control keeps the other prompt text and settings unchanged.
+Picture the scene from the model's actual inputs and compare its degree with
+the request, applicable adopted sources and deliberately selected depiction.
+When that required degree is missing and a milder realization would satisfy
+the input, supply the needed distinction through a supported carrier. Keep
+permitted variation open. If the input implies incompatible hand positions,
+clothing states or focal points, resolve them in one plausible moment while
+keeping the requested strength. A comparison that varies only one control
+keeps the other prompt text and settings unchanged.
 
 Before parser and request checks, positive, integrated, negative and native-negative
 model text drops trailing CR/LF characters. Internal whitespace and line endings
@@ -543,7 +589,7 @@ Inspect the exact rendition with the selected parser. Structural checks locate b
 
 This inspection supplies the exact positive and negative channels, controls,
 actual media and parser evidence to the ongoing judgment in
-[Observe and repair](production-direction.md#observe-and-repair). Keep any
+[Review the complete input](production-direction.md#review-the-complete-input). Keep any
 missing premise, changed meaning or added task with its assessment in the
 existing review. A source instruction can govern an author's state or adoption
 decision without belonging in the renderer's request. Equally, a prior event can be

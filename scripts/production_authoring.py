@@ -414,7 +414,8 @@ def select_upscale(root: Path, authored: dict, out_dir: str, *,
 def chosen_task(base: dict, authored: dict | None) -> dict:
     if authored is None:
         return copy.deepcopy(base)
-    c.exact(authored, {'task', 'delivery', 'documents', 'generation', 'references', 'upscale', 'source_files'}, 'authoring choices')
+    fields = {'task', 'delivery', 'documents', 'generation', 'upscale', 'source_files'}
+    c.exact(authored, fields | (set(authored) & {'references'}), 'authoring choices')
     if not isinstance(authored['task'], dict):
         raise ValueError('authoring.task must be an object')
     result = copy.deepcopy(base)

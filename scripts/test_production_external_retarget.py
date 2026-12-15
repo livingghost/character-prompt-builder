@@ -526,7 +526,7 @@ class ExternalRetargetTests(unittest.TestCase):
         self.assertEqual(scope['observed_changes'], [])
         self.assertNotIn('references/runtime/production-authoring', docs)
         self.assertEqual([row['section_id'] for row in docs['references/runtime/authoring-work']['sections']],
-                         ['write-the-revised-image'])
+                         ['complete-the-received-input', 'write-visual-instructions', 'write-the-revised-image'])
         self.assertIn('references/prompt-knowledge-boundary', docs)
         self.assertIn('references/runtime/production-external-inputs', docs)
         self.assertIn('references/runtime/semantic-instruction-edit', docs)

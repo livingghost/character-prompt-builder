@@ -142,7 +142,12 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
     operation = operation or entry['default_operation']
     require_scope(operation, execution, scope, source_kind)
     require_authoring_scope(authoring_scope, operation, execution)
+    conversation = (authoring_scope or {}).get('delivery') == 'conversation'
     selected = set(entry['features'] + entry.get('execution_features', {}).get(execution, []) + (features or []))
+    if conversation and set(authoring_scope['conditions']).intersection({'references', 'unknown-sources'}):
+        # A possibly supplied model image needs the source-use owner even when
+        # the unreadable original cannot prove which media will be selected.
+        selected.add('reference-delivery')
     pending = list(selected)
     while pending:
         name = pending.pop()
@@ -160,9 +165,14 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
     def include(paths: list[str], owner: str) -> None:
         for path in paths:
             selections.setdefault(path, []).append(owner)
-    include(context['reads'], 'operation:' + operation)
-    include(context['executions'][execution], 'execution:' + execution)
+    if conversation:
+        include(manifest['conversation_context']['reads'], 'delivery:conversation')
+    else:
+        include(context['reads'], 'operation:' + operation)
+        include(context['executions'][execution], 'execution:' + execution)
     include(entry['reads'], 'route:' + route)
+    if operation in {'author', 'save', 'prepare'}:
+        include(entry.get('authoring_reads', []), 'route-authoring:' + route)
     roles: set[str] = set()
     for feature in selected:
         f = manifest['features'][feature]
@@ -170,7 +180,8 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
         roles.update(f['source_roles'])
     if 'scene-persona' in selected:
         roles.difference_update({'persona', 'authorial-intent'})
-    profile_name = ('amendment' if authoring_scope is not None and 'change_scope' in authoring_scope
+    profile_name = ('conversation' if conversation else
+                    'amendment' if authoring_scope is not None and 'change_scope' in authoring_scope
                     else 'authoring' if authoring_scope is not None else operation)
     profile = manifest.get('reading_scopes', {}).get(profile_name)
     if authoring_scope is not None and profile is None:
@@ -179,6 +190,13 @@ def resolve(route: str, features: list[str] | None = None, *, execution: str,
         raise ValueError('the route manifest has no scoped reading owner for ' + operation)
     managed = profile['documents'] if profile is not None else {}
     deferred = profile.get('deferred_documents', {}) if profile is not None else {}
+    if conversation:
+        # Specialist authoring rules stay shared. The conversation profile
+        # replaces only mixed owners whose saved-work instructions differ.
+        shared = manifest['reading_scopes']['authoring']
+        managed = {**shared['documents'], **managed}
+        deferred = {**shared.get('deferred_documents', {}), **deferred}
+        managed = {path: rules for path, rules in managed.items() if path not in deferred}
     if (profile_name == 'amendment' and route == 'generation' and execution in {'dispatcher', 'external'}
             and _saved_prompt_change(authoring_scope)):
         # Refine the prompt owner once, then retain all other independently
@@ -275,11 +293,24 @@ def validate(root: Path = ROOT) -> dict[str, Any]:
     stage_map={s['id']:s for s in d['stages']}
     if set(d['operation_contexts']) != set(OPERATIONS):
         errors.append('reading operations do not cover the current contract')
+    if (not isinstance(d.get('conversation_context'), dict)
+            or set(d['conversation_context']) != {'reads'}
+            or not isinstance(d['conversation_context']['reads'], list)
+            or not d['conversation_context']['reads']):
+        errors.append('conversation delivery needs its shared source owners')
+    else:
+        for path in d['conversation_context']['reads']:
+            try:
+                documents.acquire(path)
+            except (ValueError, OSError, TypeError) as exc:
+                errors.append(f'conversation delivery: {path}: {exc}')
+    if 'conversation' not in d.get('reading_scopes', {}):
+        errors.append('conversation delivery needs a scoped reading profile')
     for operation, context in d['operation_contexts'].items():
         if set(context['executions']) != set(EXECUTIONS):
             errors.append(f'{operation}: reading execution scopes do not cover the current contract')
     for operation, profile in d.get('reading_scopes', {}).items():
-        if operation not in (*OPERATIONS, 'authoring', 'amendment', 'saved-prompt'):
+        if operation not in (*OPERATIONS, 'authoring', 'amendment', 'saved-prompt', 'conversation'):
             errors.append('unknown reading profile operation: ' + operation)
         deferred = profile.get('deferred_documents', {})
         if not isinstance(deferred, dict):
@@ -297,7 +328,7 @@ def validate(root: Path = ROOT) -> dict[str, Any]:
                 available = {section.section_id for section in documents.acquire(path).sections}
                 for rule in rules:
                     allowed = {'sections', 'whole_source', 'reason', 'scopes', 'source_kinds', 'executions', 'features_any'}
-                    if operation in {'authoring', 'amendment'}:
+                    if operation in {'authoring', 'amendment', 'conversation'}:
                         allowed.update({'stages', 'compositions', 'conditions_any', 'conditions_all', 'conditions_none'})
                     if operation == 'amendment':
                         allowed.update({'profiles_any', 'changes_any'})
@@ -318,7 +349,7 @@ def validate(root: Path = ROOT) -> dict[str, Any]:
                             raise ValueError('invalid reading selector: ' + field)
                     if operation not in {'adopt', 'withdraw'} and {'scopes', 'source_kinds'} & set(rule):
                         raise ValueError('curation destination/source selectors do not select another operation')
-                    if operation in {'authoring', 'amendment'}:
+                    if operation in {'authoring', 'amendment', 'conversation'}:
                         from production_reading_scope import STAGES, CONDITIONS
                         for field, choices in (('stages', STAGES), ('compositions', ('compose', 'amend')),
                                                ('conditions_any', CONDITIONS), ('conditions_all', CONDITIONS),

@@ -858,15 +858,9 @@ def rule_for(technical_role: str, intended_influence: str, *,
              selected_controls: Any = None, control_expressions: Any = None) -> dict[str, Any]:
     authority = authority_for(technical_role, intended_influence,
                               selected_controls=selected_controls, control_expressions=control_expressions)
-    controls = "; ".join(authority["controls"])
-    exclusions = "; ".join(authority["must_not_control"])
     return {
         "layer": _LAYERS[technical_role],
         "authority": authority,
-        "preamble": (
-            f"Use this {technical_role} only for {intended_influence}: {controls}. "
-            f"It must not control {exclusions}."
-        ),
     }
 
 
@@ -905,7 +899,6 @@ def build_reference_item(
         "technical_role": technical_role,
         "source": copy.deepcopy(dict(source)),
         "authority": copy.deepcopy(rule["authority"]),
-        "preamble": rule["preamble"],
     }
     if subject_uses is not None:
         from reference_delivery import validate_subject_uses
@@ -1143,8 +1136,6 @@ def validate_reference_use_plan_contract(value: Any) -> dict[str, Any]:
             errors.append(f"reference_items[{index}].semantic_role is not canonical")
         if item.get("layer") != expected_rule["layer"]:
             errors.append(f"reference_items[{index}].layer is not canonical")
-        if item.get("preamble") != expected_rule["preamble"]:
-            errors.append(f"reference_items[{index}].preamble is not canonical")
         source = item.get("source")
         if isinstance(source, Mapping):
             if source.get("asset_id") != item.get("asset_id"):

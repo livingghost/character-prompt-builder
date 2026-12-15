@@ -109,7 +109,7 @@ class TextReadingOutput:
                  'fresh_context_bytes', 'same_context_new_bytes')},
                 reading=visible.get('reading'), choices_binding=visible.get('choices_binding'),
                 next_action=next_action)
-            for key in ('warnings', 'warning', 'diagnostics', 'notices', 'limitations'):
+            for key in ('warnings', 'warning', 'diagnostics', 'notices', 'limitations', 'unresolved_target'):
                 if key in visible:
                     controls[key] = visible[key]
         if self.directory is not None:

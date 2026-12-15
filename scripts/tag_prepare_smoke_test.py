@@ -13,7 +13,6 @@ import production_case_fixtures as fixture
 import production_operations as workflow
 import prompt_retrieval
 from catalog_retrieval import runtime
-from model_prompt_input_fixtures import prompt_input
 
 
 class TagPreparationTests(unittest.TestCase):
@@ -45,8 +44,7 @@ class TagPreparationTests(unittest.TestCase):
                 'vocabularies': ['synthetic'],
                 'tag_separator': 'comma', 'block_order': ['subject', 'environment']}]})
         models = c.load(pack / 'records/models.json')
-        models['records'][0]['prompt_dialect'] = 'synthetic-tags'
-        models['records'][0]['prompt_input'] = prompt_input('tag-based', vocabularies=('synthetic',))
+        models['records'][0] = fixture.synthetic_model(dialect='synthetic-tags', vocabularies=('synthetic',))
         fixture.write(pack / 'records/models.json', models)
 
     def refresh(self, *, authored: dict[str, str] | None = None):
@@ -84,7 +82,7 @@ class TagPreparationTests(unittest.TestCase):
         record = prompt_retrieval.settle_retrieval_record(record, prompt=prompt, plot=c.load(self.root / 'plot.json'))
         fixture.write(self.root / 'retrieval.json', record)
         from request_validation_fixtures import fixture_validation
-        fixture.write(self.root / 'validation.json', fixture_validation(self.root, fixture.MODEL_ID, reference_mode='authored-rendition', service='synthetic'))
+        fixture.write(self.root / 'validation.json', fixture_validation(self.root, fixture.MODEL_ID, service='synthetic'))
         from reading_fixtures import fixture_reading
         fixture.write(self.root / 'reading.json', fixture_reading(route='generation', studio=self.root,
                       ledger=self.root / 'work/reads.jsonl', model=fixture.MODEL_ID, service='synthetic', execution='dispatcher'))

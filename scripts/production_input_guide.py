@@ -10,6 +10,7 @@ from pathlib import Path
 
 import execution_contract as c
 from cli_invocation import python_argv, shown
+from model_prompt_input import uses_tag_input
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 'schemas/authoring/production-input-draft.schema.json'
@@ -41,7 +42,10 @@ OWNERS = {
     'authoring': ('Keep editable task decisions, delivery and selected document files together.', DOCUMENT),
     'authoring.task': ('Own direction, independent criteria and task choices; sources are projected from work-basis.json.',
                        'references/runtime/production-direction.md'),
-    'authoring.delivery': ('Edit the exact prompt or authored deliverable at its selected source.', DOCUMENT),
+    'authoring.delivery': ('Edit the exact prompt or authored deliverable at its selected source. '
+                           'For prose, identify subjects from the actual images or visible descriptions. '
+                           'Keep Studio lookup names in the work records.',
+                           'references/runtime/authoring-work.md#write-visual-instructions'),
     'authoring.documents': ('Select each specialist document at its single editable file.', DOCUMENT),
     'authoring.generation': ('Own generation choices not derived from the target or specialist files.',
                              'references/runtime/production-authoring.md'),
@@ -114,7 +118,7 @@ def _child(root: Path, choices_path: str, field: str, *, contract: str | None = 
     return result
 
 
-def summary(root: Path, choices_path: str, choices: dict) -> dict:
+def summary(root: Path, choices_path: str, choices: dict, *, target=None) -> dict:
     """Small draft-time entry point; detailed requirements are an explicit read."""
     import production_document_contracts as contracts
     documents = (choices.get('authoring') or {}).get('documents') or {}
@@ -144,7 +148,8 @@ def summary(root: Path, choices_path: str, choices: dict) -> dict:
             'explain_action': action(root, choices_path),
             'input_contracts': input_contracts,
             'documents': selected,
-            'reference_text': text_guide(choices),
+            **({} if target is not None and uses_tag_input(target.model)
+               else {'reference_text': text_guide(choices)}),
             'structured_edit': {'operation': 'edit-choices', 'choices_file': choices_path,
                 'document_path': 'references/runtime/production-authoring.md#edit-an-authored-choices-field',
                 'help_action': {'argv': edit_help, 'shown': shown(edit_help)},
@@ -162,13 +167,14 @@ def summary(root: Path, choices_path: str, choices: dict) -> dict:
                 'context_command': shown(context_argv),
                 'inputs': '--request FILE; --application APP=SOURCE#POINTER; '
                           '--subject SUBJECT=APP[,APP...]; --requirement APP; --focus character|supporting-setting; '
+                          'for open depiction, repeat --proposal ID=TEXT, then use --choose ID or --clear-depiction; '
                           'plan or draft-inputs --retain OWNER --change SCOPE for a retained amendment',
                 'change_scope': {'file': basis_path, 'pointer': '/change_scope',
                     'schema': 'schemas/authoring/authoring-work.schema.json',
                     'document_path': 'references/runtime/production-authoring.md#declare-a-retained-amendment',
                     'meaning': 'Declare retained owners and intended changes once in the basis. Actual changed '
                                'values can expand required knowledge; retained conflicts need an explicit correction.'},
-                'ownership': 'The basis owns acquired originals, current applications and the amendment change_scope. Task sources are a derived '
+                'ownership': 'The basis owns acquired originals, current applications, depiction proposals and the amendment change_scope. Task sources are a derived '
                              'view. Acquire Production sources with source_acquisition; the generic context command '
                              'does not declare Production role or identity metadata. A Production Specification '
                              'subject supplies its actual identity owner when no '
@@ -212,7 +218,24 @@ def _fragment(row: dict, pointer: str) -> dict:
     return fragment
 
 
-def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: dict) -> None:
+def _guide_target(root: Path, choices_path: str, choices: dict):
+    from input_evidence import InputEvidence
+    from production_authoring_state import registered_runtime_arguments
+    from production_input_adapters import using_runtime
+    from production_target import _resolve, unresolved
+    target = choices.get('target')
+    if not target:
+        return None
+    task = (choices.get('authoring') or {}).get('task') or {}
+    gaps = unresolved(target, task)
+    if gaps:
+        raise ValueError(gaps[0]['message'])
+    with using_runtime(registered_runtime_arguments(root, choices_path, required=False)):
+        resolved, _ = _resolve(target, task, root, InputEvidence(root, named_roots={'@skill': ROOT}), None)
+    return resolved
+
+
+def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: dict, *, resolved, error) -> None:
     """Explain the current automatic mapping using the draft's own catalog runtime."""
     target = choices.get('target') or {}
     task = ((choices.get('authoring') or {}).get('task') or {})
@@ -224,19 +247,13 @@ def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: di
             or isinstance(plan, str) or (isinstance(plan, dict) and plan.get('external_request') is not None)):
         return
     import production_external_inputs as external
-    from production_authoring_state import registered_runtime_arguments
     from production_choice_edits import _pointer
-    from production_input_adapters import using_runtime
-    from production_target import _external_model, _resolve, unresolved
+    from production_target import _external_model
     from pack_manager import PackError
 
     try:
-        gaps = unresolved(target, task)
-        if gaps:
-            raise ValueError(gaps[0]['message'])
-        runtime = registered_runtime_arguments(root, choices_path, required=False)
-        with using_runtime(runtime):
-            resolved, _ = _resolve(target, task, root, None, None)
+        if error is not None:
+            raise error
         fields = external.registered_host_fields(resolved)
         if fields is None:
             return
@@ -259,6 +276,9 @@ def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: di
     except ValueError as exc:
         quantity['diagnostic'] = str(exc)
 
+    tags = uses_tag_input(resolved.model)
+    if tags:
+        fields = {key: value for key, value in fields.items() if key not in {'media_field', 'media_array'}}
     schema = resolved.parameter_schema
     row['registered_host'] = {'state': 'derived', 'model': resolved.model_id, 'service': resolved.offering['service'],
         'operation': operation, 'request_fields': {key: value for key, value in fields.items() if key != 'count'},
@@ -266,8 +286,8 @@ def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: di
     field = row['field']
     row.pop('template', None)
     if field == 'external':
-        row['template'] = {**external.template(), 'request': {}}
-    elif field == 'external.image_input':
+        row['template'] = {**external.template(tags=tags), 'request': {}}
+    elif field == 'external.image_input' and not tags:
         row['template_scope'] = 'Leave this null for a request without references. For references, select their actual sources and transports here.'
     elif field in {'external.request', 'external.image_input.external_request.schema'}:
         row['native_schema'] = copy.deepcopy(schema)
@@ -276,8 +296,9 @@ def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: di
     if field == 'external.request':
         row['derived_values']['count'] = 'Registered generation default or an explicit native count'
     row['required_action'] = ('Keep external.image_input.external_request unfilled. The selected offering supplies '
-        'the request fields, operation and available schema. Put independent native controls at external.request '
-        'and retain actual references and their delivery evidence at their existing owners.')
+        'the request fields, operation and available schema. Put independent native controls at external.request.')
+    if not tags:
+        row['required_action'] += ' Retain actual references and their delivery evidence at their existing owners.'
     if resolved.model.get('operation_kind') != 'upscale':
         from candidate_quantity import DEFAULT_NEW_GENERATION_COUNT
         row['required_action'] += (f' An ordinary new generation with an unspecified count prepares '
@@ -289,7 +310,7 @@ def _registered_host_guide(root: Path, choices_path: str, choices: dict, row: di
 
 
 def _external_fields(root: Path, choices_path: str, choices: dict, name: str, row: dict,
-                     *, detailed: bool) -> None:
+                     *, detailed: bool, tags: bool) -> None:
     """Navigate the real external input owners without selecting interface values."""
     import production_document_contracts as contracts
     target = choices.get('target')
@@ -362,6 +383,14 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
                 'For evidence, path is Studio-relative and locator identifies the relevant section; '
                 'an omitted sha256 is derived from the selected bytes.')
         return
+    if name == 'external' and tags:
+        from production_external_inputs import template
+        row['child_contracts'] = {key: _child(root, choices_path, 'external.' + key)
+                                  for key in ('image_input', 'request')}
+        if detailed:
+            row['template'] = template(tags=True)
+        row['required_action'] = 'Select the native field mapping, text channels and generation controls.'
+        return
     if name == 'external':
         row['contract'] = {key: value for key, value in contracts.metadata('external_choices').items()
                            if key != 'structure' and (detailed or key not in {'template', 'representations'})}
@@ -381,6 +410,13 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
         fragment = _fragment(row, '')
         fragment['required'].remove('model')
         fragment['properties'].pop('model')
+        if tags:
+            row['template'] = {'artifact_type': 'image-input-plan', 'external_request': None}
+            row['derived_fields'] = {'model': 'choices.target'}
+            row['child_contracts'] = {'external_request': _child(root, choices_path, name + '.external_request',
+                                      contract='image_input', pointer='/properties/external_request')}
+            row['required_action'] = 'Set the request field paths and choose the vocabulary record at target.vocabulary_record.'
+            return
         row['declaration'] = _field_shape(fragment)
         row['template'] = {'artifact_type': fragment['properties']['artifact_type']['const'],
                            'references': [], 'external_request': None}
@@ -408,7 +444,7 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
         fragment['properties'] = {key: value for key, value in fragment['properties'].items() if key not in generated}
         row['declaration'] = _field_shape(fragment)
         row['template'] = {key: None for key in fragment['required']}
-        row['derived_fields'] = sorted(generated)
+        row['derived_fields'] = sorted(generated if not tags else {'file', 'sha256', 'recommendation_exclusions'})
         row['field_paths'] = 'Paths are arrays of object keys and array indices in the native request.'
         row['child_contracts'] = {
             'model_identity': _child(root, choices_path, name + '.model_identity',
@@ -504,6 +540,11 @@ def _external_fields(root: Path, choices_path: str, choices: dict, name: str, ro
         row['validator_source'] = 'scripts/production_external_inputs.py:build'
         schema = ((selected_plan or {}).get('external_request') or {}).get('schema') if isinstance(selected_plan, dict) else None
         row['native_schema'] = copy.deepcopy(schema)
+        if tags:
+            row['derived_values'] = {'prompt': 'authoring.delivery', 'model': 'choices.target',
+                                     'count': 'external.image_input.external_request.count'}
+            row['required_action'] = 'Select the supported generation controls and native negative text.'
+            return
         row['child_contracts'] = {'schema': _child(root, choices_path,
             'external.image_input.external_request.schema', contract='image_input',
             pointer='/properties/external_request/anyOf/0/properties/schema'),
@@ -672,24 +713,51 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
         result['execution_input'] = {'permitted_as_generation_document':
             name in scope['permitted_generation_documents'] if scope['execution_selected'] else None, **scope}
         return result
-    reference_fields = _reference_fields(schema)
-    if field and field not in OWNERS and field not in CHILD_OWNERS and field not in reference_fields:
-        raise ValueError('select one input field: ' + ', '.join((*OWNERS, *CHILD_OWNERS)) +
-                         ', ' + ', '.join(reference_fields) + ', or authoring.documents.<document-name>')
-    selected_fields = [field] if field else list(OWNERS)
+    from pack_manager import PackError
+    resolved, error = None, None
+    try:
+        resolved = _guide_target(root, choices_path, choices)
+    except (ValueError, OSError, TypeError, KeyError, ImportError, PackError) as exc:
+        error = exc
+    target = choices.get('target') or {}
+    record = target.get('model') if isinstance(target, dict) else None
+    tags = uses_tag_input(resolved.model if resolved is not None else record if isinstance(record, dict) else None)
+    owners, children = OWNERS.copy(), CHILD_OWNERS.copy()
+    if tags:
+        owners.pop('authoring.references')
+        owners['authoring.delivery'] = ('Write the searched wording for the visible depiction.',
+                                        'references/runtime/prompt-vocabulary.md#select-wording-for-a-tag-based-model')
+        owners['external'] = ('Select the request mapping, native text fields and controls.', EXTERNAL_DOCUMENT)
+        children.pop('external.image_input.references')
+        children.pop('external.media_slots')
+        children['external.image_input'] = ('Select the external request and its field paths.', EXTERNAL_DOCUMENT)
+    reference_fields = {} if tags else _reference_fields(schema)
+    if field and field not in owners and field not in children and field not in reference_fields:
+        raise ValueError('select one input field: ' + ', '.join((*owners, *children, *reference_fields)) +
+                         ', or authoring.documents.<document-name>')
+    selected_fields = [field] if field else list(owners)
     fields = []
     for name in selected_fields:
         parts = name.split('.')
         actual = _schema_field(schema, parts)
         parent = _schema_field(schema, parts[:-1]) if len(parts) > 1 else schema
         present, value = _value(choices, parts)
-        purpose, document = ((OWNERS | CHILD_OWNERS)[name] if name not in reference_fields else
+        purpose, document = ((owners | children)[name] if name not in reference_fields else
                              OWNERS['authoring.references'])
         row = {'field': name, 'purpose': purpose, 'document_path': document,
                'choices_pointer': '/' + '/'.join(parts),
                'required_in_draft': parts[-1] in parent.get('required', []),
                'present': present, 'value_state': 'absent' if not present else 'null' if value is None else 'supplied',
                'declaration': _shape(actual)}
+        if tags and name in {'authoring', 'external'}:
+            visible = copy.deepcopy(actual)
+            if name == 'authoring':
+                visible['properties'].pop('references')
+            else:
+                from production_external_inputs import template
+                visible['properties'] = {key: actual['properties'][key] for key in template(tags=True)}
+                visible['description'] = purpose
+            row['declaration'] = _shape(visible)
         if name in OWNERS:
             row['schema_pointer'] = '/properties/' + '/properties/'.join(parts)
         if isinstance(value, dict) and 'file' in value:
@@ -770,6 +838,9 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
             row['execution_inputs'] = _document_execution_scope(choices)
         if name == 'authoring.generation':
             scope = _document_execution_scope(choices)
+            if tags:
+                scope['permitted_generation_fields'] = [key for key in scope['permitted_generation_fields']
+                                                        if key != 'references']
             allowed = set(scope['permitted_generation_fields'])
             declaration = copy.deepcopy(actual)
             declaration['properties'] = {key: value for key, value in actual.get('properties', {}).items()
@@ -810,19 +881,19 @@ def explain(root: Path, choices_path: str, *, field: str | None = None) -> dict:
             row['required_action'] += ('Use derived_owners to select compiled generation documents and bindings '
                 'through their existing owners. Retain the brief at its existing source, specification, direction '
                 'or prompt owner; this guide does not move or duplicate its content.')
-        if name in {'authoring.references', 'external', 'authoring.delivery'}:
+        if not tags and name in {'authoring.references', 'external', 'authoring.delivery'}:
             from production_reference_inputs import text_guide
             row['reference_text'] = text_guide(choices)
         if name == 'authoring.references' or name in reference_fields:
             _reference_guide(root, choices_path, name, row, reference_fields)
         if name == 'target' or name.startswith('target.model') or name == 'external' or name.startswith('external.'):
-            _external_fields(root, choices_path, choices, name, row, detailed=field is not None)
+            _external_fields(root, choices_path, choices, name, row, detailed=field is not None, tags=tags)
         if field in HOST_MAPPING_GUIDES:
-            _registered_host_guide(root, choices_path, choices, row)
+            _registered_host_guide(root, choices_path, choices, row, resolved=resolved, error=error)
         fields.append(row)
     result['fields'] = fields
     if field == 'authoring':
-        result['authoring_guide'] = summary(root, choices_path, choices)
+        result['authoring_guide'] = summary(root, choices_path, choices, target=resolved)
     if field is not None:
         check = python_argv(ROOT / 'scripts/production_workflow.py', 'check', '--root', str(root),
                             '--choices', choices_path)

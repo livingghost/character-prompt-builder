@@ -2,7 +2,7 @@
   "sections": [
     {
       "id": "novelai-adapter",
-      "body": "# NovelAI Adapter\n\nUse this adapter only for an active NovelAI model record. Complete [Image Generation Runtime](../runtime/image-generation.md) first.\n\nRead the selected [model guidance card](../runtime/render-contract.md)\nand resolve the version, mode and interface it identifies. The adapter selects\nthe provider boundary; the active model and offering supply its capabilities.\n\n"
+      "body": "# NovelAI Adapter\n\nUse this adapter only for an active NovelAI model record. For a generation-ready package or execution, complete [Image Generation Runtime](../runtime/image-generation.md) first. Prompt rendition also applies to conversational text.\n\nRead the selected [model guidance card](../runtime/render-contract.md)\nand resolve the version, mode and interface it identifies. The adapter selects\nthe provider boundary. The active model and offering supply its capabilities.\n\n"
     },
     {
       "id": "prompt-rendition",
@@ -10,11 +10,7 @@
     },
     {
       "id": "negative-transport",
-      "body": "## Negative transport\n\nUse the negative transport and field declared by the selected model and offering.\nPreserve the complete verified text, including the structural and medium-drift\nterms activated for the current subject and framing.\n\n"
-    },
-    {
-      "id": "reference-forwarding",
-      "body": "## Reference forwarding\n\nUse only the reference media and count declared by the active model record.\nForward the verifier's prompt, declared negative channel, parameters and committed\ncarriers exactly. Stop if the active interface is unable to receive the complete\nplan.\n"
+      "body": "## Negative transport\n\nUse the negative transport and field declared by the selected model and offering.\nPreserve the complete verified text, including the structural and medium-drift\nterms activated for the current subject and framing.\n\nSubmit the verified prompt, negative text and selected controls exactly as prepared.\n"
     }
   ]
 }

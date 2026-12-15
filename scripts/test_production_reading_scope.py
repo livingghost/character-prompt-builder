@@ -64,6 +64,20 @@ class AmendmentScopeTests(unittest.TestCase):
         scope = reading_scope.selection(self.root, current, current['authoring']['task'], basis=basis)
         return scope, current, basis
 
+    def test_binary_rendering_source_is_reported_unresolved_without_its_bytes(self):
+        image = b'\x89PNG\r\n\x1a\nSynthetic source.'
+        basis = authoring_work.begin_work(operation='compose',
+            sources={'bad-render': authoring_work.acquire_source(image, format='binary')},
+            applications={'bad-render-use': {'source': 'bad-render', 'pointer': ''}})['basis']
+        task = {'sources': [{'id': 'bad-render', 'role': 'render-intent', 'path': 'render.bin'}]}
+        scope = {'stage': 'rendition'}
+        current = inputs._current_input(self.root, 'work/draft/choices.json', self.before, basis, task,
+            {'resolved_target': None, 'unresolved': []}, {}, [], scope, None)
+        rendering = next(row for row in current['native_choices']['render_intents']
+                         if row['owner'] == 'basis.applications.bad-render-use')
+        self.assertEqual(rendering['unresolved'], 'The selected rendering document is binary.')
+        self.assertNotIn(basis['sources']['bad-render']['data'], json.dumps(current))
+
     def test_retained_controls_detect_a_json_type_change_inside_parameters(self):
         self.before['authoring']['documents']['parameters'] = {'options': [False]}
 
@@ -376,6 +390,7 @@ class AmendmentScopeTests(unittest.TestCase):
                         complete(selected, 'references/morphology-and-species-contracts', retained_morphology)
                         self.assertEqual(direction, {'production-direction', 'carry-the-chosen-depiction-into-the-input',
                             'keep-authoring-context-out-of-consumer-instructions',
+                            'read-and-apply-a-visual-source',
                             'carry-the-selected-image-contribution-into-the-input'})
                         if stage == 'rendition':
                             complete(selected, 'references/creative-core', {'creative-core', 'meaning-before-vocabulary'})
@@ -398,8 +413,14 @@ class AmendmentScopeTests(unittest.TestCase):
                 morphology = {row['section_id'] for row in selected['references/morphology-and-species-contracts']}
                 self.assertIn('7-limbs-hands-feet-digits-claws-and-terminal-structures', morphology)
                 direction = {row['section_id'] for row in selected['references/runtime/production-direction']}
-                self.assertTrue({'choose-the-expression', 'form-a-prompt-from-an-image',
-                    'record-the-production-direction', 'carry-the-chosen-depiction-into-the-input'} <= direction)
+                self.assertTrue({'read-and-apply-a-visual-source',
+                    'carry-the-chosen-depiction-into-the-input'} <= direction)
+                construction = {'choose-the-expression', 'form-a-prompt-from-an-image',
+                                'record-the-production-direction'}
+                if stage == 'depiction':
+                    self.assertTrue(construction <= direction)
+                else:
+                    self.assertFalse(construction & direction)
 
         for change in ('definition', 'controls.render-intent'):
             scope, _, _ = self.scope(change=[change])
@@ -1127,7 +1148,7 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         from model_prompt_input_fixtures import prompt_input
         from test_model_authoring_policy import offering, selection
 
-        rendering = {'artifact_type': 'render-intent', 'execution_mode': 'reference-guided',
+        rendering = {'artifact_type': 'render-intent', 'execution_mode': 'text-to-image',
                      'rating': 'general'}
         (self.root / 'spec.json').write_bytes(c.encoded({
             'target_model': 'synthetic:model', 'render_intent': rendering}))
@@ -1146,15 +1167,15 @@ class ExternalRenderingScopeTests(unittest.TestCase):
         external = {'file': 'request.json', 'model_field': ['model'], 'operation_field': None,
                     'count_field': ['numberResults'], 'count': 1,
                     'prompt_field': ['positivePrompt'], 'negative_field': ['negativePrompt'],
-                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None}, 'reference_fields': [],
+                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None},
                     'authoring_policy': policy.binding(selection(), offering()),
                     'render_intent': rendering}
-        plan = {'artifact_type': 'image-input-plan', 'model': model, 'references': [],
+        plan = {'artifact_type': 'image-input-plan', 'model': model,
                 'external_request': external}
-        exact, reference_text = image_input.resolve_request_text(
+        exact, rendered = image_input.resolve_request_text(
             plan, external, native, prompt='solo', recommended_positive='masterpiece')
         external.pop('render_intent')
-        external.update(request=exact, reference_text=reference_text)
+        external.update(request=exact, reference_text=rendered)
         (self.root / 'plan.json').write_bytes(c.encoded(plan))
         (self.root / 'prompt.txt').write_text('solo', encoding='utf-8')
         task = copy.deepcopy(self.before['authoring']['task'])
@@ -1162,7 +1183,7 @@ class ExternalRenderingScopeTests(unittest.TestCase):
                     delivery={'path': 'prompt.txt', 'translation_notes': None},
                     sources=[{'id': 'rendering', 'path': 'spec.json', 'role': 'production-spec',
                               'disposition': 'applied'}])
-        self.assertEqual(reference_text['channels']['prompt']['source_text'], 'solo')
+        self.assertEqual(rendered['channels']['prompt']['source_text'], 'solo')
         with patch('model_authoring_policy.render_channels', wraps=policy.render_channels) as rendered:
             result = reading_scope.task_selection(self.root, task,
                 lambda path: (self.root / path).read_bytes(), compare_amend=True)
@@ -1425,6 +1446,11 @@ class RetainedAmendmentCompilationTests(unittest.TestCase):
         path = draft['choices_file']
         choices = c.load(self.root / path)
         parameters = cases.read_document(self.root, choices, 'parameters')
+        retained_prompt = (self.root / choices['authoring']['delivery']['file']).read_bytes()
+        self.assertEqual(draft['current_input']['text']['prompt'].encode('utf-8'), retained_prompt)
+        self.assertEqual(draft['current_input']['native_choices']['parameters'], parameters)
+        self.assertEqual(draft['current_input']['target']['selection'], choices['target'])
+        self.assertEqual(draft['current_input']['change_scope'], declaration)
         previous = parameters['steps']
         parameters['steps'] += 1
         cases.write_document(self.root, choices, 'parameters', parameters)
@@ -1432,6 +1458,8 @@ class RetainedAmendmentCompilationTests(unittest.TestCase):
         cases.write(self.root / path, choices)
         view = inputs.authoring_view(self.root, path)
         scope, task = view['authoring_scope'], view['task']
+        self.assertEqual(view['current_input']['text']['prompt'].encode('utf-8'), retained_prompt)
+        self.assertEqual(view['current_input']['native_choices']['parameters']['steps'], previous + 1)
         self.assertEqual(scope['profiles'], ['amend-controls'])
         self.assertEqual(scope['observed_changes'], ['controls.parameters'])
         self.assertFalse(scope['comparison_notices'])
@@ -1456,6 +1484,24 @@ class RetainedAmendmentCompilationTests(unittest.TestCase):
         self.assertFalse(final_scopes[-1]['change_conflicts'])
         self.assertFalse(final_scopes[-1]['comparison_notices'])
         self.assertEqual(cases.read_document(self.root, choices, 'parameters')['steps'], previous + 1)
+
+    def test_recording_only_saved_amendment_keeps_rendition_and_controls(self):
+        declaration = {'retain': ['target', 'controls', 'rendition'], 'change': ['recording.slot']}
+        draft = inputs.draft_inputs(self.root, None, 'work/recording-amend', from_run=self.run,
+            operation='amend', change_scope=declaration)
+        path = draft['choices_file']
+        choices = c.load(self.root / path)
+        expected = (self.root / choices['authoring']['delivery']['file']).read_bytes()
+        current = draft['current_input']
+        self.assertEqual((draft['authoring_stage']['stage'], current['stage']), ('prepare', 'prepare'))
+        self.assertEqual(current['text']['prompt'].encode('utf-8'), expected)
+        self.assertEqual(current['native_choices']['parameters'], cases.read_document(self.root, choices, 'parameters'))
+        self.assertEqual(current['target']['selection'], choices['target'])
+        self.assertEqual(current['change_scope'], declaration)
+        before = (self.root / path).read_bytes()
+        inspected = inputs.inspect_inputs(self.root, choices_path=path)
+        self.assertEqual(inspected['current_input']['text']['prompt'].encode('utf-8'), expected)
+        self.assertEqual((self.root / path).read_bytes(), before)
 
 
 class PackReferenceAmendmentCompilationTests(unittest.TestCase):
@@ -1647,6 +1693,14 @@ class StageCliTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 draft = self.command('draft-inputs', *source, '--operation', 'compose', '--stage', 'rendition',
                     '--request-file', self.request, '--focus', 'supporting-setting', '--out-dir', 'work/' + kind)
+                choices = c.load(self.root / draft['choices_file'])
+                basis = c.load(self.root / draft['current_input']['editable']['basis'])
+                self.assertEqual(basis['baseline'] is not None, kind == 'retained')
+                current = draft['current_input']
+                self.assertIn(authoring_work.rendition_action('compose'), current['instruction'])
+                prompt_path = self.root / choices['authoring']['delivery']['file']
+                prompt_before = prompt_path.read_bytes()
+                self.assertEqual(current['text']['prompt'].encode('utf-8'), prompt_before)
                 index = self.follow([sys.executable, str(inputs.ROOT / 'scripts/execution_routes.py'), 'read',
                     '--root', str(self.root), '--choices', draft['choices_file'], '--fresh-context',
                     '--page-bytes', '1000000'])
@@ -1662,6 +1716,7 @@ class StageCliTests(unittest.TestCase):
                     page = self.follow([*index['section_selection']['argv'], '--section', section['selector']])
                     body = ''.join(item['text'] for item in page['body']).encode('utf-8')
                     self.assertEqual(c.digest(body), section['content_sha256'])
+                self.assertEqual(prompt_path.read_bytes(), prompt_before)
 
     def test_inspection_finishes_the_required_scope_after_an_explicit_section(self):
         drafted = self.draft()
@@ -1778,6 +1833,142 @@ class StageCliTests(unittest.TestCase):
                 before = (self.root / path).read_bytes()
                 self.choose(path, stage)
                 self.assertEqual((self.root / path).read_bytes(), before)
+
+    def test_saved_scoped_amendment_exposes_retained_text_and_author_only_image(self):
+        task = self.direct_task()
+        image = b'\x89PNG\r\n\x1a\nSynthetic acquired image source.'
+        (self.root / 'board.png').write_bytes(image)
+        task['sources'].append({'id': 'board', 'path': 'board.png', 'role': 'reference',
+            'disposition': 'applied', 'locator': 'whole image', 'reason': 'Two selected visual uses.',
+            'applications': [
+                {'id': 'design', 'pointer': '', 'subjects': [], 'requirement': False,
+                 'scope': 'Use the left side for materials.'},
+                {'id': 'layout', 'pointer': '', 'subjects': [], 'requirement': False,
+                 'scope': 'Use the right side for framing.'}]})
+        fixtures.bind_work_basis(self.root, task, focus='supporting-setting')
+        cases.write(self.root / 'task.json', task)
+        expected = (self.root / 'delivery.txt').read_bytes()
+        draft = self.command('draft-inputs', '--task', 'task.json', '--operation', 'amend',
+            '--change', 'rendition.prompt', '--retain', 'references', '--request-file', self.request,
+            '--focus', 'supporting-setting', '--out-dir', 'work/current-input')
+        path = draft['choices_file']
+        current = draft['current_input']
+        self.assertEqual(current['text']['prompt'].encode('utf-8'), expected)
+        self.assertEqual(current['change_scope'], {'retain': ['references'], 'change': ['rendition.prompt']})
+        self.assertEqual(current['applications']['design']['scope'], 'Use the left side for materials.')
+        self.assertEqual(current['applications']['layout']['scope'], 'Use the right side for framing.')
+        self.assertEqual(current['sources']['board']['sha256'], c.digest(image))
+        self.assertEqual((self.root / current['sources']['board']['path']).read_bytes(), image)
+        self.assertNotIn('data', current['sources']['board'])
+        self.assertEqual(current['references']['selections'], [])
+        self.assertEqual(current['target']['state'], 'not-selected')
+        self.assertIn('declared change scope', current['instruction'])
+        self.assertIn(authoring_work.rendition_action('amend'), current['instruction'])
+
+        # The default CLI view exposes the same current input and refreshes
+        # the actual retained file without changing its bytes.
+        command = [sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+                   'inspect-inputs', '--root', str(self.root), '--choices', path]
+        summary = self.follow(command)
+        self.assertEqual(summary['current_input']['text']['prompt'].encode('utf-8'), expected)
+        self.assertEqual(summary['current_input']['applications'], current['applications'])
+        self.assertEqual((self.root / c.load(self.root / path)['authoring']['delivery']['file']).read_bytes(), expected)
+        refreshed = self.follow([*current['refresh_action']['argv'], '--view', 'full'])
+        self.assertEqual(refreshed['current_input']['text']['prompt'].encode('utf-8'), expected)
+        staged = self.follow([sys.executable, str(inputs.ROOT / 'scripts/production_workflow.py'),
+                              'stage-inputs', '--root', str(self.root), '--choices', path, '--stage', 'prepare'])
+        self.assertEqual(staged['current_input']['stage'], 'prepare')
+        self.assertEqual(staged['current_input']['text']['prompt'].encode('utf-8'), expected)
+        self.assertEqual(staged['current_input']['applications'], current['applications'])
+        self.assertIn(authoring_work.rendition_action('amend', prepare=True),
+                      staged['current_input']['instruction'])
+
+    def test_rendition_inspection_shows_unfinished_native_reference_choices(self):
+        draft = self.command('draft-inputs', '--route', 'generation', '--artifact', 'image',
+            '--execution', 'external', '--operation', 'compose', '--request-file', self.request,
+            '--focus', 'supporting-setting', '--stage', 'rendition', '--out-dir', 'work/selected')
+        path = draft['choices_file']
+        choices = c.load(self.root / path)
+        self.assertIsNone(c.load(self.root / draft['current_input']['editable']['basis'])['baseline'])
+        self.assertIn(authoring_work.rendition_action('compose'), draft['current_input']['instruction'])
+        prompt = 'Previously authored detail.\n'
+        (self.root / choices['authoring']['delivery']['file']).write_text(prompt, encoding='utf-8')
+        (self.root / 'board.png').write_bytes(b'\x89PNG\r\n\x1a\nSynthetic board source.')
+        rows = [{'id': 'pose', 'role': 'scene', 'file': 'board.png', 'use_for': ['pose'],
+                 'do_not_transfer': ['identity']},
+                {'id': 'palette', 'role': 'palette', 'file': 'board.png', 'use_for': ['palette'],
+                 'do_not_transfer': ['pose']}]
+        choices['external']['image_input'] = {'artifact_type': 'image-input-plan',
+            'references': rows, 'external_request': None}
+        choices['external']['request'] = {'width': 640, 'height': 960, 'count': 2, 'image': None}
+        choices['external']['media_slots'] = [['image']]
+        render = {'execution_mode': 'generation', 'rating': 'general',
+                  'resolution_request': {'width': 640, 'height': 960}, 'preset': 'retained-finish'}
+        cases.write_document(self.root, choices, 'production_spec', {'render_intent': render})
+        cases.write(self.root / path, choices)
+        inspected = self.command('inspect-inputs', '--choices', path)
+        current = inspected['current_input']
+        self.assertEqual(current['text']['prompt'].encode('utf-8'),
+                         (self.root / choices['authoring']['delivery']['file']).read_bytes())
+        self.assertIn(authoring_work.rendition_action('compose'), current['instruction'])
+        self.assertEqual(current['references']['selections'][0]['choices']['references'], rows)
+        self.assertEqual(current['native_choices']['external_request'], choices['external']['request'])
+        self.assertEqual(current['native_choices']['external_media_slots'], [['image']])
+        self.assertIn({'owner': 'authoring.documents.production_spec.render_intent', 'value': render},
+                      current['native_choices']['render_intents'])
+        self.assertEqual(current['target']['state'], 'not-selected')
+        self.assertTrue(any(row['field'] == 'target' for row in current['unresolved']))
+        self.assertTrue(any(row['field'] == 'external.image_input.external_request' for row in current['unresolved']))
+        self.assertEqual([slot['reference_id'] for slot in current['references']['wording_slots']], ['pose', 'palette'])
+        self.assertEqual((self.root / choices['authoring']['delivery']['file']).read_text(encoding='utf-8'), prompt)
+
+        # Inspection does not assign an unregistered reference ID to the
+        # editable selection or present a transient one as an existing marker.
+        choices['external']['image_input']['references'][1].pop('id')
+        cases.write(self.root / path, choices)
+        second = self.command('inspect-inputs', '--choices', path)['current_input']
+        self.assertNotIn('id', second['references']['selections'][0]['choices']['references'][1])
+        self.assertEqual([slot['reference_id'] for slot in second['references']['wording_slots']], ['pose'])
+
+    def test_current_input_distinguishes_virtual_projection_from_acquired_source_file(self):
+        task = self.direct_task()
+        original = {'a': 'selected text', 'b': 'unselected text'}
+        cases.write(self.root / 'source.json', original)
+        task['sources'].append({'id': 'source', 'path': 'source.json', 'role': 'reference',
+            'disposition': 'applied', 'locator': 'whole source', 'reason': 'Selected source.',
+            'applications': [{'id': 'selected', 'pointer': '', 'subjects': [], 'requirement': False,
+                              'scope': 'Use only the current selection.'}]})
+        fixtures.bind_work_basis(self.root, task, focus='supporting-setting')
+        cases.write(self.root / 'task.json', task)
+        draft = self.command('draft-inputs', '--task', 'task.json', '--operation', 'amend',
+            '--change', 'rendition.prompt', '--request-file', self.request,
+            '--focus', 'supporting-setting', '--out-dir', 'work/virtual')
+        path = draft['choices_file']
+        basis_path = self.root / 'work/virtual/work-basis.json'
+        basis = c.load(basis_path)
+        basis['applications']['selected']['pointer'] = '/a'
+        cases.write(basis_path, basis)
+        current = self.command('inspect-inputs', '--choices', path)['current_input']
+        source = current['sources']['source']
+        self.assertEqual(current['applications']['selected']['value'], original['a'])
+        self.assertEqual(source['availability'], 'acquired-file')
+        self.assertEqual(c.digest((self.root / source['path']).read_bytes()), source['sha256'])
+        self.assertEqual((source['applied_state'], source['applied_path']), ('virtual', None))
+
+        # An absent or changed on-disk original is never advertised as the
+        # captured source. Its selected JSON remains available from the basis.
+        choices = c.load(self.root / path)
+        previous = next(row for row in choices['authoring']['task']['sources'] if row['id'] == 'source')
+        candidates = {source['path'], source['original_path'], previous['path'],
+                      (previous.get('origin') or {}).get('path')}
+        for name in candidates - {None}:
+            file = self.root / name
+            if file.is_file():
+                file.unlink()
+        missing = self.command('inspect-inputs', '--choices', path)['current_input']
+        self.assertEqual(missing['applications']['selected']['value'], original['a'])
+        self.assertEqual((missing['sources']['source']['availability'], missing['sources']['source']['path']),
+                         ('basis-only', None))
 
     def test_fresh_inspection_reacquires_the_current_stage_without_prior_knowledge(self):
         self.process_boundary = True

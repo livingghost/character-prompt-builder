@@ -84,7 +84,7 @@ construction questions. An empty candidate group is valid.
 
 Apply the authority order to sources in their assigned roles. For assessment,
 establish those roles and the comparison basis through
-[Observe and repair](production-direction.md#observe-and-repair). The force or
+[Review the complete input](production-direction.md#review-the-complete-input). The force or
 detail of wording in a submitted draft does not establish its approval status;
 the draft remains the complete candidate being evaluated. The authority order is:
 
@@ -107,13 +107,17 @@ actual boundary; it does not automatically select the opposite or diminish
 the remaining requested quality. Preserve modifier scope and intended degree.
 A direct exclusion is sufficient when that boundary fully defines the change.
 
+Establish the character's apparent size before expanding the setting. When
+distance is open, bring the character close enough to fill most of the frame
+and choose how much of the body to show from the gesture or design. For
+several characters keep their shared action large and legible.
 Select distance, crop and visible information through
 [framing from the intended effect](production-direction.md#choose-framing-from-the-intended-effect).
 A style, identity or material source contributes its assigned properties;
 incidental camera choices and anti-crop terms do not become scene requirements.
 
 Use the same production knowledge from either starting point. For
-[an image source](production-direction.md#form-a-prompt-from-an-image), identify
+[an image source](production-direction.md#read-and-apply-a-visual-source), identify
 the appearance and relationships to carry, including distinctive details at
 the requested fidelity. For
 [an idea](production-direction.md#form-a-prompt-from-an-idea), choose concepts
@@ -184,14 +188,6 @@ when those relationships need resolution. A sketch or position model can help
 answer a difficult question without becoming a mandatory artifact or numeric
 prompt specification.
 
-Interpret each source image in its assigned role and scope. Establish whether
-it contributes to authoring, is delivered to the model, or serves both uses.
-Read an assigned design as a coherent whole, including its visible form,
-proportions, construction, depicted state and treatment. Distinguish what the
-image establishes from what the current brief supplies and what still needs
-an authored choice. A cropped view leaves some construction unobserved; develop
-what the depiction needs consistently with the established design.
-
 For an interaction, inspect the participants and objects together. Identify who
 acts on what and how ownership, support, contact and orientation establish the
 action. Use these connections to construct the pose and positions. Separate
@@ -211,10 +207,11 @@ observed construction repair. Construct implied connections coherently through
 occlusion and expose the information the depiction requires. Other geometry
 follows from the selected scene.
 
-Express the necessary contribution of an authoring-only image in the prompt.
-For a delivered image, assign the properties that it carries and use text for
-the current depiction that its assigned evidence does not establish. The
-combined text and actual media must make the chosen construction intelligible.
+Carry the necessary contribution of an authoring-only image into the actual
+model input through supported text or other usable fields. For a delivered
+image, assign the properties that it carries and use text or supported native
+fields for information its assigned evidence does not establish. The combined
+text, actual media and controls must make the chosen construction intelligible.
 
 The user's species and declared topology govern anatomy. Identity may depend on correlated evidence such as muzzle projection, nose thickness and placement, ear construction, cheek and jaw mass, eye placement, appendage connections, limb topology and surface behavior. Choose the relevant features rather than pasting the list into every prompt. Build, muscularity, frame mass and surface character are separate axes. Perspective enlargement belongs to the camera, not stable identity.
 
@@ -374,9 +371,11 @@ adaptation in [Prompt Writing Guide](prompt-writing-guide.md#carry-the-construct
 Preserve necessary authored phrases when fitting tags would lose their meaning
 and the selected form supports prose. Add local description where it makes a needed distinction,
 realizes chosen expression, preserves a fine requirement or addresses an
-evidenced interface weakness. Source fields and derived coordinates do not
-automatically become clauses. Preserve useful detail and applicable exclusions
-at their actual scope without a quota of words, cues or negative terms.
+evidenced interface weakness. Select that detail through
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+Source records establish authority; input communicates selected contributions
+and target requirements, including required absences. Assess useful detail
+at its actual scope without a quota of words, cues or negative terms.
 
 Bind delivered references to their actual order and assigned contribution.
 A delivered design can carry its correlated form without a prose inventory
@@ -386,7 +385,7 @@ information when the combined input needs it, and use evidenced native
 reference fields where they carry the assigned scope. A source location
 identifies evidence, not the new scene's layout. A temporary source pose or
 expression transfers only when assigned. Authoring-only media supply their
-necessary contribution through text.
+necessary contribution through text or other supported input fields.
 
 Use [Prompt Writing Guide](prompt-writing-guide.md) for the final interface
 rendition. It owns syntax and target evidence; it does not select the event,
@@ -394,7 +393,7 @@ replace source authority or start another construction process. Adopted
 knowledge can be combined and rephrased while preserving scope. Character
 and work names borrow a design only through an intentional choice.
 
-Apply [Observe and repair](production-direction.md#observe-and-repair) to the
+Apply [Review the complete input](production-direction.md#review-the-complete-input) to the
 complete delivered input. That is the common judgment for a first draft,
 assessment and revision. Read what the input depicts, then judge how it serves
 the commission. A renderer obeying every authored clause could still produce
@@ -452,7 +451,7 @@ provide the request and sources after its input-only reading and distinguish
 that assessment from the renderer's available information. This is an input
 diagnosis followed by comparison, with the proposal already known; it does not
 claim the independent source-first basis of a
-[commission-focused assessment](production-direction.md#observe-and-repair).
+[commission-focused assessment](production-direction.md#review-the-complete-input).
 Do not substitute
 an extracted list of hard conditions for the request it was meant to express.
 
@@ -561,7 +560,7 @@ contained them. Return a diff only when requested.
 
 Establish the requested achieved state and the baseline properties and premises
 that continue to carry the image. Use
-[Observe and repair](production-direction.md#observe-and-repair) to diagnose
+[Review the complete input](production-direction.md#review-the-complete-input) to diagnose
 what needs changing, and rebuild the responsible depiction, context, reference
 role or wording. Apply the complete-input review above to the resulting
 rendition. A revision request framed as "less" or "not" still needs the intended
@@ -633,10 +632,16 @@ document, schema when one exists, logical validator otherwise, and available
 examples for each selected document. This structural check does not assess
 whether an exclusion is applicable to the picture.
 
-Read `cpb-resource:negative-policy` and record the exclusions selected for this
-composition. First establish whether a source constraint governs this depiction,
-its reference use or a separate authoring decision. Select image exclusions for
-the first two purposes; keep the author's other obligations with their owners.
+Read `cpb-resource:negative-policy` when selecting exclusions for this composition.
+First establish the actual target boundary from the commission, applicable
+adopted construction, selected current state or evidenced correction. A source
+assignment selects the evidence used to construct that result. Apply it through
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input)
+before deciding what the model needs in words. Keep source-transfer limits in
+the reference uses; an exclusion in the final input describes a required
+boundary of the target image. A concrete unresolved conflict can need a precise
+feature instruction or local exclusion at that boundary. Choose it for the
+remaining ambiguity after the images and their assignments are considered.
 Resolve a missing present-scene premise through the scene description. Consider:
 
 1. central hygiene and integrity bundles for structures actually implied by the subject, pose, and framing;

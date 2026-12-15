@@ -218,7 +218,8 @@ class ReadingTests(unittest.TestCase):
             for name in r.execution_routes.OPERATIONS}, 'routes': {
             'development': {'default_operation':'author', 'features': [], 'reads': ['notes/work'], 'stages': []},
             'generation': {'default_operation':'prepare', 'features': [], 'reads': ['notes/work'], 'stages': []}},
-            'features': {'extra': {'reads': ['notes/extra'], 'source_roles': []}},
+            'features': {'extra': {'reads': ['notes/extra'], 'source_roles': []},
+                         'prompt-dialect': {'reads': [], 'source_roles': []}},
             'reading_scopes': {operation: {'documents': {}} for operation in ('adopt', 'withdraw')}}
         (self.root/'config/execution-routes.json').write_bytes(c.encoded(self.manifest))
         # Bytes, not text: the read delivers exact bytes on every platform.
@@ -494,7 +495,8 @@ class ReadingTests(unittest.TestCase):
             r.operation_reading_action(self.root, 'different-run', operation='review', loaded=loaded)
     def test_skill_names_every_route_and_feature(self):
         # The agent picks ROUTE and --feature from the list SKILL.md carries.
-        self.assertEqual(r.execution_routes.unnamed(self.manifest,'route `generation`, feature `extra`'),['development'])
+        self.assertEqual(r.execution_routes.unnamed(self.manifest,
+            'route `generation`, features `extra` and `prompt-dialect`'),['development'])
         report=r.execution_routes.validate()
         self.assertEqual((report['ok'],report['errors']),(True,[]))
     def test_species_doctrine_comes_only_with_body_plan(self):
@@ -1039,6 +1041,8 @@ class ReadingTests(unittest.TestCase):
 
     def test_selected_model_and_service_guidance_cannot_change_under_a_receipt(self):
         from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        self.enterContext(catalog)
         model = {'id': 'synthetic-renderer',
                  'prompt_input': prompt_input('descriptive'),
                  'offerings': [{'service': 'interface-a', 'model_identifier': 'render-a'},
@@ -1050,15 +1054,17 @@ class ReadingTests(unittest.TestCase):
         record = r.draft_record(issued)
         self.assertIn('render-a', output.getvalue())
         self.assertNotIn('render-b', output.getvalue())
-        r.require_model_reading(record, model_record=model, service='interface-a', resource_reader=lambda name: None)
+        r.require_model_reading(record, model_record=model, service='interface-a', resource_reader=r._live_resource_reader())
         with self.assertRaisesRegex(ValueError, 'different service'):
-            r.require_model_reading(record, model_record=model, service='interface-b', resource_reader=lambda name: None)
+            r.require_model_reading(record, model_record=model, service='interface-b', resource_reader=r._live_resource_reader())
         changed = copy.deepcopy(model); changed['recommended_positive_prompt'] = 'A changed recommendation.'
         with self.assertRaisesRegex(ValueError, 'model edition'):
-            r.require_model_reading(record, model_record=changed, service='interface-a', resource_reader=lambda name: None)
+            r.require_model_reading(record, model_record=changed, service='interface-a', resource_reader=r._live_resource_reader())
 
     def test_complete_model_guidance_covers_a_selected_offering(self):
         from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        self.enterContext(catalog)
         model = {'id': 'synthetic-options',
                  'prompt_input': prompt_input('descriptive'),
                  'offerings': [{'service': 'interface-a', 'model_identifier': 'render-a'},
@@ -1067,7 +1073,7 @@ class ReadingTests(unittest.TestCase):
             issued = r.issue('generation', root=self.root, ledger=self.ledger,
                              model=model['id'], stream=io.StringIO(), execution='dispatcher')
         record = r.draft_record(issued)
-        r.require_model_reading(record, model_record=model, service='interface-b', resource_reader=lambda name: None)
+        r.require_model_reading(record, model_record=model, service='interface-b', resource_reader=r._live_resource_reader())
         self.assertIsNone(record['model']['service'])
 
     def test_construction_defers_writing_and_rendition_delivers_it_before_issuing(self):
@@ -1365,6 +1371,8 @@ class ReadingTests(unittest.TestCase):
 
     def test_acquired_model_file_retains_its_complete_scope_across_pages(self):
         from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        self.enterContext(catalog)
         model = {'id': 'synthetic-acquired', 'prompt_input': prompt_input('descriptive'),
                  'recommended_positive_prompt': 'A complete acquired instruction.'}
         source = self.root / 'acquired-model.json'
@@ -1376,7 +1384,7 @@ class ReadingTests(unittest.TestCase):
             result = r.read_page(cursor=result['cursor'], root=self.root, ledger=self.ledger,
                                  page_bytes=200, stream=stream)
         record = r.draft_record(result['issued'])
-        r.require_model_reading(record, model_record=model, resource_reader=lambda name: None)
+        r.require_model_reading(record, model_record=model, resource_reader=r._live_resource_reader())
         pages = [json.loads(line) for line in stream.getvalue().splitlines()]
         segments = [item for page in pages for item in page['body']
                     if item['metadata']['kind'] == 'model']
@@ -1394,6 +1402,8 @@ class ReadingTests(unittest.TestCase):
 
     def test_direct_issue_retains_acquired_model_file_and_record(self):
         from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        self.enterContext(catalog)
         model = {'id': 'synthetic-direct-model', 'prompt_input': prompt_input('descriptive'),
                  'recommended_positive_prompt': 'Retain this complete acquired model recommendation.',
                  'offerings': [{'service': 'selected-host', 'model_identifier': 'selected-renderer'},
@@ -1413,10 +1423,12 @@ class ReadingTests(unittest.TestCase):
                 self.assertIn('selected-renderer', output.getvalue())
                 self.assertNotIn('other-renderer', output.getvalue())
                 r.require_model_reading(record, model_record=model, service='selected-host',
-                                        resource_reader=lambda name: None)
+                                        resource_reader=r._live_resource_reader())
 
     def test_direct_issue_rechecks_the_actual_acquired_model_source(self):
         from model_prompt_input_fixtures import prompt_input
+        catalog, _ = self.family_catalog()
+        self.enterContext(catalog)
         model = {'id': 'synthetic-changing-model', 'prompt_input': prompt_input('descriptive')}
         source = self.root / 'changing-model.json'
         source.write_bytes(c.encoded(model))
@@ -1493,9 +1505,13 @@ class ReadingTests(unittest.TestCase):
         for instruction in ('--model-file FILE', 'target.kind external', 'returned reading action',
                             'production-external-inputs.md', 'do not invent a catalog ID or undisclosed backend'):
             self.assertIn(instruction, str(caught.exception))
-    def test_a_model_needs_the_prompt_dialect_feature(self):
-        with self.assertRaisesRegex(ValueError,'add --feature prompt-dialect'):
-            r.capture('generation',root=self.root,dialect='family-a', execution='dispatcher')
+    def test_a_selected_family_activates_its_writing_feature(self):
+        catalog, guide = self.family_catalog()
+        with catalog:
+            record, bodies = r.capture('generation', root=self.root, dialect='family-a', execution='dispatcher')
+        self.assertIn('prompt-dialect', record['features'])
+        self.assertTrue(any(meta['kind'] == 'resource' and guide['sections'][1]['rules'][0].encode() in raw
+                            for meta, raw in bodies))
     def test_ledger_has_only_key_hash(self):
         issued=self.issued()
         self.assertNotIn(issued['reading_key'],self.ledger.read_text(encoding='utf-8'))
@@ -2559,6 +2575,98 @@ class CurrentStageResponsibilityTests(unittest.TestCase):
     def assert_complete(self, selected, document, section):
         original = _document(r.ROOT, document).section(section)
         self.assertEqual(selected[document][section], original.metadata())
+
+    def test_character_scale_owner_reaches_open_work_and_informs_review(self):
+        import production_reading_scope
+
+        document = 'references/runtime/production-direction'
+        source = _document(r.ROOT, document)
+        framing = 'choose-framing-from-the-intended-effect'
+        framing_link = ('(#' + framing + ')').encode('ascii')
+
+        def direction(route, execution, stage, conversational):
+            scope = None
+            if stage != 'review':
+                if conversational:
+                    scope = production_reading_scope.conversation(stage=stage, no_sources=True)
+                else:
+                    scope = {'stage': stage, 'composition': 'compose', 'source_formats': [],
+                             'documents': [], 'render_operation': 'generation', 'conditions': []}
+            _, bodies = r.capture(route, execution=execution, authoring_scope=scope,
+                                  operation='review' if stage == 'review' else 'author')
+            return {meta['section_id']: raw for meta, raw in bodies if meta.get('document_id') == document}
+
+        for route, execution, conversational in (('prompt-only', 'authored', True),
+                                                  ('prompt-only', 'authored', False),
+                                                  ('generation', 'external', False),
+                                                  ('generation', 'dispatcher', False)):
+            for stage in ('definition', 'depiction', 'rendition', 'review'):
+                if conversational and stage == 'review':
+                    continue  # Conversation reviews the actual input at rendition.
+                with self.subTest(execution=execution, conversation=conversational, stage=stage):
+                    selected = direction(route, execution, stage, conversational)
+                    if stage in ('definition', 'depiction'):
+                        self.assertEqual(selected[framing], source.section(framing).raw)
+                        for owner in ('choose-an-open-depiction', 'form-a-prompt-from-an-idea'):
+                            self.assertIn(framing_link, selected[owner])
+                    else:
+                        self.assertNotIn('choose-an-open-depiction', selected)
+                    if stage == 'rendition':
+                        carry = 'carry-the-chosen-depiction-into-the-input'
+                        self.assertEqual(selected[carry], source.section(carry).raw)
+                    if stage == 'review' or (conversational and stage == 'rendition'):
+                        self.assertIn(framing_link, selected['review-the-complete-input'])
+
+    def test_literal_amendment_reads_the_retained_prompt_and_its_revision_contract(self):
+        import argparse
+        import authoring_work
+        import production_reading_scope
+        parser = argparse.ArgumentParser()
+        r.add_read_arguments(parser)
+        work = authoring_work.begin_work(operation='amend',
+            request='Change the label to amber and the handle to blue. Keep everything else.',
+            baseline={'prompt': 'A red label and a white handle.'})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'work.json'
+            args = ['prompt-only', '--work', str(path), '--stage', 'rendition']
+            c.atomic(path, c.encoded(work))
+            ordinary = r._conversation_selection(parser.parse_args(args))
+            chosen = r._conversation_selection(parser.parse_args([*args, '--condition', 'literal-amendment']))
+            self.assertEqual(ordinary['conditions'], [])
+            self.assertEqual(chosen['conditions'], ['literal-amendment'])
+            with self.assertRaisesRegex(ValueError, 'rendition'):
+                r._conversation_selection(parser.parse_args([*args[:-1], 'depiction', '--condition', 'literal-amendment']))
+            c.atomic(path, c.encoded(authoring_work.begin_work(operation='compose')), replace=True)
+            with self.assertRaisesRegex(ValueError, 'baseline'):
+                r._conversation_selection(parser.parse_args([*args, '--condition', 'literal-amendment']))
+
+        def read(scope, *features):
+            result = r.execution_routes.resolve('prompt-only', ['revision-guidance', *features],
+                                                 execution='authored', authoring_scope=scope)
+            return {item['document_id']: {part['section_id']: part for part in item['sections']}
+                    for item in result['reads']}
+
+        brief = read(chosen)
+        for section in ('apply-sources-to-this-candidate', 'write-the-revised-image',
+                        'complete-the-received-input', 'inspect-and-deliver'):
+            self.assert_complete(brief, 'references/runtime/authoring-work', section)
+        self.assert_complete(brief, 'references/runtime/revision-contract', 'read-and-deliver-the-result')
+        self.assertNotIn('references/runtime/production-variation', brief)
+        self.assertNotIn('references/runtime/render-contract', brief)
+        self.assertIn('references/runtime/production-variation', read(ordinary))
+        targeted = read(chosen, 'prompt-dialect')
+        self.assert_complete(targeted, 'references/runtime/render-contract', 'read-the-models-guidance')
+        self.assert_complete(targeted, 'references/runtime/render-contract', 'prompt-input')
+        for owner in ('references/runtime/prompt-writing-guide', 'references/runtime/prompt-weighting'):
+            self.assertEqual(targeted[owner], read(ordinary, 'prompt-dialect')[owner])
+        for formats, conditions in ((['image'], []), (['binary'], []), (['text'], ['target-change']),
+                                    (['json'], []), (['text'], ['render-intent'])):
+            with self.subTest(formats=formats, conditions=conditions):
+                broader = production_reading_scope.conversation(stage='rendition', composition='amend',
+                    source_formats=formats, conditions=conditions)
+                explicit = production_reading_scope.conversation(stage='rendition', composition='amend',
+                    source_formats=formats, conditions=[*conditions, 'literal-amendment'])
+                self.assertEqual(read(explicit), read(broader))
 
     def test_rendition_retains_edit_meaning_and_current_context_contract(self):
         selected = self.selection('rendition')

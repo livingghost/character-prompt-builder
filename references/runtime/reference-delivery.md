@@ -1,15 +1,18 @@
 # Exact reference delivery
 
-Read this when preparing or inspecting model-facing reference attachments. Package dispatch uses one committed prepared reference set.
-Image inputs use the common original-file mapping described in [Semantic instruction editing](semantic-instruction-edit.md).
-Dispatcher and external requests retain the same source bytes, subject assignments, order and authority.
+Use the selection, coverage and wording sections when authoring model-facing
+reference contributions, including a prompt with already supplied images.
+Preparation records and verifies the selected source bytes, subjects, order
+and authority. Package dispatch uses one committed prepared reference set;
+external image inputs use the original-file mapping in
+[Semantic instruction editing](semantic-instruction-edit.md).
 
 ## Selection and authority
 
 Retrieve applicable production knowledge and inspect each selected source
-before preparing it. Choose images with the identity, clothing, physique,
-finish or other evidence the current request actually needs. Decide what each
-source may control, what it must leave alone, and why this request needs it.
+before using it. Choose images with the identity, clothing, physique,
+finish or other evidence the current request actually needs. Establish each source's selected contribution, authority and useful coverage
+for this request. Resolve its limits in the source applications.
 A rejected result or an earlier difference image remains comparison evidence
 unless its useful contribution is deliberately selected for the next input.
 Recency alone supplies neither suitability nor a reason to discard a valid
@@ -19,11 +22,78 @@ execution; the task determines which sources are useful.
 
 A character sheet is a document containing views of its assigned subject.
 Use relevant views within the source's declared scope; panel selection need not
-be prescribed when several views carry complementary information. State the
-target outfit, action and expression separately. Add individual detail images
-when needed for legibility rather than enforcing a fixed reference count.
+be prescribed when several views carry complementary information. Let the
+selected images carry the outfit and appearance they supply. Author the
+current action and expression from the commission, retained scene, assigned
+source contributions and open choices. Add individual detail images when needed for legibility.
 
-Identity, current expression, wardrobe, lighting, pose and camera are different scopes; a transient state propagates only when requested, whatever identity the source shows. Express each source's `controls` and `must_not_control` authority scopes explicitly. Identical positive and excluded scopes are contradictory and rejected. The script leaves synonyms and semantic conflicts to the agent, who resolves them against the actual source and current intent.
+Distinguish each source's assigned contribution and its limits for
+preparation and review. Identity, expression, wardrobe, lighting, pose and
+camera can have different owners. An unselected source state remains a
+current-scene choice; its exclusion from that source does not decide the
+target state. Resolve conflicting scopes against the actual source and current
+intent, then deliver the chosen contributions under
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+
+Choose the supported contribution this request actually uses. For example,
+pose, camera framing and silhouette can contribute independently. Choosing
+pose alone leaves camera and crop with the depiction's owner. A source's
+available capabilities describe possible uses, not additional assignments.
+Choose the source and contribution before its descriptive, tag or mixed
+wording. Inspection and complete-input review assess meaning and suitability;
+preparation records the selected scopes.
+
+### Resolve the attributes needed by this image
+
+Read the source's overall form and distinguishing details at the fidelity the
+commission needs. Keep that understanding and the complete adopted design as
+the review basis. Decide which actual image can carry each relevant
+contribution, including its readable coverage and any requested change.
+Several views can complement one another; a complete sheet can carry the
+character's appearance without transcription into an anatomical description.
+Record unreadable or unseen details as coverage limits in the current direction.
+
+Source priorities resolve competing evidence for the same subject and
+property; they grant no additional influence and do not settle conflicts
+between different people or purposes. The authored model input communicates
+the resulting appearance and selected image contributions. A current-scene
+change belongs to its depiction or semantic edit. Permanent design changes
+follow the owning Identity, Era, Form or Appearance Contract. Identity use
+leaves current expression, action and camera to their target-scene owners.
+
+Read the full source scope and resolve applicable exceptions while selecting
+its contribution. Account for required target properties through actual media,
+controls or description under [input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+Choose specific text where the combined input needs a consequential distinction. For
+example, a portrait and a sheet with different face shapes can need "Use
+Image 1 for her short, rounded muzzle; use Image 2 for her coat and tail."
+The local feature resolves the real disagreement. When the portrait supplies
+the whole face coherently, "Use Image 1 for her face" carries that assignment.
+Apply the same reasoning to complex construction and exact reproduction.
+
+Synthetic example: Image 1 supplies a potter's appearance and work clothes;
+Image 2 supplies the hand position at a wheel. The model can receive:
+
+```text
+Illustrate the potter shaping a bowl in an open courtyard. Use Image 1 for her appearance, work clothes and painted finish, and Image 2 for the hand position on the bowl. She watches the rim as the wheel turns in afternoon light.
+```
+
+The images supply the selected construction; the prose supplies its use in
+this scene. A newly requested blue glaze or an unreadable required ring needs
+its own supported description. Reference records retain the finer source
+decisions and criteria used to review the result.
+
+## Record selected reference uses
+
+For prepared references, record the source decisions from
+[Selection and authority](#selection-and-authority) and
+[Resolve the attributes needed by this image](#resolve-the-attributes-needed-by-this-image)
+through the existing plans and bindings.
+
+Record each source's `controls` and `must_not_control` in the reference plan.
+These fields distinguish its assignments for preparation and review.
+Identical positive and excluded scopes are contradictory and rejected;
+the agent resolves semantic conflicts against the actual source and intent.
 
 A canonical influence names its available capabilities. Select the contribution
 this request actually uses with `selected_controls` on the record-use decision.
@@ -45,52 +115,9 @@ Choose the supported source and contribution for this task before choosing
 their expression. The validator checks the declared subset and exact delivery;
 source inspection and the complete-input review assess meaning and suitability.
 
-### Resolve the attributes needed by this image
-
-Inspect the source regions that carry the requested features. Establish the
-relevant overall form and distinguishing details before writing preservation
-instructions. Face construction, marking placement, proportions or garment
-structure need individual description when the current use depends on that
-distinction. Use descriptions supported by the actual regions and adopted
-design. Species and garment categories help retrieve knowledge; the individual
-source resolves the particular design. Record an unreadable or unseen detail
-as a coverage limit in the current production direction.
-
-For each consequential attribute, determine its subject, adopted source,
-preservation or requested change, and the reference use that carries it.
-Keep those choices in the existing `task.direction.decisions`, applied sources
-and task criteria. The image input's `use_for` and `do_not_transfer` carry the
-source scopes; prepared references express them as `controls` and
-`must_not_control`. A change to the current scene belongs to its Production
-Specification or semantic edit. A change to permanent identity follows the
-owning Identity, Era, Form or Appearance Contract.
-
-Choose the source with the needed authority and readable coverage for each
-attribute. A complete character sheet can be the primary identity evidence;
-a portrait or detail view can supply the particular face or surface information
-the task needs. Several views may complement one another. Resolve their
-precedence within the same subject and use, and describe the finer attribute
-boundary in their scopes and the selected instructions.
-
-Read positive scopes and their exceptions together. A broad scope with an
-explicit exception can express a coherent use when the remaining attributes
-and their target owners are clear. When replacing a broad term with specific
-parts, account for every still-required attribute through a source or the
-target depiction. Preserve complementary evidence and meaningful exceptions.
-Resolve incompatible values for the same subject and attribute against the
-current request and adopted authority, then describe the chosen result.
-
-Synthetic example: an adopted portrait shows a short, rounded muzzle and three
-cheek marks; an adopted sheet provides the tail bands and back markings; the
-new scene changes the expression and arm pose. With those files delivered as
-Images 1 and 2, the reference-use portion of the prompt can read:
-
-```text
-Use Image 1 for the character's short, rounded muzzle and three cheek marks. Use Image 2 for the tail bands and back markings. Depict the expression and arm pose specified for the new scene.
-```
-
-The scene description supplies that expression and pose. The source scopes and
-criteria retain the corresponding preservation and change decisions for review.
+Keep task-bearing source decisions in `task.direction.decisions`, applied
+sources and criteria. Image inputs own their scopes in `use_for` and
+`do_not_transfer`; prepared references use `controls` and `must_not_control`.
 
 Use `prepare_generation_references.py --image-input-plan-file PLAN --studio STUDIO`
 for authored `use_for` and `do_not_transfer` scopes. The plan can pin an existing
@@ -185,14 +212,41 @@ by their actual positions and relevant visual content.
 
 ## Author the consumed reference direction
 
-Write the scene directly, or add a reference direction when the model needs a
-semantic contribution that the supplied pixels and scene wording do not carry.
-Use the stable reference use ID to bind actual contributions when such a
-direction is useful. The inspector below returns
-`reference_text_slots`, including each usable marker and its current value.
-For a descriptive target, express what to take from the supplied image in
-the same sentence that depicts the subject. Replace WORDS in the use's
-`wording_marker` with the visible contribution. The selected scopes and
+Compose the scene with its actual media through
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input).
+Add a direction when the model needs the image's selected contribution
+identified. The source-use record retains the wider authority decision. For a descriptive target, name the selected contribution at its useful
+scope, such as the character's appearance and work clothes. A precise feature
+description is useful when the image assignment needs that distinction.
+
+Group related contributions into one phrase when that carries the intended
+meaning. Preserve required distinctions within the current frame. Use the
+target's actual grammar; carry independently required target boundaries
+at their authored scope.
+
+When a text direction is needed, identify the image by its actual attachment
+position and relevant visual content. A shared board can assign different
+contributions to its panels or regions; name the relevant region when that
+distinction needs text. Count media slots from the files the request will
+actually supply: several roles or regions of one board use that board's
+single input slot. A field template leaves its provider identifier unresolved
+until the actual binding exists. Internal panel bounds and source IDs belong
+to preparation records.
+
+A target with verified `native-fields` reference transport receives the
+selected scope through its declared native mappings. Use those fields and add
+text for a needed contribution they do not carry. Reference directions are
+optional in every text channel. When preparing an executable input, bind any
+selected directions through
+[Bind reference wording to prepared media](#bind-reference-wording-to-prepared-media)
+and review the resolved text with its actual media.
+
+## Bind reference wording to prepared media
+
+Use the stable reference use ID to bind an authored contribution when a
+reference direction is useful. The inspector returns `reference_text_slots`,
+including each usable marker and its current value. Replace WORDS in the
+use's `wording_marker` with the chosen contribution. The selected scopes and
 subject assignments remain bound to the phrase in the preparation record.
 
 Synthetic source and its delivered text for a portrait in the first attachment:
@@ -205,12 +259,15 @@ Give the keeper {{reference:keeper-face:controls|the short muzzle and three chee
 Give the keeper the short muzzle and three cheek marks of Image 1 as she peers around the door.
 ```
 
-An author can group related contributions into one phrase. Choose what the
-reference contributes to the current frame and preserve required distinctions.
 Use the plain `controls` marker when the selected words are themselves the
 model input, such as a `control_expressions` tag phrase inside an authored
-weight. Target grammar, surrounding sentences and meaningful exceptions
-remain under the author's control.
+weight. This marker copies the selected terms verbatim. For example, a scope
+identifying "Mira's approved coat" can stay with the source. Write "the green
+coat on the left of Image 1" when that is how the model can identify it.
+A `must_not_control` marker inserts the exception text literally. A limit on
+one source's influence only calls for an exclusion in the picture when that
+exclusion is independently intended. Check the expanded wording in each
+channel, including the integrated prompt when it is the delivered one.
 
 | Marker field | Delivered value |
 | --- | --- |
@@ -221,14 +278,9 @@ remain under the author's control.
 
 A shared board keeps its panel bounds, selected subjects and scopes in internal
 binding records. Pixel coordinates are transport metadata and cannot be used
-as prompt markers. Reference directions are optional in every text channel.
-When one is useful, its attachment number and contribution markers bind the
-selected meaning to the prepared media without exposing implementation geometry.
-A target with verified
-`native-fields` reference transport receives the selected scope through its
-declared native mappings. Use those fields without duplicating their scope in
-a long textual reference instruction; add text only for a needed contribution
-that the declared fields do not carry.
+as prompt markers. A selected direction's attachment number and contribution
+markers bind the chosen meaning to prepared media without exposing
+implementation geometry.
 
 Preview the resolved text before dictionary or model grammar work:
 
@@ -239,7 +291,12 @@ python scripts/reference_delivery.py --prepared-set WORK/prepared.json \
 
 Use `--image-input-plan PLAN --studio STUDIO` in place of `--prepared-set` for
 an external input. The command returns the complete resolved text and its
-source-to-final ranges. `--out` writes the same final UTF-8 bytes for vocabulary
+source-to-final ranges. `verbatim_scope_uses` identifies text inserted through
+bare `controls` or `must_not_control` markers. Each row gives the channel,
+reference ID, field, text and target range (zero-based characters, end
+exclusive). Check these words in their sentence. This report distinguishes
+marker forms even when they produce identical words. It does not interpret
+the wording or change the prompt. `--out` writes the same final UTF-8 bytes for vocabulary
 search. Edit the original prompt and contribution owners; the resolved file is
 an inspection surface. Normal preparation performs the same expansion before
 checking grammar, vocabulary, limits and final input hashes.

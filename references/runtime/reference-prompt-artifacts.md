@@ -5,6 +5,11 @@ It materializes source SVG or raster artifacts without calling an image-generati
 For direct editing of supplied images through a host tool, use [Semantic instruction editing](semantic-instruction-edit.md).
 The common image input plan binds originals and authority. Canonical sources retain their existing prepared-set provenance.
 
+For conversational prompt text and a request-field template using an
+already supplied image, use [Prompt-only core](prompt-only-core.md) and the
+common [reference contributions](reference-delivery.md). This operation begins
+when preparing or delivering the reusable reference artifacts themselves.
+
 ## Contents
 
 - [Activation gate](#activation-gate)
@@ -29,7 +34,7 @@ Within this preparation path, the prepared-reference-set is the sole prepared-re
 
 ## Activation gate
 
-When a visual contribution is being considered:
+For canonical visual artifacts considered for preparation or reusable delivery:
 
 1. Inspect each relevant canonical record in full.
 2. Run full `asset-lookup` for each record whose visual evidence is under consideration. Review complete active-pack ownership, resource metadata and source bytes, artifact paths and hashes, linked-record context, and technical roles before deciding whether evidence is adopted.
@@ -73,11 +78,23 @@ An authority record alone does not deliver reference direction to the model.
 | `specular-audit` | `surface-finish`, `lighting`, `prop-accessory` | candidate highlight placement and density only | local color, identity topology, pose, shadow topology, or material class by itself |
 | `subject-mask` | `pose-camera`, `environment` | silhouette or subject-background separation only | identity detail, local color, material, lighting, or internal anatomy |
 
-Every authority block includes affirmative controls and nonempty `must_not_control` exclusions. Scene-conditioned presentation outside the intended influence must not transfer, including properties not named in examples.
+Canonical authority blocks retain affirmative `controls` and nonempty
+`must_not_control` restrictions derived by the reference builder. These fields
+bound the evidence a canonical asset supplies. The author selects the needed
+`selected_controls`; the builder materializes and validates the corresponding
+source scope. Direct supplied images use their own
+[image-input contract](production-image-inputs.md), where source exceptions are
+optional. Their current source assignment remains distinct from the wanted
+image's requirements.
 
-Identity authority includes stable species, anatomy, permanent marking layout, human-like head hair, mane, ruff, facial hair, fur-tuft and body-fur distribution, regional boundaries, silhouette construction, and stable grooming topology. It excludes the open class of scene-conditioned presentation: attention, expression, mouth state, physiology, outfit, props, pose, camera, environment, lighting, current wetness or wind response, fur compression or raising, temporary styling, dirt, injury state, relationships, viewer awareness, and other changeable presentation. Transfer excluded properties only through another declared influence or approved state artifact.
-
-The same boundary applies to every influence. An outfit item acquires no identity or expression authority; a pose-camera item acquires no species, markings, local color, material, outfit, or lighting authority; finish and lighting items acquire no geometry or identity authority.
+Use the [identity transfer owner](../character-identity-contract.md#rendered-reference-transfer-boundary)
+to distinguish the adopted design from current state and source rendering.
+Establish current performance, clothing, lighting and other scene choices from
+the commission and retained state. A source's restricted scope concerns its
+contribution; the current scene can select a similar appearance independently.
+Use [input composition](production-direction.md#carry-the-chosen-depiction-into-the-input)
+to express the chosen scene and image assignments. The authority block stays
+with preparation and review.
 
 Logos, watermarks, signatures, UI residue, copied meaningless text, contact-sheet borders, and obvious post-added concealment are source contamination. They contribute no scene, prop, body, occlusion, negative-term, or failure knowledge. Exclude them before assigning visual authority; do not reinterpret them as deliberate image content.
 

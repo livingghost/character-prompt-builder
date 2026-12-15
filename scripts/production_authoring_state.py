@@ -682,7 +682,7 @@ def _input(root: Path, row: dict, *, include_working: bool = True, read_run=None
         if include_working and choices is not None and choices.is_file():
             working = _authored_input(root, row, read_run=read_run, runtime_arguments=runtime_arguments,
                                       runtime_sources=runtime_sources)
-            for name in ('route_scope', 'authoring_scope', 'authoring_stage', 'stage_actions', 'target_knowledge',
+            for name in ('route_scope', 'authoring_scope', 'authoring_stage', 'stage_actions', 'target_knowledge', 'current_input',
                          'fresh_context_action'):
                 if name in working:
                     result[name] = working[name]
@@ -775,6 +775,8 @@ def _authored_input(root: Path, row: dict, *, read_run=None, runtime_arguments: 
             result['unresolved'] = view['unresolved']
             result['editable_locations'] = view['source_map']
             result['target_knowledge'] = view.get('target_knowledge')
+            if view.get('current_input') is not None:
+                result['current_input'] = view['current_input']
             if chosen is not None:
                 result['authoring_scope'] = view['authoring_scope']
                 result['authoring_stage'] = view['authoring_stage']
@@ -1056,7 +1058,7 @@ def _context(root: Path, task: dict, selected: dict | None, *, read_run) -> dict
                'prepared_run': selected.get('prepared_run'),
                'changed_since_build': bool(selected.get('working_copy') or selected.get('changed_since_save')),
                'editable_locations': row.get('editable_locations', {})}
-    for name in ('authoring_scope', 'authoring_stage', 'stage_actions', 'fresh_context_action'):
+    for name in ('authoring_scope', 'authoring_stage', 'stage_actions', 'fresh_context_action', 'current_input'):
         if name in row:
             current[name] = row[name]
     result['input'] = current
@@ -1501,7 +1503,7 @@ def inspect(root: Path, task: dict | None = None, *, read_run=None, choices: str
                         or (scope is None and (selected_source or inspected_inputs is not None))
                         else max(applicable, key=lambda row: row['created_at'], default=None))
     future_reading = bool(selected_source.get('future_authoring'))
-    for name in ('authoring_scope', 'authoring_stage', 'stage_actions', 'fresh_context_action'):
+    for name in ('authoring_scope', 'authoring_stage', 'stage_actions', 'fresh_context_action', 'current_input'):
         if name in selected_source:
             result[name] = selected_source[name]
     result['pending'] = result['selection_required'] or bool(selected_input and pending(selected_input))

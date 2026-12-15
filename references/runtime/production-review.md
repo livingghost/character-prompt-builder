@@ -117,6 +117,14 @@ can also reproduce the same candidate-only export. Neither view includes the
 commission, original image, prior findings or a review decision. Derived display
 files preserve the saved evidence and do not select a candidate.
 
+For a character image, observe how much of the picture the character
+occupies, which forms reach the edges, what carries the action and what
+draws attention in the surroundings. At comparison, apply the
+[character framing guidance](production-direction.md#choose-framing-from-the-intended-effect).
+A complete figure can be near or far. When character distance was open,
+flag a small, distant subject or competing scenery for compositional repair.
+Keep that authoring judgment separate from a failure of a hard user criterion.
+
 Then compare the observed depiction with the commissioned result and applicable
 source or reference evidence. Use the prepared criteria and allowed variation
 within that authority. Additional inspection may answer a

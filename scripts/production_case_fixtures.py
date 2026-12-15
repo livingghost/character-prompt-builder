@@ -79,12 +79,35 @@ def edit_document(root: Path, choices: dict, name: str):
     write_document(root, choices, name, value)
 
 
-def synthetic_profile()->dict:
+def synthetic_profile(*, text_only: bool = False)->dict:
     """The synthetic interface profile, with the output count on the synthetic service's `count` field."""
-    declared=profile()
+    declared=profile(text_only=text_only)
     for mode in declared['modes'].values():
         mode['controls']['count']=mode['controls'].pop('numberResults')
     return declared
+
+
+def synthetic_model(*, dialect: str | None = None, vocabularies: tuple[str, ...] = ()) -> dict:
+    """Declare the input and execution contract together for a synthetic generator."""
+    keys = {'model': ['model'], 'prompt': ['prompt'], 'negative prompt': ['negative_prompt']}
+    declared = synthetic_profile(text_only=dialect is not None)
+    offering = {'service': 'synthetic', 'model_identifier': 'synthetic:robot', 'request_keys': keys,
+                'execution_profile': copy.deepcopy(declared), 'constraints': {}, 'observed_at': '2000-01-01'}
+    model = {'id': MODEL_ID, 'label': 'Local synthetic image fixture', 'aliases': ['synthetic robot fixture'],
+             'operation_kind': 'generation', 'supports_negative_prompt': True, 'negative_transport_mode': 'separate-field',
+             'negative_transport_notes': 'Synthetic interface transports the declared negative field without a quality claim.',
+             'ordering': ['rendering', 'subject', 'composition', 'environment'],
+             'search_terms': [{'phrase': 'synthetic robot fixture', 'facet': 'model', 'weight': 1.0, 'source': 'author'}],
+             'execution_profile': declared, 'offerings': [offering]}
+    if dialect is not None:
+        model.update(prompt_input=prompt_input('tag-based', vocabularies=vocabularies),
+                     prompt_style='Comma-separated synthetic tags.', prompt_dialect=dialect)
+    else:
+        model.update(prompt_input=prompt_input('descriptive'), prompt_style='Authored synthetic prose.',
+                     reference_input_media_types=['image/png', 'image/jpeg', 'image/webp'])
+        keys.update({'reference images': ['inputs.references'], 'seed image': ['seed_image']})
+        offering['constraints'] = {'reference_images': {'max': 4}}
+    return model
 
 
 def create_pack(path:Path, *, with_alternate:bool=False,with_upscale:bool=False,with_alternate_upscale:bool=False,
@@ -94,16 +117,7 @@ def create_pack(path:Path, *, with_alternate:bool=False,with_upscale:bool=False,
          'release':'2026.09.24.1','content':{'record_globs':['records/**/*.json'],'resource_globs':['resources/**/*'],
            'resource_bindings':{'service-profiles':'resources/services.json'}},
          'capabilities':['model-adapters'],'dependencies':[],'optional_dependencies':[],'replaces':[], 'license':'GPL-3.0-only'})
-    model={'id':MODEL_ID,'label':'Local synthetic image fixture','aliases':['synthetic robot fixture'],'operation_kind':'generation',
-        'prompt_input':prompt_input('descriptive'),
-        'supports_negative_prompt':True,'prompt_style':'Authored synthetic prose.','negative_transport_mode':'separate-field',
-        'negative_transport_notes':'Synthetic interface transports the declared negative field without a quality claim.',
-        'ordering':['rendering','subject','composition','environment'],'reference_input_media_types':['image/png','image/jpeg','image/webp'],
-        'search_terms':[{'phrase':'synthetic robot fixture','facet':'model','weight':1.0,'source':'author'}],
-        'execution_profile':synthetic_profile(),
-        'offerings':[{'service':'synthetic','model_identifier':'synthetic:robot','request_keys':{'model':['model'],'prompt':['prompt'],
-            'negative prompt':['negative_prompt'],'reference images':['inputs.references'],'seed image':['seed_image']},
-            'execution_profile':synthetic_profile(),'constraints':{'reference_images':{'max':4}},'observed_at':'2000-01-01'}]}
+    model=synthetic_model()
     models=[model]
     if with_alternate:
         alternate=copy.deepcopy(model)
@@ -221,7 +235,7 @@ def create(root:Path,runtime_root:Path,*,with_authority:bool=True,with_alternate
     write(root/'prompt.txt',prompt);write(root/'spec.json',specification);write(root/'plot.json',plot);write(root/'retrieval.json',retrieval)
     write(root/'parameters.json',{'width':32,'height':32,'steps':20})
     write(root/'creative-intent.json',{'image_promise':'An explicitly synthetic protocol demonstration, not provider-quality evidence.'})
-    validation=fixture_validation(root,MODEL_ID,reference_mode='authored-rendition',service='synthetic')
+    validation=fixture_validation(root, MODEL_ID, service='synthetic')
     write(root/'validation.json',validation)
     write(root/'brief.md','# Synthetic brief\n\nShow one simple robot as a protocol fixture. The image only has to be an identifiable '
           'small PNG; no artistic quality is asked for or judged.\n')

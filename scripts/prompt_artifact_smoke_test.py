@@ -300,8 +300,8 @@ class PromptArtifactTests(unittest.TestCase):
             'dialects': [{'id': 'synthetic-tags', 'name': 'Synthetic tags', 'description': 'Test-only family.',
                 'vocabularies': ['synthetic'], 'tag_separator': ', ', 'block_order': ['subject', 'environment']}]})
         models = c.load(pack / 'records/models.json')
-        model = models['records'][0]
-        model.update(prompt_input=prompt_input('tag-based', vocabularies=('synthetic',)), prompt_dialect='synthetic-tags')
+        model = fixture.synthetic_model(dialect='synthetic-tags', vocabularies=('synthetic',))
+        models['records'][0] = model
         fixture.write(pack / 'records/models.json', models)
         packs.write_lock(pack)
         packs.save_state(folder / 'state.json', {'pack_roots': [], 'enabled_packs': [fixture.PACK_ID]})

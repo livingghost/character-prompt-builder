@@ -178,7 +178,7 @@ class TargetProjectionTests(unittest.TestCase):
 
     def test_explicit_assessment_conditions_produce_no_permission_or_quality_claim(self):
         selected = {'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic',
-            'assessment': {'use_cases': ['synthetic-example'], 'mode': 'text-to-image', 'reference_count': 0}}
+            'assessment': {'use_cases': ['synthetic-example'], 'mode': 'text-to-image'}}
         result = self.project(selected)
         self.assertEqual(result['unresolved'], [])
         assessment = result['knowledge']['assessment'][0]
@@ -402,15 +402,12 @@ class TargetProjectionTests(unittest.TestCase):
 
     def test_automatic_host_mapping_uses_the_single_selected_vocabulary_record(self):
         import transport_runware
-        resolved = builder.resolve_package_target(fixtures.MODEL_ID, 'synthetic', source=self.source)
-        tag_model = copy.deepcopy(resolved.model)
-        tag_model['prompt_input'] = prompt_input('tag-based', vocabularies=('synthetic-vocabulary',))
-        tag_model['prompt_dialect'] = 'synthetic-family'
-        host = target.AcquiredTarget(resolved.model_id, tag_model, resolved.offering, transport=transport_runware)
+        tag_model = fixtures.synthetic_model(dialect='synthetic-family', vocabularies=('synthetic-vocabulary',))
+        host = target.AcquiredTarget(tag_model['id'], tag_model, tag_model['offerings'][0], transport=transport_runware)
         task = {'route': 'generation', 'execution': 'external'}
         selected = {'kind': 'catalog', 'model': fixtures.MODEL_ID, 'service': 'synthetic',
                     'vocabulary_record': 'settled.json'}
-        choices = {'target': selected, 'external': external_inputs.template()}
+        choices = {'target': selected, 'external': {'image_input': None, 'request': {}, 'source_files': {}}}
         with patch.object(target, '_resolve', return_value=(host, None)), \
                 patch.object(target, '_knowledge', return_value={}):
             projected = target.project(choices, task, self.root, self.reader, 'built')

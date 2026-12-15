@@ -9,6 +9,12 @@ judges meaning; the input owners derive paths, hashes and repeated bindings.
 
 ### Discover input structures
 
+For an open depiction, use the comparison actions returned under
+`current_input.depiction`. They address `work-basis.json` directly through
+`authoring_work.py context FILE --basis-only`. The proposals stay there.
+Only the chosen description informs rendition. Resume that basis for revisions
+and retain directed choices outside the requested change.
+
 A work ledger task owns the goal and progress. `--task-id ID` selects that
 work; `--task FILE` selects an authored production task, whose image, source
 and execution fields have a different contract. A plan manages these owners
@@ -364,7 +370,10 @@ claims, result reviews or exact-request approvals.
 
 `draft-inputs`, `stage-inputs`, `inspect-inputs`, `build-inputs`, `check`, `save` and `prepare`
 accept `--view summary`. The summary retains unresolved choices, owning files
-and actions, and gives `full_report` for the complete JSON snapshot. The
+and actions, and gives `full_report` for the complete JSON snapshot. For a
+selected rendition or preparation, `current_input` presents the current text,
+references and native selections as an intermediate view. It identifies the
+actual editable owners; preparation still compiles the executable request. The
 complete view remains available with `--view full`. Summarizing changes
 neither the checks performed nor the command's exit status.
 `inspect-inputs` applies the [current-work navigation contract](production-workflow.md#open-the-current-work):
@@ -408,8 +417,8 @@ delivery does not alter the required set or authorize an omitted operation.
 The editable work's stage selects complete original sections for the judgment
 now being made. Definition establishes the actual character and source
 applications; depiction develops the construction and independent criteria;
-rendition writes its supported text and controls; preparation binds those
-saved choices to exact inputs. Image-source use, accepted variation and other
+rendition selects the actual input and authors the text required by its
+current change; preparation binds those saved choices to exact inputs. Image-source use, accepted variation and other
 declared conditions retain their applicable contracts. A changed choice can
 therefore add required sections within the same stage. Unresolved source
 content never establishes that an image or protected requirement is absent.
@@ -1009,8 +1018,13 @@ python scripts/production_workflow.py draft-inputs --root STUDIO --operation com
 python scripts/production_workflow.py save --root STUDIO --choices work/first-draft/choices.json
 ```
 
-Between those calls, author the commission's selected depiction, delivery,
-source roles, independent criteria and current knowledge selections. The open
+Between those calls, select the commission's depiction, source roles and
+actual input choices, and complete the current knowledge reading. At rendition
+or preparation, inspect `current_input` from the selected choices. It brings
+together retained text, references, source applications and target/native
+selections while keeping unresolved choices explicit. Use `inspect-inputs --choices FILE` to refresh that view after edits; it reads the existing owners.
+Then author the requested delivery and independent criteria at their actual
+stage and change scope. An input-only amendment retains its wording. The open
 work task supplies its identity. Select the actual execution kind and route;
 new image work additionally needs its target, rendering and input evidence.
 Unresolved choices stay explicit. `save --draft` preserves them with unfinished text. A completed target-specific prompt and an executable request apply their required input and vocabulary contracts; a saved draft does not certify either.

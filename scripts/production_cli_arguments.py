@@ -50,7 +50,8 @@ def add_input_arguments(subparsers) -> None:
             parser.add_argument('--choices', required=True, help='Studio-relative choices.json to continue.')
             parser.add_argument('--stage', required=True, choices=STAGES,
                 help='Select the actual work: definition establishes sources and character; depiction develops the picture; '
-                     'rendition writes its prompt; prepare binds the completed input for saving or generation preparation.')
+                     'rendition inspects and expresses the selected input within the requested scope; '
+                     'prepare binds the completed input for saving or generation preparation.')
             parser.epilog = ('Read the returned current-stage action before changing its content. '
                 'Explicit pack-runtime selectors apply to these editable choices and their returned actions; '
                 'omit them to inherit the registered draft runtime. '

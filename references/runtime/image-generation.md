@@ -68,7 +68,7 @@ When the final rendition is shown to the user for a decision, show it twice: the
 
 Generation builders commit the supplied final rendition and the verified media.
 Before submission, use
-[Production direction's judgment](production-direction.md#observe-and-repair)
+[Production direction's judgment](production-direction.md#review-the-complete-input)
 to assess the picture those actual inputs request against the commission,
 including each subject and reference use. Record that judgment in the existing
 `rendition_review` under

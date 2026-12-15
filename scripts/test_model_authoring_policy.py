@@ -185,10 +185,10 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         external = {'authoring_policy': policy.binding(chosen, offering()),
                     'render_intent': {'rating': 'sensitive'}, 'file': 'request.json',
                     'prompt_field': ['positivePrompt'], 'negative_field': ['negativePrompt'],
-                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None}, 'reference_fields': []}
+                    'prompt_syntax': {'default': 'sdEmbeds', 'control': None}}
         model = {'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
                  'prompt_dialect': 'test-family'}
-        plan = {'model': model, 'references': []}
+        plan = {'model': model}
         request = {'positivePrompt': 'Unused native draft slot.', 'negativePrompt': 'rating: general, lowres',
                    'CFGScale': 6, 'steps': 30, 'width': 1024, 'height': 1024}
         for source, pointer in (
@@ -217,10 +217,10 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
 
     def test_external_resolution_binds_rating_to_original_delivery(self):
         external = {'authoring_policy': policy.binding(selection(), offering()),
-                    'prompt_field': ['positivePrompt'], 'negative_field': None, 'reference_fields': []}
+                    'prompt_field': ['positivePrompt'], 'negative_field': None}
         model = {'prompt_input': prompt_input('tag-based', vocabularies=('test-vocabulary',)),
                  'prompt_dialect': 'test-family'}
-        plan = {'model': model, 'references': []}
+        plan = {'model': model}
         original = {'positivePrompt': 'solo'}
         with self.assertRaisesRegex(ProductionError, 'render_intent.rating'):
             image_input.resolve_request_text(plan, external, original, prompt_source={'file': 'prompt.txt'})
@@ -232,10 +232,10 @@ class ModelAuthoringPolicyTests(unittest.TestCase):
         self.assertEqual(rendered['channels']['prompt']['source_text'], prompt)
         external['reference_text'] = rendered
         self.assertEqual(image_input.resolve_request_text(plan, external, exact, prompt=prompt), (exact, rendered))
-        with self.assertRaisesRegex(ValueError, 'consumed reference source'):
+        with self.assertRaisesRegex(ValueError, 'request text differs'):
             image_input.resolve_request_text(plan, external, {'positivePrompt': 'sensitive, solo'})
         external['render_intent']['rating'] = 'general'
-        with self.assertRaisesRegex(ValueError, 'consumed reference source'):
+        with self.assertRaisesRegex(ValueError, 'request text differs'):
             image_input.resolve_request_text(plan, external, exact)
 
 

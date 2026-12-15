@@ -5,9 +5,9 @@ description: Develop character definitions, image prompts and scoped references 
 
 # Character Prompt Builder
 
-Develop characters and depictions; honor setting-only work.
+For character work, [frame close](references/runtime/production-direction.md#choose-framing-from-the-intended-effect) by default. In each positive prompt, express how the character fills the frame. A crop alone leaves size open. Fit the action and setting around them. Keep whole figures large. Honor assigned views and setting-led work.
 
-Write English prompts and searches. Reply in the user's language. In translations preserve meaning, modifier scope, relationships, negation and ambiguity without word lists.
+Write English prompts and searches. Reply in the user's language. Translate the completed prompt, preserving meaning, modifier scope, relationships, negation and ambiguity.
 
 ## Mandatory execution environment
 
@@ -23,17 +23,24 @@ Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> 
 
 ## Start the current work
 
-[Picture the revised frame](references/runtime/authoring-work.md#write-the-revised-image) in edits. [Saved wording](references/runtime/production-variation.md) uses `variant --root STUDIO --from RUN --draft-prompt FILE --reason TEXT`: read, edit, run `preview_action`. `repeat` preserves input; `iterate --from RUN --out-dir work/TRIAL` resumes a trial; use `--replace-text OLD NEW --reason TEXT` for a passage.
+For [conversation](references/runtime/authoring-work.md#author-in-conversation) start one work. Add `--model ID --service SERVICE` if known or `--baseline-prompt 'TEXT'` for amendments.
 
-For new images through the connected host, [plan](references/runtime/production-work-plan.md#choose-the-source) with `python scripts/production_workflow.py plan --root STUDIO --request-file FILE --route generation --execution external --scope delivery-only --fresh-context`. Keep `FILE` in Studio. Select the route, execution and scope for the request. Use `--from-run` (`amend|compose`) for retained inputs and `--run` to curate results. Read the commission and applicable originals. Follow the [stage read](references/runtime/production-workflow.md#read-the-current-stage) before authoring and after compaction, starting at `definition` before forming a first character proposal. Use field actions, answer files and `advance`. Select specialists as needed. Conversational work reads applicable originals directly.
+```bash
+python scripts/authoring_work.py turn RUNTIME/work.json --request request.txt
+python scripts/execution_routes.py read prompt-only --work RUNTIME/work.json --stage STAGE --reading-ledger RUNTIME/reads.jsonl --fresh-context --all --view text
+```
+
+[Read](references/runtime/prompt-only-core.md#read-for-conversational-authoring) `definition` for character creation, `depiction` for open pictures or `rendition` for directed ones. Add `--condition literal-amendment` for specified substitutions. Follow continuations. [Compare open pictures](references/runtime/production-direction.md#choose-an-open-depiction) before wording lookup, even for one prompt. Record the choice with `turn WORK --data JSON`. [Write](references/runtime/authoring-work.md#complete-the-received-input) with `turn` and finish with `--complete`. For [materialized inputs](references/runtime/authoring-work.md#assemble-the-model-input) use `select-input --for-rendition`.
+
+[Frame edits](references/runtime/authoring-work.md#write-the-revised-image). [Vary saved work](references/runtime/production-variation.md) with previews. For saving or execution, follow [Production work plans](references/runtime/production-work-plan.md) through completion.
 
 ## Core contract
 
-Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md). Keep full definitions at their owners. Choose the moment and view for the intended effect. Name the subject, action and qualities plainly. Present the result when it serves the requested use.
+Use [Authoring work](references/runtime/authoring-work.md) and [Production direction](references/runtime/production-direction.md) for the [input](references/runtime/production-direction.md#carry-the-chosen-depiction-into-the-input). [Write visual instructions](references/runtime/authoring-work.md#write-visual-instructions) from actual media and controls. Identify visible subjects without Studio names. Keep analysis and review separate.
 
-Develop [the character for this use](references/runtime/production-direction.md#establish-the-character-for-this-use) from existing definitions and open choices. Use [conception](references/runtime/production-direction.md#form-a-prompt-from-an-idea) and craft knowledge to offer a brief, concrete provisional direction. Ask only consequential questions. A task-local definition needs no registration or full Persona. Honor scoped supporting work and edits. Compare and revise actual input using selected-target evidence.
+[Read](references/runtime/production-direction.md#establish-the-character-for-this-use) and [develop](references/runtime/production-direction.md#form-a-prompt-from-an-idea) characters within scope. Ask only consequential questions. Local definitions need no registration.
 
-Preserve anchors and adopted definitions. Resolve individual expression and permitted range before prompting; assess that definition, not an emotion label. Record changes and reasons at their owners within delegated scope. Distinguish creator intent, fact and psychology.
+Preserve anchors and adopted definitions. Assess individual performance within its permitted range. Record changes and reasons at their owners. Distinguish creator intent, fact and psychology.
 
 Bind inputs, target and count to actual authorization. Distinguish direction, editing, submission, selection and canonical adoption. Continue within delegated scope without repeated approval.
 
@@ -41,9 +48,7 @@ Follow host rules even for text. Preserve permitted content. Name the basis of a
 
 Use ASCII punctuation in Studio text, prompts, JSON and examples.
 
-Keep judgment and automation separate. The agent owns meaning, ambiguity, direction, visual authority, composition and review. Scripts own state, retrieval, validation, materialization, dependency checks, verification and dispatch. Do not force unresolved meaning into keywords. Use scripts with documented activation, inputs, outputs, failures and tests. Resolve paths from installed `SKILL.md`.
-
-Prompts convey the depiction, premises, reference uses and necessary source meaning. Keep out-of-scope decisions, internal keys, paths, provenance and assessment in their records; depicted names and codes remain content.
+Keep judgment and automation separate. Use scripts with documented activation, inputs, outputs, failures and tests. The author judges meaning, direction, source authority and results. Scripts manage state, retrieval, validation, materialization, dependency checks and dispatch. Preserve ambiguity. Resolve paths from installed `SKILL.md`.
 
 Use the optional [competing-realization test](references/runtime/prompt-composition.md#competing-realization-test) for a consequential input uncertainty. [Observe the artifact first](references/runtime/production-review.md#observe-before-interpreting), then assess its criteria; disclose review limits and keep inconclusive evidence indeterminate.
 
@@ -53,7 +58,7 @@ Image work selects feature `render-contract`: [Rendering and controls](reference
 Select the operation. Use [operation-only for tag targets](references/runtime/prompt-writing-guide.md#interface-rendition) when no treatment was requested or adopted.
 Apply scoped choices and mixed-media overrides. Keep body and age independent of finish.
 Read the selected model's complete `prompt_input`, use-case guidance and preferences through its route; unlisted targets use provider evidence.
-Bind authored rendering to its prompt span in `render_intent`, owned by the selected Production Specification or editable delivery.
+For saved inputs, bind authored rendering to its prompt span in `render_intent`, owned by the selected Production Specification or editable delivery.
 A Generation Package uses `generation-package` (automatic for dispatcher), with its exact interface profile and mode-valid controls. Record unlisted targets under [Image Generation](references/runtime/image-generation.md#choose-execution). `image_input` binds references and exact external requests; edits add [Semantic instruction editing](references/runtime/semantic-instruction-edit.md). [Model evidence](references/runtime/model-evidence.md) owns schemas, trials, profiles, suitability and failure diagnosis.
 Use available controls. Fit size and framing to the scene. Preserve the requested degree. Set each required `render_intent.rating` outside both prompts. Resolve scalar recommendations with provenance and choose within ranges.
 Preserve recommended text. User-authorized removals only.
@@ -61,13 +66,13 @@ Show the complete verified request and any selected rendering before submission 
 
 ## Knowledge use and retrieval records
 
-During character design or revision, [research usable wording](references/runtime/prompt-vocabulary.md#define-a-character-with-usable-wording) and present concrete details with corresponding dictionary terms and authored phrases. Keep their source and sense at the definition's owner. Select feature `vocabulary` for saved definition work. Users need no tag knowledge. Resolve other construction or wording questions as needed; neither both lookup systems nor a query per attribute is required.
+During character design or revision, [research usable wording](references/runtime/prompt-vocabulary.md#define-a-character-with-usable-wording) and present concrete details with dictionary terms and authored phrases. Keep source and sense at the definition's owner. Select `vocabulary` for definition work and tag renditions. Users need no tag knowledge. Resolve other construction or wording questions as needed; neither both lookup systems nor a query per attribute is required.
 
 Model selection derives `prompt_authoring`: [writing guidance](references/runtime/prompt-writing-guide.md), wording and [dictionary work](references/runtime/prompt-vocabulary.md). Follow its actual text surface, parser, channels and requested form, preserving the whole depiction. Unknown forms are reported without blocking text.
 
-Record actual investigations, inspect complete selected records, and settle each as adopted, composed or unused under [Prompt-only Core](references/runtime/prompt-only-core.md#saved-prompt-artifacts). Composed wording may use inspected knowledge. Failed necessary retrieval stays unresolved; never fabricate evidence.
+Retain actual investigations, inspect complete selected records, and settle each as adopted, composed or unused at its authoring owner. [Prompt-only Core](references/runtime/prompt-only-core.md#saved-prompt-artifacts) records them for saved work. Composed wording may use inspected knowledge. Failed necessary retrieval stays unresolved; never fabricate evidence.
 
-Construction questions may be empty; tag renditions need a searched vocabulary selection. Add image-supported wording to its owning resource without session history or run parameters.
+Tag targets use text-to-image. Express source meaning in searched wording and native settings. Keep image-supported wording in its resource without run history.
 
 ## Mandatory runtime activation gate
 
@@ -79,13 +84,11 @@ Before definition wording, prompt, reference, sheet, generation or visual-state 
 
 ## Artifact-bearing production gate
 
-Run its action or `python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text --page-bytes auto --reading-context ID`. Read each page and follow `next_action` through `reading`. JSON uses `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. To start or reread after compaction, replace `--reading-context ID` with `--fresh-context`. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
+Run the draft's [stage reading](references/runtime/production-workflow.md#read-the-current-stage). Read each page and follow `next_action` through `reading`. JSON uses `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. To start or reread after compaction, replace `--reading-context ID` with `--fresh-context`. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
 
 Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their owning operations; direct `save --choices FILE` saves text and `prepare --choices FILE` prepares images at stage `prepare`. `save --draft` retains unfinished text; `status` locates sources/actions and `build-inputs` exports.
 
 ## Choose a runtime path
-
-Prompt work uses [Prompt-Only Core](references/runtime/prompt-only-core.md) with common authoring work. Select routes and features for the actual task:
 
 - worlds, themes, agents or narratives: route `development`, [Creative Development](references/runtime/narrative-development.md) and [Project Design](templates/narrative/design/design-template.md); for Persona dossiers, feature `persona` and the complete [Persona Template](templates/narrative/personas/persona-template.md);
 - cast admission, a recurring unnamed participant, or how much of a person a scene needs: route `development`;
@@ -94,18 +97,18 @@ Prompt work uses [Prompt-Only Core](references/runtime/prompt-only-core.md) with
 - grounded continuity, state provenance or bounded consumer views: route `world-realization` or feature `world-view`; reusable identity patterns: feature `portrayal-principles`;
 - creator portrayal aims: feature `authorial-intent`, [Authorial Intent](references/runtime/authorial-intent.md); Persona-based voice or body: route or feature `performance`, [Character Performance](references/runtime/character-performance.md); bounded visual acting: `performance-language`;
 - persistent world or narrative files, or scene-derived plots: feature `narrative-files`;
-- ordinary prompt-only work with no selected reference and no complex construction risk: route `prompt-only`; feature `subject-domain`, [Subject Domain](references/runtime/subject-domain-quick-reference.md), only when the subject domain is unresolved;
+- conversational prompts, review, revision and field templates: route `prompt-only`, with supplied media as applicable; feature `subject-domain`, [Subject Domain](references/runtime/subject-domain-quick-reference.md), only when the subject domain is unresolved;
 - complex multi-axis prompt composition: route `composition`, [Composition](references/runtime/prompt-composition.md);
 - open expressive choices, a sparse brief, or difficult purpose, activity, relationship, or theme retrieval: feature `sparse-retrieval`, [Discovery](references/runtime/sparse-discovery.md);
 - craft knowledge for open axes or an observed failure: feature `craft-consultation`, [Craft consultation](references/runtime/craft-consultation.md);
 - character-definition wording, terminology lookup or category browsing: feature `vocabulary`, [Vocabulary](references/runtime/prompt-vocabulary.md);
-- final prompt rendition, ordering, weighting, LoRA notation, negative syntax or term comparison: feature `prompt-dialect`, [Writing Guide](references/runtime/prompt-writing-guide.md);
-- linked evidence, or a prompt plus references without generation: route `reference-artifacts` or feature `references`;
-- model-facing reference transports: feature `reference-delivery`;
-- generation or model transport: route `generation` plus the feature for exactly one of `gpt-image`, `midjourney` (and Niji), `sdxl` (and ComfyUI), `novelai`, `grok`, `instruction-edit`, or `unlisted-interface` for any other image interface;
+- selected target grammar, weighting, LoRA or negative syntax: feature `prompt-dialect`, [Writing Guide](references/runtime/prompt-writing-guide.md);
+- preparing linked evidence or delivering reusable reference files: route `reference-artifacts` or feature `references`;
+- model-facing image contributions and their transport: feature `reference-delivery`;
+- image execution or verified model transport: route `generation` plus the feature for exactly one of `gpt-image`, `midjourney` (and Niji), `sdxl` (and ComfyUI), `novelai`, `grok`, `instruction-edit`, or `unlisted-interface` for any other image interface;
 - temporal or causal continuity, off-screen events or a shot-request: route or feature `state-series`; shared identity alone: `recurring-identity`;
 - several images at once, across or within models: route `batch`;
-- accepted characters in a new pose or shared scene, including staged asset creation: route `repose`;
+- saved scenes or staged asset creation with accepted characters in new poses: route `repose`; conversational scenes use `prompt-only` with applicable identity and construction features;
 - deterministic editing of pinned stills: feature `image-edit`; user-requested semantic replacement of clothing, objects, environment or other depicted content: feature `semantic-instruction-edit`, [Semantic instruction editing](references/runtime/semantic-instruction-edit.md); masks when needed: feature `scene-mask-planning`;
 - Offer `upscale` for higher resolution. When requested, run it and verify the image and size.
 - canonical identity, a character sheet, its panels, candidates or reference board: route `character-sheet`, [Sheet fills](references/runtime/sheet-fill-workflow.md); a new pose or scene for an accepted character uses `repose` or `generation` instead;
@@ -123,7 +126,7 @@ Select specialists for consequential construction questions: `geometry` for exac
 
 ## Mandatory studio gate
 
-Use [Studio Runtime](references/runtime/studio.md) for saved work: `python scripts/session_entry_points.py`, `studio.py init` if needed, then `plan`. Direct `draft-inputs --new-task GOAL` opens work; `--task-id` selects work and `--task` selects authored input. Deliver conversational candidates directly.
+Use [Studio Runtime](references/runtime/studio.md) for saved work: `python scripts/session_entry_points.py`, `studio.py init` if needed, then `plan`. Direct `draft-inputs --new-task GOAL` opens work; `--task-id` selects work and `--task` selects authored input. Deliver conversational text and fields from the assembled candidate.
 
 [Studio authentication](references/runtime/studio-authentication.md) owns dispatcher key selection, preparation, owner input, readiness and recovery. Key availability grants no submission authority.
 
@@ -145,13 +148,13 @@ Use one runtime for retrieval, planning, preparation and verification. Use `reco
 
 ## Visual Reference Activation Gate
 
-Create reference artifacts only for selected sources. Declare authority, subject uses and exclusions under [Visual Reference Activation and Transport](references/visual-reference-activation-and-transport.md). Use one ordinary Reference Use Plan for packs and one canonical prepared set for shared image inputs. Sheets supply selected identity scope. Treat every selected SVG as bounded evidence, not as the whole requested image. Preparation rechecks the same skill environment before rasterization or board composition; failure blocks preparation.
+Create reference artifacts only for selected sources. For reusable or executable references, record authority and subject uses under [Visual Reference Activation and Transport](references/visual-reference-activation-and-transport.md). Use one ordinary Reference Use Plan for packs and one canonical prepared set for shared image inputs. Sheets supply selected identity scope. Treat every selected SVG as bounded evidence, not as the whole requested image. Preparation rechecks the same skill environment before rasterization or board composition; failure blocks preparation.
 
 ## Output contract
 
 Return the requested assessment or artifact in its requested form. Retain world, persona and narrative design status. Deliver prompts and supported negative text, with needed settings or references. Without a named parser, use portable wording without unrequested interface weights. Omit empty placeholders.
 
-Deliver selected reference files under [Prompt Artifact References](references/runtime/reference-prompt-artifacts.md). A file path or hash is not delivery.
+For reusable reference delivery, export selected files under [Prompt Artifact References](references/runtime/reference-prompt-artifacts.md). A file path or hash is not delivery.
 
 ## Maintenance and release
 
@@ -161,7 +164,7 @@ Deliver selected reference files under [Prompt Artifact References](references/r
 - pack creation, installation, updates, removal, locks or lifecycle: [Pack Maintenance](references/maintenance/packs.md);
 - publication gates: [Release Validation](references/release/validation.md).
 
-Reference-free prompt-only work reads no maintenance, pack-release, release-validation, state-aware or unselected-model material.
+Read maintenance and release material for those operations; select state and model knowledge for the current work.
 
 ## Resource handling
 

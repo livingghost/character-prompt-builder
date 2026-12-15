@@ -41,8 +41,7 @@
           "source pose, camera, environment, and lighting",
           "source pose, camera, crop, environment, lighting, and temporary state unless independently authorized"
         ]
-      },
-      "preamble": "Use this faithful-archival-vector only for outfit: garment and wearable construction; garment material class; garment local color; wearable placement and layering. It must not control scene-conditioned presentation outside the declared intended influence; character identity, species, anatomy, permanent markings, hair or fur identity, gaze, expression, and transient body state; source pose, camera, environment, and lighting; source pose, camera, crop, environment, lighting, and temporary state unless independently authorized."
+      }
     }
   ],
   "surface_lighting_plan": {
@@ -93,5 +92,5 @@
   },
   "surface_lighting_plan_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
   "zero_reference_reason": null,
-  "reference_use_plan_sha256": "6a8ed91ad9a92dd980c3704df2834befe629843f3faf09ea6bac19d259145469"
+  "reference_use_plan_sha256": "71c9e6a4d4f4406b226b1f09e8cab322eb5ec50a98349f9a4935965cedc366fc"
 }

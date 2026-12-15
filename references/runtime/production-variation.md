@@ -336,7 +336,7 @@ earlier inputs for comparison. For `compose` with a baseline in
 At `depiction`, `rendition` and `prepare` it delivers
 [Write the revised image](authoring-work.md#write-the-revised-image).
 Choose the operation through
-[Production direction](production-direction.md#observe-and-repair), author the
+[Production direction](production-direction.md#review-the-complete-input), author the
 candidate, and follow `inspect-inputs` for that draft. Same-target `prepare`
 records the source run as its parent. A target change supplies the explicit
 `retarget` action and authored reason. A saved image is not required to compare

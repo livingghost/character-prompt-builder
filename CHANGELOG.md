@@ -1,5 +1,50 @@
 # Changelog
 
+## 2026.12.15.4
+
+- Keep character size, visible extent and setting priority distinct in each draft and its review. Check every prompt in a set on its own.
+- Carry the selected view into wording research before the first draft. Check how much room the subject occupies even when a shot type already describes the crop.
+- Apply the selected rating and recommended positive text when assembling conversational model inputs, leave unfinished text unresolved, and compare acquired UTF-8 bytes exactly across platforms.
+
+## 2026.12.15.3
+
+- Start character portrayals close when the distance is open. Give the character most of the frame, fit the action and setting around that scale, and preserve requested views and scoped edits.
+- Choose visible extent independently. Whole figures can fill the available frame. Express the chosen scale in the delivered wording and compare it with the intended portrayal during review.
+- Carry that framing decision through proposal selection, tag and prose writing, Studio work and the final conversational check without a separate file or command.
+
+## 2026.12.15.2
+
+- Compare open pictures from the original brief before choosing the relationship to develop. Retain authored proposals and the current choice through conversation and Studio revisions.
+- Work in one conversational candidate. Apply several exact edits together, restart from the commission, definition or selected picture, and check combinations of wording and settings in memory.
+- Read scoped wording amendments from the actual baseline. Search the current work's vocabulary and use its reviewed record directly for conversational text checks.
+
+## 2026.12.15.1
+
+- Write natural-language prompts from the subjects and actions the model can identify in its actual inputs. Use the built-in examples for new scenes, different regions of one image, missing attachments, local edits and requested lettering. These instructions also reach saved prompt edits.
+- Inspect verbatim reference scope insertions in conversational input and reference previews. Keep authored wording and Studio source records separate, including when both use the same words.
+- Tag-based generation uses searched text and native controls throughout selection, writing, preparation and execution.
+- Refer to visible areas of one image using its single attachment number. The editing guide now offers only supported location markers.
+
+## 2026.12.14.3
+
+- Begin new work with an editable input-selection task. Apply target, scoped image uses and native values at their existing owners, then author the rendition from that actual input. Preserve imported and retained text during scoped amendments.
+- Resolve source bytes, attachment positions, target schemas, native values and requested counts into an inspectable input. Materialize acquired images and derive the final field template from that candidate, preserving unresolved upload bindings explicitly.
+- Bind several scoped source applications to one physical image when needed. Keep their consumed reference directions in the single editable prompt, resolving wording and attachment markers before parser checks, exports and request construction.
+- Derive the rendition handoff from actual selected inputs and the reading scope from current work. Show the request, scoped image contributions, native field values, source uses outside those assignments, current text and baseline role directly at the writing operation. Keep source interpretation at its owner and retain ordered assemblies. Refuse stale interface edits without blocking independent text or source-context changes.
+- Select compose, amend and preparation guidance from the current operation. Keep provisional composition open for revision, preserve actual amendment choices outside the requested change and bind prepared text unchanged. Align generated model guidance with the contributions of the complete input; retain optional marker evidence independently of semantic judgment.
+- Share existing model, rendering, parameter and source contracts with standalone input construction. Preserve portable text and author-only references when the target has no supplied image or known native mapping.
+- Keep retargeted field files current, carry the resolved native prompt grammar into inspection and export, and derive image-source guidance from acquired raster or SVG bytes. Preserve unresolved requested targets through reading and text delivery.
+- Preserve source-application scopes through saved projection, reacquisition and amendments. Show the actual retained text, references and native selections in saved rendition/preparation reports. Detect a changed source scope at its authority or reference owner while retaining prior runs.
+
+## 2026.12.14.2
+
+- Compose the received text, images and controls from resolved source authority and target requirements. Let readable references carry whole assigned designs, poses and views while prose supplies the scene, changes and necessary distinctions, including full detail when text is its only carrier.
+- Keep source nonselection separate from target state. Develop selected performance while allowing other state to remain open; preserve depicted choices during wording cleanup and literal edits at their requested scope. Derive translations from the completed prompt. Keep output settings in supported request fields.
+- Select conversational definition, depiction or rendition by the decisions the work needs. A new prompt can express an already directed picture. Deliver complete applicable source authority, image interpretation and requirement knowledge at direct entry; retain stage-specific development and selected target guidance. Keep the candidate in context and use recorded operations for requested files, saving and execution.
+- Include Prompt-Only Core for applicable prompt authoring routes, deliver input composition at the early stages, and activate the writing guide for every selected model or family, including models without a named dialect. Retain complete selected model guidance and reading-context continuity.
+- Align descriptive model guidance with that input composition while preserving model-specific capabilities, documented limits, parser rules and recommended prompt text.
+- Keep canonical reference authority in structured source scopes and remove the generated prose preamble from the reference-use plan, its schema, template and capability declaration.
+
 ## 2026.12.14.1
 
 - Restore the applied render intent and selected model's recommended positive text when reopening a saved external request for comparison. Preserve the bound rating and recommendation instead of treating those derived values as changed content.

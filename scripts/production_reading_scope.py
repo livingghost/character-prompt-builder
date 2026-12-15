@@ -16,9 +16,11 @@ from production_change_scope import (CHANGE_SCOPES, RETAIN_SCOPES, PROFILES,
 import production_change_scope
 
 STAGES = ('definition', 'depiction', 'rendition', 'prepare')
+CONVERSATION_STAGES = STAGES[:-1]
+SOURCE_FORMATS = frozenset({'text', 'json', 'image', 'binary', 'unknown'})
 CONDITIONS = frozenset({'image-source', 'unknown-sources', 'references', 'accepted-variation',
     'state', 'action-slice', 'multiple-results', 'target-change', 'semantic-edit',
-    'render-intent', 'production-spec', 'plot', 'comparison-baseline'})
+    'render-intent', 'production-spec', 'plot', 'comparison-baseline', 'literal-amendment'})
 FIELDS = {'stage', 'composition', 'source_formats', 'documents', 'render_operation', 'conditions'}
 CHANGE_FIELDS = {'change_scope', 'profiles', 'observed_changes', 'change_conflicts', 'comparison_notices'}
 STAGE_MEANINGS = {
@@ -26,11 +28,11 @@ STAGE_MEANINGS = {
                   'Carry the active brief into each item. Separate what a reply settles from your own suggestions.',
     'depiction': 'Develop the depiction, candidate and independent criteria. For a requested degree or change, '
                  'identify the visible difference in this scene and what must still work.',
-    'rendition': 'Write the chosen picture as seen within its frame. Read the full prompt, applicable negative '
-                 'and rendering controls together with the actual attachments. Check that the wording '
-                 'expresses the intended degree in a coherent action. Set any required render_intent.rating for '
-                 'that picture outside both prompts. Choose supported dimensions to suit the composition.',
-    'prepare': 'Bind the saved authored content and carriers to the exact native request without changing their meaning.',
+    'rendition': 'Inspect the selected source uses, native choices and retained wording. '
+                 'Apply requested interface choices at their owners, then write or revise the text '
+                 'needed by the commissioned change. Preserve unaffected wording in an amendment, '
+                 'including an input-only change. Read the whole input against the commission.',
+    'prepare': 'Bind the saved input to the exact native request while preserving its meaning.',
 }
 
 
@@ -53,19 +55,47 @@ def operation(selected: str, execution: str) -> str:
 def validate(value: dict | None, *, reading_operation: str | None = None, execution: str | None = None) -> None:
     if value is None:
         return
-    c.exact(value, FIELDS | (CHANGE_FIELDS if 'change_scope' in value else set()), 'authoring reading scope')
+    c.exact(value, FIELDS | (CHANGE_FIELDS if 'change_scope' in value else set())
+            | ({'delivery'} if 'delivery' in value else set()), 'authoring reading scope')
     if value['stage'] not in STAGES or value['composition'] not in {'compose', 'amend'}:
         raise ValueError('authoring reading needs its actual stage and compose/amend operation')
     for key in ('source_formats', 'documents', 'conditions'):
         rows = value[key]
         if not isinstance(rows, list) or any(not isinstance(item, str) or not item for item in rows) or rows != sorted(set(rows)):
             raise ValueError('authoring reading ' + key + ' must be normalized unique strings')
-    if set(value['source_formats']) - {'text', 'json', 'image', 'binary', 'unknown'}:
+    if set(value['source_formats']) - SOURCE_FORMATS:
         raise ValueError('unknown authoring source format')
     if set(value['conditions']) - CONDITIONS:
         raise ValueError('unknown authoring reading condition')
+    if 'literal-amendment' in value['conditions'] and (
+            value.get('delivery') != 'conversation' or value['stage'] != 'rendition'
+            or value['composition'] != 'amend'):
+        raise ValueError('literal-amendment requires a conversational amendment at --stage rendition')
     if value['render_operation'] is not None:
         c.text(value['render_operation'], 'selected render operation')
+    if 'delivery' in value:
+        if value['delivery'] != 'conversation' or value['stage'] not in CONVERSATION_STAGES:
+            raise ValueError('conversation delivery requires a definition, depiction or rendition stage')
+        if 'change_scope' in value:
+            raise ValueError('conversation delivery derives compose/amend from its actual work; saved change_scope belongs to Studio choices')
+        formats, conditions = set(value['source_formats']), set(value['conditions'])
+        required = set()
+        if 'image' in formats or 'references' in conditions or 'semantic-edit' in conditions:
+            required.add('image-source')
+        if formats.intersection({'binary', 'unknown'}):
+            required.add('unknown-sources')
+        if 'semantic-edit' in conditions:
+            required.add('references')
+        if not required.issubset(conditions):
+            raise ValueError('conversation source formats and image uses need their corresponding conditions')
+        if not formats and conditions.intersection({'image-source', 'unknown-sources', 'references', 'semantic-edit'}):
+            raise ValueError('conversation no-sources cannot contain image or unknown source conditions')
+        if value['documents']:
+            raise ValueError('conversation source selections belong to its actual work; documents selects saved Studio owners')
+        if reading_operation is not None and reading_operation != 'author':
+            raise ValueError('conversation delivery selects --operation author')
+        if execution is not None and execution != 'authored':
+            raise ValueError('conversation delivery selects --execution authored')
     if 'change_scope' in value:
         validate_change_scope(value['change_scope'])
         if value['composition'] != 'amend':
@@ -89,6 +119,76 @@ def validate(value: dict | None, *, reading_operation: str | None = None, execut
         raise ValueError('the authoring stage and reading operation differ')
 
 
+def conversation(*, stage: str, composition: str = 'compose', source_formats=None,
+                 conditions=None, no_sources: bool = False, reference_delivery: bool = False,
+                 render_operation: str | None = 'generation') -> dict:
+    """Select an in-context candidate from explicit source facts, never from prose.
+
+    Omitted source facts are unknown; no_sources declares there are no
+    additional sources. An image may inform the depiction without being
+    supplied as model media; reference_delivery selects that use.
+    """
+    if no_sources and source_formats:
+        raise ValueError('--no-sources cannot be combined with --source-format')
+    formats = [] if no_sources else list(source_formats) if source_formats else ['unknown']
+    selected = set(conditions or [])
+    if no_sources and (reference_delivery or selected.intersection(
+            {'image-source', 'unknown-sources', 'references', 'semantic-edit'})):
+        raise ValueError('--no-sources conflicts with selected image or unknown sources')
+    if reference_delivery:
+        selected.add('references')
+    if 'image' in formats:
+        selected.add('image-source')
+    if {'binary', 'unknown'} & set(formats):
+        selected.add('unknown-sources')
+    if 'semantic-edit' in selected:
+        selected.add('references')
+    if 'references' in selected:
+        selected.add('image-source')
+    value = {'delivery': 'conversation', 'stage': stage, 'composition': composition,
+             'source_formats': sorted(set(formats)), 'documents': [],
+             'render_operation': render_operation, 'conditions': sorted(selected)}
+    validate(value, reading_operation='author', execution='authored')
+    return value
+
+
+def from_work(work: dict, *, stage: str) -> dict:
+    """Derive conversational reading facts from the acquired actual input."""
+    from authoring_work import resolve_work
+    resolved = resolve_work(work, complete=False)
+    content, basis = resolved['content'], work['basis']
+    model_input = content.get('model_input', {})
+    if not isinstance(model_input, dict):
+        raise ValueError('content.model_input must be an object')
+    images = model_input.get('images', [])
+    if not isinstance(images, list) or any(not isinstance(row, dict) for row in images):
+        raise ValueError('content.model_input.images must be an array of selected image uses')
+    selected_images = {row.get('source') for row in images}
+    if not selected_images.issubset(basis['sources']):
+        raise ValueError('model input images must select acquired work sources')
+    formats = set()
+    for name, source in basis['sources'].items():
+        kind = source['format']
+        if name in selected_images:
+            kind = 'image'
+        else:
+            from authoring_work import source_bytes
+            from authoring_input import image_metadata
+            if image_metadata(source_bytes(source)) is not None:
+                kind = 'image'
+        formats.add(kind)
+    conditions = set()
+    if images:
+        conditions.add('references')
+    if model_input:
+        conditions.add('render-intent')
+    if type(model_input.get('count')) is int and model_input['count'] > 1:
+        conditions.add('multiple-results')
+    return conversation(stage=stage, composition=basis['operation'],
+                        source_formats=sorted(formats), no_sources=not formats,
+                        conditions=conditions, reference_delivery=bool(images))
+
+
 def matches(rule: dict, value: dict) -> bool:
     """Only explicit structure selects scope; prose is never classified."""
     if 'stages' in rule and value['stage'] not in rule['stages']:
@@ -104,6 +204,10 @@ def matches(rule: dict, value: dict) -> bool:
         if not changes.intersection(rule['changes_any']):
             return False
     conditions = set(value['conditions'])
+    # Other source or control decisions still need their complete contracts.
+    # Only a declared text replacement can use the narrower rendition rules.
+    if conditions - {'literal-amendment', 'comparison-baseline'} or set(value['source_formats']) - {'text'}:
+        conditions.discard('literal-amendment')
     # An unreadable selected original must not be used as evidence of absence.
     # Its ordinary input diagnostic still requires source repair.
     if 'unknown-sources' in conditions:
@@ -196,7 +300,7 @@ def _reference_conditions(root: Path, authored: dict, external: dict, task: dict
         else:
             plan = task.get('image_input')
         if plan is not None:
-            rows = _image_plan(root, plan).get('references')
+            rows = _image_plan(root, plan).get('references', [])
             if not isinstance(rows, list):
                 raise ValueError('selected image input requires its reference rows')
             selected = selected or bool(rows)
@@ -380,7 +484,7 @@ def task_selection(root: Path, task: dict, read_source, *, compare_amend: bool =
     if compare_amend and plan is not None and plan.get('prepared_references'):
         prepared_path = plan['prepared_references']
         prepared = c.decode(read_source(prepared_path))
-    if plan is not None:
+    if plan is not None and 'references' in plan:
         references = {**(references or {}), 'image_input': {'references': plan['references']}}
     authored = {'task': task, 'documents': documents, 'generation': copy.deepcopy(generation),
                 'references': references, 'upscale': None}
@@ -500,6 +604,8 @@ def actions(root: Path, path: str, selected: str, runtime_arguments: dict | None
 
 def _diagnostic_stage(row: dict) -> str:
     field = row.get('field') or row.get('pointer') or ''
+    if field.startswith('authoring_work/basis/depiction'):
+        return 'depiction'
     if field.startswith(('reading', '/reading', 'work_basis', 'basis', '/basis')) or 'IDENTITY' in row.get('code', ''):
         return 'definition'
     if any(part in field for part in ('subjects', '.identity', '.sources', 'source_roles')):

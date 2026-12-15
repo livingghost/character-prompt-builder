@@ -156,6 +156,21 @@ below remains responsible for that rendition's lookup and verification.
 
 ## Select wording for a tag-based model
 
+For a character, search subject size and visible extent as separate meanings
+along with the action. At open distance, look up a size expression such as
+`fill the frame` or `tight framing` and the extent the action needs. Read the
+definitions. A term meaning “knees up” leaves room for a small subject.
+Give each positive prompt its own compatible size cue, including whole figures.
+One expression can cover both meanings when it actually signals both. Check
+that setting and pose still allow that scale. Preserve assigned alternatives.
+
+Before searching, identify the relationship that distinguishes the chosen
+picture. When the work supplies `selected_depiction`, read it with the request
+and applied sources. If a concept lacks an exact match, look for terms that
+together express the observable contact, position or effect. Verify their
+definitions and read the resulting picture. Keep the intended event and its
+participants even when a different event has better dictionary coverage.
+
 The selected-model read returns `prompt_authoring.vocabulary`, including the
 search action, vocabulary scope and owning dialect. Use that result without
 first classifying the model's text forms. Honor an explicit tags-only request;
@@ -164,16 +179,28 @@ otherwise follow the returned writing guidance under
 search applies even when the author knows the terms or prose is also available. Choose
 the concepts that work together to carry the commissioned picture: its broad
 organization, treatment and expressive effect as well as depicted objects.
-Use the existing draft retrieval record;
-initialize it with `python scripts/prompt_retrieval.py lookups.json --init` when
-needed. A conversation-only prompt can use temporary files without creating a
-Studio.
+Use the current draft retrieval record. For conversational work, search
+directly from the edited work and inspect the selected definitions together.
+
+```bash
+python scripts/prompt_retrieval.py lookups.json --work work.json --search-vocabulary --view selected
+```
+
+A successful first search creates a missing draft. The command reads the
+resolved prompt and negative text, selected model and actual parser. Use
+`--work work.json` again for sense selection, retention and any settlement.
+It replaces the separate model, text, weighting and plot arguments. Pass the
+same active pack options throughout. The retrieval command leaves the work
+unchanged. Repeat the search after changing the rendition.
 
 A family-oriented tag draft with no selected checkpoint uses the family's
 declared vocabulary scope, the active dictionary and the actual `Search`
 commands below. Inspect the returned definitions and read back the complete
 rendition under that family's grammar. This supplies searched wording for the
-draft; model-bound saving or preparation uses the exact-model path that follows.
+draft; model-bound saving or preparation uses the exact-model path.
+
+For separate inputs, initialize a missing draft with
+`python scripts/prompt_retrieval.py lookups.json --init` and run the search.
 
 ```bash
 python scripts/prompt_retrieval.py lookups.json --search-vocabulary \
@@ -204,16 +231,18 @@ view emits the exact saved record bytes. Use the exact entry ID from the summary
 multiple definitions flag a review need without asserting that senses conflict.
 
 Keep the operations in order: search, inspect the saved candidates, retain
-wording or select a sense where needed, then settle. The first
+wording or select a sense where needed, then settle for generation. The first
 `--search-vocabulary` call cannot also use `--retain-wording`: retention acts
 on a previously searched entry and its comparison evidence. Use a separate
 invocation with the same model, prompt, negative text and weighting. Settlement
 is another invocation after those choices are complete.
 
-After reviewing and resolving its returned wording choices, use its `next_action`
-to settle the exact model, prompt channels, parser and runtime into a new output.
-Add `--plot-file` when this work selects a plot. For external generation, set
-`target.vocabulary_record` to the settled output's Studio-relative path.
+For generation, review and resolve the returned choices, then use the
+`next_action` to settle the exact model, prompt channels, parser and runtime.
+With `--work`, settlement includes the work's selected plot automatically.
+For separate inputs, add `--plot-file` when a plot is selected. For external
+generation, set `target.vocabulary_record` to the settled output's Studio-relative
+path.
 
 The same command resolves the selected model's search requirement. When lookup
 is not required, it returns that result and the writing guidance without
@@ -280,10 +309,24 @@ part has entered the model's conditioning. Supported prose can carry necessary
 relationships, but its length, comma separators or an invented tag spelling
 alone does not establish a missing capability.
 
-For a conversation-only prompt, complete the searched choices and read back the
-rendition; no plot, approval or settlement artifact is needed. For saved
-generation, settle the record under
-[Prompt-only Core](prompt-only-core.md#saved-prompt-artifacts). Vocabulary choices
+For a conversational tag prompt, resolve the wording choices and the recorded
+investigations. Read back the complete rendition, then attach the reviewed
+retrieval record to the same work when checking the completed input.
+
+```bash
+python scripts/authoring_work.py turn work.json --data '{"documents":{"retrieval_record":"lookups.json"}}' --complete
+```
+
+This checks the selected vocabulary against the current text and model.
+A conversational check accepts a complete draft record. For generation,
+settle the reviewed record and use that output under
+[Prompt-only Core](prompt-only-core.md#saved-prompt-artifacts).
+
+```bash
+python scripts/prompt_retrieval.py lookups.json --work work.json --settle --out settled.json
+```
+
+Vocabulary choices
 bind the prompt channels, input contract, parser and resource content.
 Preparation re-runs the search and verifies that binding; an empty construction
 list cannot bypass it. The existing rendition review assesses meaning;

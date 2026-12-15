@@ -139,7 +139,7 @@
     },
     {
       "schema": "shared-state/reference-use-plan.schema.json",
-      "sha256": "78d93d01e27c26da3f444ede75fa22fc024d3c00684d39e96ff364c4a74c5a7e"
+      "sha256": "7ceb71dccacf8c694dd14a917007a29503ba884b9467fe13e52b1d87971d7dbe"
     },
     {
       "schema": "shared-state/relationship-projection.schema.json",
@@ -333,7 +333,7 @@
     },
     {
       "path": "protocols/shared-state/templates/reference-use-plan.template.json",
-      "sha256": "73cc27b9c1868886ec89474826576617b1a23e41a0f00283103dbde5f54e84f1"
+      "sha256": "d6dc4dce92706f7812697218e07657bc55c9418f677d3f063b1f873380ed5456"
     },
     {
       "path": "protocols/shared-state/templates/relationship-projection.template.json",
@@ -684,5 +684,5 @@
     "path": "scripts/protocol_contract.py",
     "sha256": "71feacab1a31e66e06be645dbd22a6c344178bbddb25df5a536abf9add8f2f02"
   },
-  "contract_set_sha256": "97738ed01984ef8dda9903beda787b40f0224af61f811352953b12d323f6272f"
+  "contract_set_sha256": "679effd8462df90f8ab79cb2c64219b46d15ade6d30222cc8d39494a05113951"
 }

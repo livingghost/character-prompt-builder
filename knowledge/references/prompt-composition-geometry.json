@@ -38,7 +38,7 @@
     },
     {
       "id": "8-return-the-spatial-answer-to-the-depiction",
-      "body": "## 8. Return the spatial answer to the depiction\n\nUse the resolved relationship and its consequences in the construction owned by\n[Production direction](runtime/production-direction.md#observe-and-repair).\nA possible arrangement answers a feasibility question. Its effect on the\nrequested act, visual hierarchy or readable design determines whether it is a\nuseful realization. Keep exact geometry where the requirement depends on it;\nan ordinary connection can remain expressed by the act that establishes it.\nCanonical source detail and alternative valid constructions retain their own\nscope when the prompt carries only the selected relationship.\n"
+      "body": "## 8. Return the spatial answer to the depiction\n\nUse the resolved relationship and its consequences in the construction owned by\n[Production direction](runtime/production-direction.md#review-the-complete-input).\nA possible arrangement answers a feasibility question. Its effect on the\nrequested act, visual hierarchy or readable design determines whether it is a\nuseful realization. Keep exact geometry where the requirement depends on it;\nan ordinary connection can remain expressed by the act that establishes it.\nCanonical source detail and alternative valid constructions retain their own\nscope when the prompt carries only the selected relationship.\n"
     }
   ]
 }

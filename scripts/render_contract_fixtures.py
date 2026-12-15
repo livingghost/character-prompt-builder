@@ -15,7 +15,7 @@ def intent(prompt: str, mode: str = 'text-to-image') -> dict:
                        presentation='single illustration',prompt_expression=prompt)
 
 
-def profile(*, seed: bool = False, required: dict | None = None) -> dict:
+def profile(*, seed: bool = False, required: dict | None = None, text_only: bool = False) -> dict:
     """A permissive synthetic interface; real profiles use observed limits."""
     integer={'type':'integer','minimum':1}
     string={'type':'string','minLength':1}
@@ -28,14 +28,19 @@ def profile(*, seed: bool = False, required: dict | None = None) -> dict:
     }.items()}
     controls['seed']=control('required' if seed else 'backend-managed',schema={'type':'integer','minimum':0,'maximum':4294967295},binding='dispatch-seed')
     controls['numberResults']=control('required',schema={'type':'integer','minimum':1,'maximum':20},binding='dispatch-count')
-    controls['strength']=control('not-applicable',reason='This text-only synthetic operation has no denoising input.')
+    if not text_only:
+        controls['strength']=control('not-applicable',reason='This text-only synthetic operation has no denoising input.')
     if required:
         controls.update(required)
     p={'id':'synthetic-render-interface','basis':{'kind':'synthetic','source':'Synthetic interface declaration','limitations':['No provider capability or image quality is claimed.']},
        'prompt_recipe':{'order':['rendering','subject','composition','environment'],
                         'guidance':['Author a coherent rendering phrase after retrieval. Keep content and finish decisions separate.']},
        'modes':{}}
-    for mode,media in [('text-to-image','none'),('image-to-image','seed-image'),('reference-guided','references'),('instruction-edit','references')]:
+    modes = [('text-to-image', 'none')]
+    if not text_only:
+        modes.extend([('image-to-image', 'seed-image'), ('reference-guided', 'references'),
+                      ('instruction-edit', 'references')])
+    for mode,media in modes:
         rules=copy.deepcopy(controls)
         if mode=='image-to-image':
             rules['strength']=control('optional',schema={'type':'number','minimum':0,'maximum':1},reason='Synthetic source-image transformation control.')

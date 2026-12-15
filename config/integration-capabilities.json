@@ -82,7 +82,6 @@
           "canonical-prepared-reference-set",
           "compact-perceptual-three-layer-visual-evidence",
           "derived-visual-evidence",
-          "deterministic-authority-preamble",
           "exact-source-prompt-artifact-delivery",
           "frame-character",
           "hash-bound-payload",
@@ -105,7 +104,7 @@
         ],
         "unknown_optional_feature_policy": "preserve",
         "unknown_required_feature_policy": "reject",
-        "profile_sha256": "27b9151db29215aa10a51c6f892357171d6a4f77e438acf2aa1f57c76543ee82"
+        "profile_sha256": "49509abde6f4a1acfd9613459224577c091a241ca443a2508ccbed7302b02bf4"
       }
     ],
     "consumes": [
@@ -189,7 +188,6 @@
           "canonical-prepared-reference-set",
           "compact-perceptual-three-layer-visual-evidence",
           "derived-visual-evidence",
-          "deterministic-authority-preamble",
           "exact-source-prompt-artifact-delivery",
           "frame-character",
           "hash-bound-payload",
@@ -212,9 +210,9 @@
         ],
         "unknown_optional_feature_policy": "preserve",
         "unknown_required_feature_policy": "reject",
-        "profile_sha256": "27b9151db29215aa10a51c6f892357171d6a4f77e438acf2aa1f57c76543ee82"
+        "profile_sha256": "49509abde6f4a1acfd9613459224577c091a241ca443a2508ccbed7302b02bf4"
       }
     ]
   },
-  "manifest_sha256": "31e5e11f7010b38172b785fba1bc1faa7d13eabced7a5c1f9232902ee845c330"
+  "manifest_sha256": "4c5fc5e851a55d630f894d1e4163cbf86f558c0b6b79b50c21590ce47e54bc47"
 }

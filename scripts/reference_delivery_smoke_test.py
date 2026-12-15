@@ -82,6 +82,31 @@ class ReferenceDeliveryTests(unittest.TestCase):
         self.assertIsNone(unresolved['slots'][0]['selected_controls'])
         self.assertIn('target camera framing and crop', unresolved['slots'][0]['available_controls'])
 
+    def test_board_guide_resolves_visible_regions_without_copying_private_scope(self):
+        from model_rendition import resolve_reference_text
+        from production_reference_inputs import text_guide
+        self.rows[0]['authority']['controls'] = ['Mira, approved coat design']
+        references = [{'id': row['reference_id'], 'role': row['role'],
+                       'use_for': row['authority']['controls'], 'do_not_transfer': row['authority']['must_not_control']}
+                      for row in self.rows]
+        selection = {'transport_mode': 'single-board', 'image_input': {'references': references}}
+        guide = text_guide({'authoring': {'references': selection}})
+        subject, space = guide['slots']
+        bindings = d.bindings('single-board', self.rows, self.board)
+        for slot in guide['slots']:
+            self.assertEqual(slot['derived_locations'], ['attachment_number'])
+            for marker in slot['markers'].values():
+                resolve_reference_text(marker, bindings)
+        self.assertEqual(resolve_reference_text(subject['markers']['controls'], bindings)['text'],
+                         'Mira, approved coat design')
+        source = ('Dress the courier in ' + subject['wording_marker'].replace('WORDS', 'the red coat')
+                  + ' shown on the left of Image ' + subject['markers']['attachment_number']
+                  + '. Show the courier entering ' + space['wording_marker'].replace('WORDS', 'the vaulted hall')
+                  + ' shown on the right of Image ' + space['markers']['attachment_number'] + '.')
+        self.assertEqual(resolve_reference_text(source, bindings)['text'],
+                         'Dress the courier in the red coat shown on the left of Image 1. '
+                         'Show the courier entering the vaulted hall shown on the right of Image 1.')
+
     def test_reference_direction_is_optional(self):
         from model_rendition import resolve_reference_text
         rows = d.bindings('multi-image', self.rows[:1])

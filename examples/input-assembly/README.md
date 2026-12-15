@@ -99,8 +99,9 @@ source scope, criteria and artistic decisions in their existing authored owners.
 
 `target_knowledge` in the draft or build report shows the complete selected model
 record, model cards, offering and parameter schema. It supplies no reading key or
-artistic approval. Optional `target.assessment` holds explicit `use_cases`, `mode`
-and `reference_count` conditions for an assessment of the declared guidance.
+artistic approval. For a text-to-image assessment, set `target.assessment` to
+`{"use_cases": ["synthetic-example"], "mode": "text-to-image"}`. Other modes
+also require `reference_count`.
 
 ### Validation choices
 
@@ -207,9 +208,8 @@ existing authority selector remain owned by the source. A changed source still
 selected by the task must be resolved explicitly. No grant or authorization is
 created by input assembly.
 
-To turn an authored prompt into an external image input, select acquired
-model/interface and reference evidence once. A direct existing-plan selector
-is also accepted:
+To turn an authored prompt into an external image input, select the acquired
+model and interface evidence. You can select an existing plan directly.
 
 ```json
 {
@@ -218,10 +218,19 @@ is also accepted:
 }
 ```
 
-This is the external/task portion of `choices.json`; retain its authoring,
-target, reading, visual and validation choices. The plan follows the ordinary
-image-input contract. Drafting an existing external task restores the editable
-plan and native request directly:
+Keep the authoring, target, reading, visual and validation choices in `choices.json`.
+Drafting an external task restores the editable plan and native request. For
+a tag-based model, the external choices have the following shape.
+
+```json
+{"external": {"image_input": {}, "request": {}, "source_files": {}}}
+```
+
+The target owns the vocabulary selection. Write both prompt channels in its
+grammar and place native controls in `request`.
+
+For a descriptive model with selected images, the choices also carry the
+source evidence and delivery details.
 
 ```json
 {"external": {"image_input": {}, "request": {}, "media_slots": [], "reference_delivery": null, "source_files": {}, "source_uploads": []}}

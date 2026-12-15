@@ -15,9 +15,9 @@ REVIEW_REQUIREMENTS = (
     {'id': 'finished-image',
      'statement': 'Reconstruct the selected artifact and depicted situation from only the final text, supported controls and actual supplied media. State what they establish about the subjects, present circumstances, action, relationships, intended degree, framing and finish, as applicable. Identify premises that the instructions require but the delivered input leaves unstated. Then compare that reading with the brief and selected production scope. Assess whether the chosen framing serves that purpose; inspection convenience is not a coverage requirement, and intentional offscreen continuation is not missing anatomy. Assess necessary exclusions together with the wanted result. Explain missing meaning, unsupported inferences and instructions that exceed the requested depiction; resolve those differences before a satisfied assessment.'},
     {'id': 'supplied-inputs',
-     'statement': 'Inspect the actual supplied media and assign each relevant subject attribute to its source: retained identity, requested change, pose, clothing, finish or another declared use. Distinguish what the delivered images establish from knowledge available only in source records or prior conversation. Confirm that reference numbers, subject assignments, crops and delivered details match the final instructions. Resolve priorities and scoped exceptions together while preserving every required attribute and its evidence.'},
+     'statement': 'Inspect the actual supplied media at each assigned scope and assess its connected design, pose, view, finish or other contribution together with the final text. Distinguish delivered media from knowledge available only in source records or prior conversation. Confirm that reference numbers, subject assignments, regions and crops identify the actual input. Compare added details with the source evidence, including spatial contacts and relationships, and resolve unsupported reconstructions. Preserve requested changes and all other required content at their required precision, resolving source priorities and scoped exceptions through the complete input.'},
     {'id': 'ownership',
-     'statement': 'Explain how each consequential instruction serves the selected artifact, including context that makes its present depiction intelligible and necessary use of supplied inputs. Keep production and story-management decisions outside that depiction in their owning records. Apply ambiguity or narrative outcomes as portrayal choices when the requested artifact includes them. Place production identifiers, provenance, review reasoning and execution values in their records or native controls. Trace the scoped intent through the final wording and any requested translation, including modifiers, degree and necessary exclusions.'},
+     'statement': 'Explain how each consequential instruction serves the selected artifact, including context that makes its present depiction intelligible and necessary use of supplied inputs. Keep production and story-management decisions outside that depiction in their owning records. Apply ambiguity or narrative outcomes as portrayal choices when the requested artifact includes them. Identify each subject without relying on a Studio name or a missing reference. Check literal scope insertions and distinguish intended lettering or evidenced triggers from private labels. Place production identifiers, provenance, review reasoning and execution values in their records or native controls. Trace the scoped intent through the final wording and any requested translation, including modifiers, degree and necessary exclusions.'},
 )
 
 
@@ -102,6 +102,26 @@ _REFERENCE_FIELDS = frozenset({'attachment_number', 'controls', 'must_not_contro
 _COORDINATE_REFERENCE_FIELDS = frozenset({'region', 'x', 'y', 'width', 'height'})
 
 
+def _reference_marker(identifier: str, field: str) -> str:
+    return '{{reference:' + identifier + ':' + field + '}}'
+
+
+def verbatim_scope_uses(channels: dict) -> list[dict]:
+    """Locate literal scope insertions in resolved channels, independent of the words used."""
+    uses = []
+    for channel, result in channels.items():
+        for span in result['trace']:
+            field, identifier = span['field'], span['reference_id']
+            if field not in {'controls', 'must_not_control'}:
+                continue
+            bounds = span['source_range']
+            marker = result['source_text'][bounds['start']:bounds['end']]
+            if marker == _reference_marker(identifier, field):
+                uses.append({'channel': channel, 'reference_id': identifier, 'field': field,
+                             'target_range': dict(span['target_range']), 'text': span['text']})
+    return uses
+
+
 def reference_wording_marker(identifier: str) -> str:
     return '{{reference:' + identifier + ':controls|WORDS}}'
 
@@ -111,17 +131,22 @@ def reference_text_slots(bindings: list[dict]) -> list[dict]:
 
     Board coordinates stay in internal bindings. The author can write the scene
     directly or add selected reference contributions in the target's grammar.
+    Attachment-only bindings provide only their actual location; full bindings
+    retain their selected authority values and wording marker.
     """
     slots = []
     for row in bindings:
         identifier = c.text(row.get('reference_id'), 'selected reference use id')
-        values = {'attachment_number': str(row['attachment_number']),
-                  'controls': ', '.join(row['controls']),
-                  'must_not_control': ', '.join(row['must_not_control'])}
-        slots.append({'reference_id': identifier,
-                      'values': values,
-                      'markers': {key: '{{reference:' + identifier + ':' + key + '}}' for key in values},
-                      'wording_marker': reference_wording_marker(identifier)})
+        values = {'attachment_number': str(row['attachment_number'])}
+        for key in ('controls', 'must_not_control'):
+            if key in row:
+                values[key] = ', '.join(row[key])
+        slot = {'reference_id': identifier,
+                'values': values,
+                'markers': {key: _reference_marker(identifier, key) for key in values}}
+        if 'controls' in values:
+            slot['wording_marker'] = reference_wording_marker(identifier)
+        slots.append(slot)
     return slots
 
 

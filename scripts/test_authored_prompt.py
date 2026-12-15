@@ -78,7 +78,7 @@ class AuthoredPromptTests(unittest.TestCase):
 
     @staticmethod
     def profile(syntax='literal', *, modes=('text-to-image',), native=False):
-        profile = render.profile()
+        profile = render.profile(text_only=modes == ('text-to-image',))
         profile['modes'] = {name: profile['modes'][name] for name in modes}
         for mode in profile['modes'].values():
             mode['prompt_syntax'] = {'default': syntax, 'control': None}
@@ -104,14 +104,11 @@ class AuthoredPromptTests(unittest.TestCase):
         authored_prompt.validate_bound(task, bound, self.files.__getitem__)
 
     def test_reference_markers_cannot_be_saved_as_finished_model_text(self):
-        for mode in ('descriptive', 'tag-based'):
-            for channel in ('prompt', 'negative'):
-                with self.subTest(mode=mode, channel=channel):
-                    task = self.task(mode=mode, **{channel: '{{reference:source-a:controls}}'})
-                    with patch.object(vocabulary.VocabularyIndex, 'search',
-                                      side_effect=AssertionError('unresolved input reached vocabulary search')):
-                        with self.assertRaisesRegex(ValueError, 'REFERENCE_TEXT_UNRESOLVED'):
-                            authored_prompt.check(task, self.files.__getitem__)
+        for channel in ('prompt', 'negative'):
+            with self.subTest(channel=channel):
+                task = self.task(**{channel: '{{reference:source-a:controls}}'})
+                with self.assertRaisesRegex(ValueError, 'REFERENCE_TEXT_UNRESOLVED'):
+                    authored_prompt.check(task, self.files.__getitem__)
 
     def test_portable_prompt_rejects_markers_but_authoring_document_can_explain_them(self):
         task = {'route': 'prompt-artifacts', 'delivery': {'path': 'body.txt'}}

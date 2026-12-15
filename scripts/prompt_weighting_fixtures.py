@@ -7,7 +7,6 @@ import execution_contract as c
 import pack_manager as packs
 import production_case_fixtures as base
 from catalog_retrieval import runtime
-from model_prompt_input_fixtures import prompt_input
 
 MODEL = base.MODEL_ID
 PROMPT = '("solo, (blue eyes)1.2, long hair+", "forest, soft lighting").and(1, 0.8)'
@@ -47,7 +46,7 @@ def bind_prompt_evidence(case: dict) -> None:
         retrieval['vocabulary'] = search_selection(prompt=text, negative=negative, model_record=model,
             syntax=prompt_weighting.selected(parameters, profile['modes'][mode]['prompt_syntax']), previous=retrieval.get('vocabulary'))
     base.write(root / 'retrieval.json', settle_retrieval_record(retrieval, prompt=text, plot=c.load(root / 'plot.json')))
-    base.write(root / 'validation.json', fixture_validation(root, MODEL, reference_mode='authored-rendition', service='synthetic'))
+    base.write(root / 'validation.json', fixture_validation(root, MODEL, service='synthetic'))
     dialect = model.get('prompt_dialect')
     base.write(root / 'reading.json', fixture_reading(route='generation', studio=root,
                ledger=root / 'work/reads.jsonl', model=MODEL, service='synthetic', execution='dispatcher'))
@@ -58,12 +57,11 @@ def configure_pack(pack: Path, *, supported: tuple[str, ...], family: bool,
     """Write this fixture's complete grammar and vocabulary before catalog creation."""
     from render_contract_fixtures import control
     models = c.load(pack / 'records/models.json')
+    if family:
+        models['records'][0] = base.synthetic_model(dialect='synthetic-tags', vocabularies=('synthetic',))
     record = models['records'][0]
     if default is not None:
         record['recommended_parameters'] = {'weighting': NATIVE_VALUES[default]}
-    if family:
-        record['prompt_dialect'] = 'synthetic-tags'
-        record['prompt_input'] = prompt_input('tag-based', vocabularies=('synthetic',))
     if recommended_negative is not None:
         record.update(recommended_negative_prompt=recommended_negative, recommendation_merge_mode='tag-list')
     for profile in (record['execution_profile'], record['offerings'][0]['execution_profile']):

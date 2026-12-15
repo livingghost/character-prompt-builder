@@ -1,6 +1,6 @@
 # Grok Imagine Adapter
 
-Use this adapter only for an active Grok Imagine model record. Complete [Image Generation Runtime](../runtime/image-generation.md) first.
+Use this adapter only for an active Grok Imagine model record. For a generation-ready package or execution, complete [Image Generation Runtime](../runtime/image-generation.md) first. Prompt rendition also applies to conversational text.
 
 ## Prompt rendition
 

@@ -448,8 +448,11 @@ def _knowledge(resolved, selection: dict, *, validation_choices=None, choices=No
     assessment = selection.get('assessment')
     if assessment is not None:
         import model_suitability
-        c.exact(assessment, {'use_cases', 'mode', 'reference_count'} |
-                ({'operation'} if 'operation' in assessment else set()), 'target assessment conditions')
+        required = {'use_cases', 'mode'}
+        if assessment.get('mode') != 'text-to-image':
+            required.add('reference_count')
+        c.exact(assessment, required | ({'operation', 'reference_count'} & set(assessment)),
+                'target assessment conditions')
         offerings = [resolved.offering] if resolved.offering else record.get('offerings') or [None]
         knowledge['assessment'] = [model_suitability.assess(record, offering, **assessment)
                                    for offering in offerings]

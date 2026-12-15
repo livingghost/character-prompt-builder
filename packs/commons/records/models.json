@@ -11,7 +11,7 @@
         "openai gpt image 2.5 flare"
       ],
       "supports_negative_prompt": false,
-      "prompt_style": "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
+      "prompt_style": "natural-language direction for a coherent depiction carried by the text, supplied images and supported controls",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -62,15 +62,8 @@
         "prose-contract generation with role-scoped multi-reference transport"
       ],
       "ordering": [
-        "purpose",
-        "subject and permanent identity",
-        "scene-specific character state",
-        "action and relationships",
-        "setting",
-        "composition and camera",
-        "lighting and color",
-        "rendering",
-        "constraints"
+        "requested depiction or change with its supplied-image contributions",
+        "necessary visual distinctions and scoped constraints"
       ],
       "search_terms": [
         {
@@ -147,19 +140,12 @@
             },
             "prompt_recipe": {
               "order": [
-                "purpose",
-                "subject and permanent identity",
-                "scene-specific character state",
-                "action and relationships",
-                "setting",
-                "composition and camera",
-                "lighting and color",
-                "rendering",
-                "constraints"
+                "requested depiction or change with its supplied-image contributions",
+                "necessary visual distinctions and scoped constraints"
               ],
               "guidance": [
-                "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
-                "Name each figure's preserved identity separately; prose models conflate unnamed lookalikes."
+                "Compose the requested depiction from the actual text, supplied images and supported controls. Let readable references carry their assigned appearance and construction; use prose for the current scene, changes, necessary premises and distinctions the combined input still needs.",
+                "Identify a supplied image or panel and its subject in ordinary visual language when an assignment is needed. Preserve required design and finish through text or readable evidence, and set output dimensions, count, file format and quality in their declared controls."
               ]
             },
             "modes": {
@@ -440,15 +426,12 @@
         },
         "prompt_recipe": {
           "order": [
-            "purpose",
-            "subject",
-            "composition",
-            "rendering",
-            "constraints"
+            "requested depiction or change with its supplied-image contributions",
+            "necessary visual distinctions and scoped constraints"
           ],
           "guidance": [
-            "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
-            "Keep the chosen finish in the authored prompt. Preserve user anchors and reference authority."
+            "Compose the requested depiction from the actual text, supplied images and supported controls. Let readable references carry their assigned appearance and construction; use prose for the current scene, changes, necessary premises and distinctions the combined input still needs.",
+            "Identify a supplied image or panel and its subject in ordinary visual language when an assignment is needed. Preserve required design and finish through text or readable evidence, and set output dimensions, count, file format and quality in their declared controls."
           ]
         },
         "modes": {
@@ -659,7 +642,7 @@
         "xai grok imagine"
       ],
       "supports_negative_prompt": false,
-      "prompt_style": "natural-language direction for one still frame with explicit edit targets, reference roles and preserved scene geometry",
+      "prompt_style": "natural-language direction for the requested still scene or edit, using supplied images for their selected visual contributions",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -732,13 +715,8 @@
         "generation at accepted 1K and 2K size pairs"
       ],
       "ordering": [
-        "objective",
-        "source roles",
-        "subject",
-        "changes",
-        "preserved elements",
-        "rendering",
-        "constraints"
+        "requested depiction or change with its supplied-image contributions",
+        "necessary visual distinctions and scoped constraints"
       ],
       "search_terms": [
         {
@@ -814,18 +792,13 @@
             },
             "prompt_recipe": {
               "order": [
-                "objective",
-                "source roles",
-                "subject",
-                "changes",
-                "preserved elements",
-                "rendering",
-                "constraints"
+                "requested depiction or change with its supplied-image contributions",
+                "necessary visual distinctions and scoped constraints"
               ],
               "guidance": [
-                "Write a natural-language instruction that names the target, requested change and preserved scene elements.",
-                "For an edit, put the scene to change first and assign each additional image a specific reference role.",
-                "Use identity or body references for the declared attributes without importing their pose, clothing or background.",
+                "Describe the requested scene or edit as a coherent result, using the text, supplied images and supported controls together.",
+                "For an edit, identify the scene to change first and the requested change. Name the content to retain at its required scope, and assign each additional image its visual contribution.",
+                "Let readable references carry the selected design or construction. Use prose for the current action, changes and distinctions the combined input still needs.",
                 "Describe critical exclusions in the positive prompt; this interface has no separate negative-prompt field.",
                 "The observed interface has no mask input. Evaluate the requested change and preservation of surrounding content separately.",
                 "Use settings.quality low for faster drafts or medium for the documented balanced quality tier.",
@@ -2446,7 +2419,7 @@
         "openai gpt image 2.5 sunburst"
       ],
       "supports_negative_prompt": false,
-      "prompt_style": "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
+      "prompt_style": "natural-language direction for a coherent depiction carried by the text, supplied images and supported controls",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -2497,15 +2470,8 @@
         "prose-contract generation with role-scoped multi-reference transport, strong reference-subject preservation"
       ],
       "ordering": [
-        "purpose",
-        "subject and permanent identity",
-        "scene-specific character state",
-        "action and relationships",
-        "setting",
-        "composition and camera",
-        "lighting and color",
-        "rendering",
-        "constraints"
+        "requested depiction or change with its supplied-image contributions",
+        "necessary visual distinctions and scoped constraints"
       ],
       "search_terms": [
         {
@@ -2582,19 +2548,12 @@
             },
             "prompt_recipe": {
               "order": [
-                "purpose",
-                "subject and permanent identity",
-                "scene-specific character state",
-                "action and relationships",
-                "setting",
-                "composition and camera",
-                "lighting and color",
-                "rendering",
-                "constraints"
+                "requested depiction or change with its supplied-image contributions",
+                "necessary visual distinctions and scoped constraints"
               ],
               "guidance": [
-                "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
-                "Name each figure's preserved identity separately; prose models conflate unnamed lookalikes."
+                "Compose the requested depiction from the actual text, supplied images and supported controls. Let readable references carry their assigned appearance and construction; use prose for the current scene, changes, necessary premises and distinctions the combined input still needs.",
+                "Identify a supplied image or panel and its subject in ordinary visual language when an assignment is needed. Preserve required design and finish through text or readable evidence, and set output dimensions, count, file format and quality in their declared controls."
               ]
             },
             "modes": {
@@ -2875,15 +2834,12 @@
         },
         "prompt_recipe": {
           "order": [
-            "purpose",
-            "subject",
-            "composition",
-            "rendering",
-            "constraints"
+            "requested depiction or change with its supplied-image contributions",
+            "necessary visual distinctions and scoped constraints"
           ],
           "guidance": [
-            "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
-            "Keep the chosen finish in the authored prompt. Preserve user anchors and reference authority."
+            "Compose the requested depiction from the actual text, supplied images and supported controls. Let readable references carry their assigned appearance and construction; use prose for the current scene, changes, necessary premises and distinctions the combined input still needs.",
+            "Identify a supplied image or panel and its subject in ordinary visual language when an assignment is needed. Preserve required design and finish through text or readable evidence, and set output dimensions, count, file format and quality in their declared controls."
           ]
         },
         "modes": {
@@ -3094,7 +3050,7 @@
         "alibaba qwen image 2.1 pro"
       ],
       "supports_negative_prompt": false,
-      "prompt_style": "concise natural-language image directions with explicit edit targets, reference roles and preservation constraints",
+      "prompt_style": "natural-language direction for the requested still scene or edit, using supplied images for their selected visual contributions",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -3140,13 +3096,8 @@
         "instruction editing with up to ten role-scoped reference images"
       ],
       "ordering": [
-        "objective",
-        "source roles",
-        "subject",
-        "changes",
-        "preserved elements",
-        "rendering",
-        "constraints"
+        "requested depiction or change with its supplied-image contributions",
+        "necessary visual distinctions and scoped constraints"
       ],
       "search_terms": [
         {
@@ -3233,18 +3184,13 @@
             },
             "prompt_recipe": {
               "order": [
-                "objective",
-                "source roles",
-                "subject",
-                "changes",
-                "preserved elements",
-                "rendering",
-                "constraints"
+                "requested depiction or change with its supplied-image contributions",
+                "necessary visual distinctions and scoped constraints"
               ],
               "guidance": [
-                "Write a natural-language instruction that names the target, requested change and preserved scene elements.",
-                "For an edit, put the scene to change first and assign each additional image a specific reference role.",
-                "Use identity or body references for the declared attributes without importing their pose, clothing or background.",
+                "Describe the requested scene or edit as a coherent result, using the text, supplied images and supported controls together.",
+                "For an edit, identify the scene to change first and the requested change. Name the content to retain at its required scope, and assign each additional image its visual contribution.",
+                "Let readable references carry the selected design or construction. Use prose for the current action, changes and distinctions the combined input still needs.",
                 "Describe critical exclusions in the positive prompt; this interface has no separate negative-prompt field.",
                 "The observed interface has no mask input. Evaluate the requested change and preservation of surrounding content separately.",
                 "Prompt rewriting is optional. Record its selection because rewriting changes the authored wording and reproducibility.",
@@ -4026,7 +3972,7 @@
       "supports_negative_prompt": false,
       "negative_transport_mode": "integrated-critical",
       "negative_transport_notes": "This interface has positivePrompt only. Write critical exclusions in the positive prose and retain any portable negative in package records without sending a negativePrompt field.",
-      "prompt_style": "natural-language image direction with explicit per-reference identity, pose, wardrobe, spatial relationship and preservation clauses",
+      "prompt_style": "natural-language directions for the requested picture or edit, with ordered references supplying their selected appearance and construction",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -4108,13 +4054,8 @@
         "collecting layer-decomposition output through an ordinary prompted image package"
       ],
       "ordering": [
-        "format and purpose",
-        "each reference's content and authority",
-        "per-character invariants",
-        "requested pose, expression and wardrobe changes",
-        "spatial relationships and contacts",
-        "rendering",
-        "critical exclusions"
+        "requested depiction or change with its supplied-image contributions",
+        "necessary visual distinctions and scoped constraints"
       ],
       "search_terms": [
         {
@@ -4187,20 +4128,15 @@
             },
             "prompt_recipe": {
               "order": [
-                "format and purpose",
-                "each reference's content and authority",
-                "per-character invariants",
-                "requested pose, expression and wardrobe changes",
-                "spatial relationships and contacts",
-                "rendering",
-                "critical exclusions"
+                "requested depiction or change with its supplied-image contributions",
+                "necessary visual distinctions and scoped constraints"
               ],
               "guidance": [
                 "Write natural-language directions, not Compel or sdEmbeds syntax.",
-                "Describe each reference by content and ordered role. State what must remain and what may change; keep original identity separate from a prepared outfit or pose.",
+                "Describe each reference by its content and ordered visual contribution. Let its readable appearance or construction carry that part of the picture; state the current scene, required changes and distinctions that still need prose.",
                 "In an edit instruction, name what changes first and then what stays, listing preserved elements as categories rather than descriptions; a chained edit restates the keep list in every round.",
                 "Number each reference by its array position and give it one role clause; when references differ in shape, send explicit width and height.",
-                "The final rendered positivePrompt, including any reference preamble, must contain 1 to 10000 characters; the model author recommends staying under about 600 English words.",
+                "The final rendered positivePrompt, including authored reference directions, must contain 1 to 10000 characters; the model author recommends staying under about 600 English words.",
                 "Keep acceptance of identities, body proportions, clothing completeness and interaction separate from successful delivery."
               ]
             },
@@ -4708,7 +4644,7 @@
       "supports_negative_prompt": false,
       "negative_transport_mode": "integrated-critical",
       "negative_transport_notes": "This interface has positivePrompt only. Write critical exclusions in the positive prose and retain any portable negative in package records without sending a negativePrompt field.",
-      "prompt_style": "natural-language image direction planned as purpose, layout, then details and light, with explicit per-reference identity, pose, wardrobe, spatial relationship and preservation clauses",
+      "prompt_style": "natural-language image direction planned as purpose, layout, then necessary details and light, with readable references carrying their selected appearance and construction",
       "prompt_input": {
         "mode": "descriptive",
         "forms": [
@@ -4798,13 +4734,9 @@
         "long chained edit sessions; every round re-renders and sharpens the whole image, so quality drifts and the chain restarts from the earliest acceptable round"
       ],
       "ordering": [
-        "format and purpose",
-        "each reference's content and authority",
-        "per-character invariants",
-        "requested pose, expression and wardrobe changes",
-        "spatial relationships and contacts",
-        "rendering",
-        "critical exclusions"
+        "picture purpose",
+        "layout with selected reference contributions",
+        "necessary details, light, changes and scoped constraints"
       ],
       "search_terms": [
         {
@@ -4876,18 +4808,14 @@
             },
             "prompt_recipe": {
               "order": [
-                "format and purpose",
-                "each reference's content and authority",
-                "per-character invariants",
-                "requested pose, expression and wardrobe changes",
-                "spatial relationships and contacts",
-                "rendering",
-                "critical exclusions"
+                "picture purpose",
+                "layout with selected reference contributions",
+                "necessary details, light, changes and scoped constraints"
               ],
               "guidance": [
                 "Write natural-language directions, not Compel or sdEmbeds syntax; plan the image as purpose, layout, then details and light.",
-                "Describe each reference by content and ordered role. State what must remain and what may change; keep original identity separate from a prepared outfit or pose.",
-                "The final rendered positivePrompt, including any reference preamble, must contain 1 to 32000 characters.",
+                "Identify each reference by its array position and content, assigning its visual contribution and requested changes. Let its readable appearance or construction carry that part of the picture; add the details the current depiction still needs.",
+                "The final rendered positivePrompt, including authored reference directions, must contain 1 to 32000 characters.",
                 "Reference-guided requests always run the provider prompt optimizer, so the model reads a rewritten prompt rather than the authored text verbatim.",
                 "With the optimizer off, only about the first 4096 tokens are read and unquoted text comes back garbled; off requires explicit width and height and no references.",
                 "An edit names the target by location or unique feature, the change, the parts that hold and a keep list of named frame contents; every round re-renders and sharpens the whole image, so keep chains short.",

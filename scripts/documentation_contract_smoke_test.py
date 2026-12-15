@@ -316,9 +316,18 @@ class DocumentationContractSmokeTest(unittest.TestCase):
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         owner = "references/runtime/authoring-work.md"
         self.assertIn(f"]({owner})", skill.partition("## Core contract")[2].partition("\n## ")[0])
-        paths = skill.partition("## Choose a runtime path")[2].partition("\n- ")[0]
+        paths = skill.partition("## Start the current work")[2].partition("\n## ")[0]
         core = "references/runtime/prompt-only-core.md"
-        self.assertIn(f"]({core})", paths)
+        self.assertIn(f"]({core}#read-for-conversational-authoring)", paths)
+        for marker in ("--work RUNTIME/work.json", "--stage STAGE", "authoring_work.py turn",
+                       "turn WORK --data JSON", "--complete", "select-input --for-rendition", "--fresh-context"):
+            self.assertIn(marker, paths)
+        current_reading = (ROOT / core).read_text(encoding="utf-8").partition(
+            "## Read for conversational authoring"
+        )[2].partition("\n## ")[0]
+        for marker in ("After a handoff", "or compaction", "recover the actual work",
+                       "--fresh-context", "Read its", "current selection"):
+            self.assertIn(marker, current_reading)
         routes = json.loads((ROOT / "config/execution-routes.json").read_text(encoding="utf-8"))
         self.assertIn(core.removesuffix('.md'), routes["routes"]["prompt-only"]["reads"])
         for operation in ("author", "save", "prepare", "review"):
@@ -326,29 +335,28 @@ class DocumentationContractSmokeTest(unittest.TestCase):
 
         authoring = (ROOT / owner).read_text(encoding="utf-8")
         self.assertIn("../../schemas/authoring/authoring-work.schema.json", authoring)
-        for command in ("begin", "context", "edit", "replace-text", "inspect", "check", "extract", "export"):
+        for command in ("turn", "begin", "select-input", "context", "edit", "replace-text", "inspect", "check", "input", "extract", "export"):
             self.assertIn(f"scripts/authoring_work.py {command}", authoring)
         run = fixtures.run_entrypoint(
             [sys.executable, str(ROOT / "scripts/authoring_work.py"), "--help"],
             cwd=self.root, env=UNPAINTED,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        for command in ("begin", "context", "edit", "replace-text", "inspect", "check", "extract", "export"):
+        for command in ("turn", "begin", "select-input", "context", "edit", "replace-text", "inspect", "check", "input", "extract", "export"):
             self.assertIn(command, run.stdout)
 
         gate = skill.partition("## Artifact-bearing production gate")[2].partition("\n## ")[0]
-        route_command = "`python scripts/execution_routes.py read --root STUDIO --choices FILE --all --view text --page-bytes auto --reading-context ID`"
-        self.assertIn(route_command, gate)
-        self.assertEqual(1, skill.count(route_command))
+        workflow_path = "references/runtime/production-workflow.md"
+        self.assertIn(f"]({workflow_path}#read-the-current-stage)", gate)
         for marker in ("--choices", "actions.continue", "reading.record", "--fresh-context",
                        "--reading-context", "reread after compaction"):
             self.assertIn(marker, gate)
 
         sequence = skill.partition("## Start the current work")[2].partition("\n## ")[0]
-        workflow_path = "references/runtime/production-workflow.md"
-        self.assertIn(f"]({workflow_path}#read-the-current-stage)", sequence)
-        for marker in ("production-work-plan.md", "plan --root STUDIO", "advance", "answer file", "compaction"):
-            self.assertIn(marker, sequence)
+        self.assertIn("production-work-plan.md", sequence)
+        plan = (ROOT / "references/runtime/production-work-plan.md").read_text(encoding="utf-8")
+        for marker in ("plan --root STUDIO", "advance", "answer file"):
+            self.assertIn(marker, plan)
         workflow = (ROOT / workflow_path).read_text(encoding="utf-8")
         self.assertIn("](authoring-work.md)", workflow)
         self.assertIn("complete contract for the current operation", workflow)
@@ -597,10 +605,8 @@ class RepositoryDocumentationTests(unittest.TestCase):
             "## Role map",
             "## Reference-to-prompt synthesis",
             "## Review",
-            "Bind the delivered references to their subjects and permitted uses",
-            "Describe target changes as the chosen result",
-            "Add required target properties absent from the references",
-            "Apply record knowledge according to its role in the selected depiction.",
+            "runtime/production-direction.md#carry-the-chosen-depiction-into-the-input",
+            "runtime/prompt-composition.md#competing-realization-test",
         ):
             self.assertIn(marker, reference)
         self.assertIn(
@@ -623,7 +629,9 @@ class RepositoryDocumentationTests(unittest.TestCase):
         self.assertIn("resolve and read the complete guide before final rendition", generation)
         self.assertIn("Generation builders commit the supplied final rendition", generation)
         rendition = prompt_only.partition("## Rendition and delivery")[2].partition("\n## ")[0]
-        self.assertIn("Authoring work", rendition)
+        self.assertIn(
+            "](authoring-work.md#assemble-the-model-input)", rendition
+        )
         self.assertIn("](prompt-writing-guide.md)", rendition)
         self.assertIn("Use [Prompt Writing Guide](prompt-writing-guide.md) for the final interface", composition)
         self.assertIn("already rendered for the named target", output_template)

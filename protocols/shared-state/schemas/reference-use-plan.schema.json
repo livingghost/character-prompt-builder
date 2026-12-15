@@ -223,8 +223,7 @@
         "artifact_id",
         "technical_role",
         "source",
-        "authority",
-        "preamble"
+        "authority"
       ],
       "properties": {
         "precedence": {
@@ -268,10 +267,6 @@
         },
         "authority": {
           "$ref": "#/$defs/authority"
-        },
-        "preamble": {
-          "type": "string",
-          "minLength": 1
         },
         "subject_uses": {
           "$ref": "prepared-generation-reference.schema.json#/$defs/subject-uses"

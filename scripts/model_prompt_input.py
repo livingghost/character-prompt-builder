@@ -57,6 +57,19 @@ def resolve_prompt_input(record: Mapping[str, Any]) -> dict[str, Any]:
     return copy.deepcopy(value)
 
 
+def uses_tag_input(record: Mapping[str, Any] | None) -> bool:
+    """Read the selected input mode without resolving a new target or inferring a family."""
+    declaration = (record or {}).get("prompt_input")
+    return isinstance(declaration, Mapping) and declaration.get("mode") == "tag-based"
+
+
+def validate_input_profile(record: Mapping[str, Any] | None, profile: Mapping[str, Any]) -> None:
+    """Apply the record's input contract to a separately selected execution profile."""
+    if uses_tag_input(record):
+        _check(profile, {"$ref": "model-prompt-input.schema.json#/$defs/text-generation-profile"},
+               "text generation profile")
+
+
 def generation_requirement_mismatch(task: Mapping[str, Any], record: Mapping[str, Any]) -> dict[str, Any] | None:
     """Compare a commissioned category against the actual generation model.
 
@@ -97,15 +110,16 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
     elif mode == "unresolved":
         surface, preferred = "unknown", "unspecified"
         composition = [
-            "Write the requested depiction in the user's requested form; otherwise use clear interface-neutral wording.",
-            "Input-form evidence remains unknown. Continue drafting and checking known interface constraints without treating unknown forms as unsupported.",
+            "Use the user's requested form; otherwise use clear interface-neutral wording for the needed text.",
+            "Input-form evidence remains unknown. Continue drafting from confirmed interface constraints and make provisional image or field choices explicit until their support is established.",
         ]
     elif mode == "tag-based":
         surface, preferred = "present", "tags"
         available = ["tags"]
         composition = [
             "Build both prompt channels from searched tag concepts using the selected family's grammar and ordering.",
-            "Express action, relationships, layout and reference use in the tag rendition. Choose a descriptive model when the task needs a natural-language rendition.",
+            "Describe each subject through visible traits. Use tags for the action, relationships, layout and "
+            "scene. Keep sampling and output settings in their native fields.",
             "For image preparation, use operation-only when no treatment is selected in the request or an applied adopted source. "
             "A mood or a generic artifact name alone leaves medium and technique open. Convey the mood through "
             "the subject, action, framing, lighting and scene details.",
@@ -116,16 +130,34 @@ def _authoring_plan(record: Mapping[str, Any], value: Mapping[str, Any]) -> dict
         surface = "present"
         preferred = "natural-language" if "natural-language" in forms else "structured-caption"
         composition = [
-            "Describe the subject, action, relationships and visible scene directly, following the selected model's prompt style and ordering."
+            "Write the information the combined input needs in direct natural language, following the selected model's prompt style and ordering."
             if preferred == "natural-language" else
-            "Write the scene in the documented structured-caption form, following the selected model's prompt style and ordering.",
+            "Write the information the combined input needs in the documented structured-caption form, following the selected model's prompt style and ordering.",
         ]
+        if preferred == "natural-language":
+            composition.extend([
+                "Identify subjects by visible features or their place in the supplied images. Use Studio names "
+                "to find the design. Keep a name in the prompt only for a purpose such as requested lettering, "
+                "required wording or an evidenced model trigger.",
+                "For a new scene, connect each supplied image or region to the features it contributes and "
+                "describe the new action. For a local edit, identify the base, change and continuing constraints. "
+                "Read the resolved prose with only the actual attachments and fields.",
+            ])
         composition.append("Use this form for first generation when the selected model and the commission support it.")
-    if mode != "none":
-        composition.extend([
+    if mode in {"descriptive", "unresolved"}:
+        composition = [
+            "Compose from the text, images and supported native controls the model will actually receive. "
+            "Determine what the assigned images and native fields establish before deciding what the text adds.",
+            *composition,
+            "A readable supplied image can carry its assigned design, pose or other connected construction. "
+            "Write usable image or region assignments and the situation, changes and distinctions the combination needs. "
+            "Convey relevant author-only source content through the actual delivered carriers.",
+            "Use precise verbal restatement for explicitly requested wording or emphasis, an unclear or conflicting source, or a documented target need. "
+            "Keep settings in supported native fields; use text when it is their usable carrier. "
+            "Retain explicitly required wording and meaningful visual composition.",
             "Preserve the requested depiction and any explicitly requested form; apply the exact parser and channel constraints separately.",
             "The model's input evidence records documented capabilities. Follow the selected authoring mode for this delivery.",
-        ])
+        ]
     required = mode == "tag-based"
     return {
         "text_surface": surface,

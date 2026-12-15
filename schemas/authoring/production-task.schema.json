@@ -89,6 +89,12 @@
                   "type": "string",
                   "pattern": "^(?:/(?:[^~]|~[01])*)?$"
                 },
+                "scope": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "description": "Authored region, subject and contribution for this one selected source use."
+                },
                 "subjects": {
                   "type": "array",
                   "uniqueItems": true,

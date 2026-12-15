@@ -47,7 +47,7 @@ Recommendation output is not an adopted record. It cannot override anchors, turn
 ## Conceive the open picture
 
 A sparse request leaves choices within the commissioned work open. Use
-[idea conception](production-direction.md#form-a-prompt-from-an-idea) to identify
+[picture comparison](production-direction.md#choose-an-open-depiction) to identify
 the consequential design question and assess possible realizations. Retain
 what is being developed, the subjects' roles and any stated use in the inquiry;
 a character brief does not become a general theme merely because it is short.

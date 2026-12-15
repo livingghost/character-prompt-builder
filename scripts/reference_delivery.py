@@ -207,7 +207,7 @@ def main() -> int:
     parser.add_argument('--package-root', type=Path)
     parser.add_argument('--studio', type=Path, help='Resolve an image input plan\'s existing prepared references')
     parser.add_argument('--prompt-file', type=Path,
-        help='Resolve the authored reference markers in this UTF-8 source and return complete final text and trace')
+        help='Resolve UTF-8 markers and show final text, trace and verbatim_scope_uses (literal scope insertions)')
     parser.add_argument('--out', type=Path, help='Write the resolved prompt bytes for model grammar and dictionary work')
     add_pack_runtime_arguments(parser)
     args = parser.parse_args()
@@ -226,12 +226,13 @@ def main() -> int:
             package_root = args.package_root if args.package_root is not None else source_path.parent
             value = validate_prepared_reference_set(load(source_path), package_root=package_root)
             rows = bindings(value['transport_mode'], value['selected_references'], value['single_board'])
-        from model_rendition import reference_text_slots, resolve_reference_text
+        from model_rendition import reference_text_slots, resolve_reference_text, verbatim_scope_uses
         result = {'ok': True, 'bindings': rows, 'reference_text_slots': reference_text_slots(rows),
                   'limit': 'Scope delivery and byte verification do not establish visual suitability or adherence.'}
         if args.prompt_file is not None:
             resolved = resolve_reference_text(args.prompt_file.read_bytes().decode('utf-8'), rows)
             result['reference_text'] = resolved
+            result['verbatim_scope_uses'] = verbatim_scope_uses({'prompt': resolved})
             if args.out is not None:
                 args.out.parent.mkdir(parents=True, exist_ok=True)
                 args.out.write_bytes(resolved['text'].encode('utf-8'))

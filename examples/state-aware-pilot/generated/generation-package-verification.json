@@ -7,24 +7,24 @@
     },
     {
       "id": "supplied-inputs",
-      "statement": "Inspect the actual supplied media and assign each relevant subject attribute to its source: retained identity, requested change, pose, clothing, finish or another declared use. Distinguish what the delivered images establish from knowledge available only in source records or prior conversation. Confirm that reference numbers, subject assignments, crops and delivered details match the final instructions. Resolve priorities and scoped exceptions together while preserving every required attribute and its evidence."
+      "statement": "Inspect the actual supplied media at each assigned scope and assess its connected design, pose, view, finish or other contribution together with the final text. Distinguish delivered media from knowledge available only in source records or prior conversation. Confirm that reference numbers, subject assignments, regions and crops identify the actual input. Compare added details with the source evidence, including spatial contacts and relationships, and resolve unsupported reconstructions. Preserve requested changes and all other required content at their required precision, resolving source priorities and scoped exceptions through the complete input."
     },
     {
       "id": "ownership",
-      "statement": "Explain how each consequential instruction serves the selected artifact, including context that makes its present depiction intelligible and necessary use of supplied inputs. Keep production and story-management decisions outside that depiction in their owning records. Apply ambiguity or narrative outcomes as portrayal choices when the requested artifact includes them. Place production identifiers, provenance, review reasoning and execution values in their records or native controls. Trace the scoped intent through the final wording and any requested translation, including modifiers, degree and necessary exclusions."
+      "statement": "Explain how each consequential instruction serves the selected artifact, including context that makes its present depiction intelligible and necessary use of supplied inputs. Keep production and story-management decisions outside that depiction in their owning records. Apply ambiguity or narrative outcomes as portrayal choices when the requested artifact includes them. Identify each subject without relying on a Studio name or a missing reference. Check literal scope insertions and distinguish intended lettering or evidenced triggers from private labels. Place production identifiers, provenance, review reasoning and execution values in their records or native controls. Trace the scoped intent through the final wording and any requested translation, including modifiers, degree and necessary exclusions."
     }
   ],
   "execution_policy": {
     "artifact_type": "execution-policy",
     "basis": {
       "locator": "whole",
-      "path": "synthetic-validation/a161c05188dfe89c/basis.txt",
+      "path": "synthetic-validation/7e865c98a810b356/basis.txt",
       "sha256": "424db1c13f6c398026a9d9ae39d4e8f294e1274d4e2d1dec1ab501e7d61e06c5"
     },
     "reference_instruction_transport": {
       "contract": {
-        "path": "synthetic-validation/a161c05188dfe89c/references.json",
-        "sha256": "79d81cd3ef39f52994ffc16a5f15ac0b8b6923c97a9c4201e72e4dabf9947c0d"
+        "path": "synthetic-validation/7e865c98a810b356/references.json",
+        "sha256": "5bd8685a7d95704765e32715529b01027ec339ccf733b011086243366ede6ff7"
       },
       "mode": "authored-rendition"
     },
@@ -349,19 +349,12 @@
         },
         "prompt_recipe": {
           "guidance": [
-            "clear natural-language image direction with explicit identity invariants, spatial relationships, and scene constraints",
-            "Name each figure's preserved identity separately; prose models conflate unnamed lookalikes."
+            "Compose the requested depiction from the actual text, supplied images and supported controls. Let readable references carry their assigned appearance and construction; use prose for the current scene, changes, necessary premises and distinctions the combined input still needs.",
+            "Identify a supplied image or panel and its subject in ordinary visual language when an assignment is needed. Preserve required design and finish through text or readable evidence, and set output dimensions, count, file format and quality in their declared controls."
           ],
           "order": [
-            "purpose",
-            "subject and permanent identity",
-            "scene-specific character state",
-            "action and relationships",
-            "setting",
-            "composition and camera",
-            "lighting and color",
-            "rendering",
-            "constraints"
+            "requested depiction or change with its supplied-image contributions",
+            "necessary visual distinctions and scoped constraints"
           ]
         }
       },
@@ -379,7 +372,7 @@
       },
       "note": "Preserve complete recommended prompt text. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them requires an explicit user instruction. Interface validity and observed image quality are separate evidence."
     },
-    "profile_sha256": "bb02d5f99b7c010294d84b6446a59d86677407dd5b55ae96102298a50fee5679",
+    "profile_sha256": "fffb3f2ba40b51174fe99d50418229c8c4d752d06e800c345956299aca08c067",
     "authored_parameters": {
       "width": 1024,
       "height": 1024,
@@ -3163,7 +3156,7 @@
     "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9"
   },
   "prepared_reference_set_sha256": "03e92c44036791a02558925a73d49b358bab5bde940c4b4b82ec9125d8192cf9",
-  "generation_input_sha256": "53a9f7767ebebdc815ae49840034f0dbf6bd0f743bff9be873cb27a1ba3c06ca",
+  "generation_input_sha256": "bd3d63cdc3b9309e513e5e6dc142c593142807e409e20d75392db686512cca5a",
   "parameters": {
     "height": 1024,
     "settings": {
@@ -3207,7 +3200,7 @@
     "effective_prompt": "Create a polished cinematic 2D soft-cel office portrait of a tall broad-shouldered blue-gray anthropomorphic wolf in a left three-quarter medium close view. Preserve the long canine muzzle, thick charcoal brows, electric-cyan eyes, pale muzzle and chest, paired charcoal cheek wedges, one small cyan stud on the subject-left upper ear rim, and one healed triangular notch on the outer upper subject-left ear tip. He wears a dry closed field-office shirt and braces his clearly separated left hand against the desk edge. His face presents controlled professional calm while shallow breathing, slight temple sweat, and tension concentrated in the left hand reveal stronger fear. His head stays angled toward a nearby colleague outside the frame while his eyes glance down and aside. Use crisp facial markings, warm window light, cool neutral office fill, restrained soft modeling and a quiet field-office background. Preserve the subject-left placement of the ear stud and healed notch. Keep the hand distinct from the desk at their contact. No pendant hangs at his neck.",
     "effective_prompt_sha256": "a14159faf9206fbba8e10d525d94a199b666d2a8af2747cf075e507c87d81121",
     "selected_references": [],
-    "generation_input_sha256": "53a9f7767ebebdc815ae49840034f0dbf6bd0f743bff9be873cb27a1ba3c06ca",
+    "generation_input_sha256": "bd3d63cdc3b9309e513e5e6dc142c593142807e409e20d75392db686512cca5a",
     "prompt_trace": [
       {
         "source_kind": "authored",

@@ -64,23 +64,25 @@ conversational delivery, saving and execution. Read complete applicable knowledg
 Saved work starts with the structural draft and reading action under
 [Continue the requested operation](#continue-the-requested-operation-in-its-studio),
 before other runtime links. Its reader supplies runtime and selected-model
-guidance, selected originals and delivery evidence. Conversational work reads
-the same documents directly. Reuse complete current material delivered in this
-context; fresh contexts reread it.
+guidance, selected originals and delivery evidence. Conversational work uses
+the [standalone stage reader](references/runtime/prompt-only-core.md#read-for-conversational-authoring)
+with `--work FILE --stage STAGE`, deriving source and target facts from that work.
+Reuse complete current material in this context; reread in fresh contexts.
 
 ## Develop the current candidate
 
-Start from the actual request and source applications. Use `compose` for a
-candidate or `amend` for scoped changes to an actual baseline. Develop character
-definition, researched wording and open details as deeply as needed. Authoring
-work owns content and derives baseline differences. Inspect and export there
-for conversational results; use Studio for requested saving or execution.
+Start `compose` from the brief and applied sources, `amend` from the actual
+baseline. Develop the definition, wording and open details to the needed depth.
+In conversation use `turn` on one work. Write from actual inputs and retained
+content. Reassemble for review. Studio owns saving and execution.
 
-Read the `definition` selection before forming a new character's first proposal.
-Show the character's appeal and action in a brief provisional direction. Apply
-Production direction's framing procedure: choose the view that best conveys
-the intended encounter and judge that result. Read before later decisions.
-Proceed within existing delegation.
+[Frame character work](references/runtime/production-direction.md#choose-framing-from-the-intended-effect)
+close by default, including whole figures. Fill most of the picture with the
+character. Fit the setting around them. Honor requested and adopted views.
+
+Read the originals for the first open decision. Use `definition` for character
+development, `depiction` for picture choices or `rendition` for expressing or
+assessing a directed view. Keep settled work and read other stages as needed.
 
 ## Choose rendering and inspect model controls
 

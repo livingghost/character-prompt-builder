@@ -341,6 +341,7 @@ class VariationTests(unittest.TestCase):
         self.assertFalse(opened['external_effect'])
         sections = {row['section_id']: row['text'] for row in opened['writing_guidance'] if 'section_id' in row}
         self.assertIn('Write the revised image', sections['write-the-revised-image'])
+        self.assertIn('write-visual-instructions', sections)
         action = opened['next_action']['argv']
         preview = opened['preview_action']['argv']
         self.assertNotIn('--prepare', preview)

@@ -170,8 +170,11 @@ also applies to the actual projected request, using its saved schema evidence.
 An external URL or provider identifier retains the service's own availability
 and content contract; a local filename-shaped value does not make it a local file.
 
-For tag-based input, also declare `negative_field` (null when absent) and the
-interface's `prompt_syntax`. Select the settled ordinary prompt retrieval record
+For tag-based generation use the text-to-image request. The editable external
+selection holds `image_input` for its request mapping, `request` for its native
+controls and `source_files` for provenance. In the plan select `external_request`
+with the text and control paths, including `negative_field` (null when absent)
+and the interface's `prompt_syntax`. Select the settled ordinary prompt retrieval record
 once at `target.vocabulary_record` using its Studio-relative path. The builder
 derives the external `vocabulary_record` path, locator and content hash; it
 reports conflicting explicit selections rather than replacing them. Search that exact

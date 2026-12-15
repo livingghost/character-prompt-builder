@@ -77,44 +77,32 @@ same meaning-to-wording association without requiring a saved identity record.
 
 ## Construct the character in the scene
 
-Start with the adopted definition and the scene being made. Treat settled
-properties as the character's established construction. Describe the forms,
-surfaces, details, relationships and performance that realize that definition
-under the chosen action, view and rendering. Resolve open scene choices within
-the commission's creative scope and carry them into the depiction.
+Read the adopted definition and current commission at their authored detail,
+including conditions, exact absences and permitted variation. Construct this
+portrayal and its actual input together. Settled properties remain the
+character's construction; develop the action, expression and presentation
+selected for the current picture within the delegated scope.
 
-Develop each meaningful group as wanted content. For a surface feature, state
-its shape, location and relationship to adjoining structures at the specificity
-the source supplies. For a characteristic expression or action, apply the
-individual's concrete form, component relationships and permitted range to
-this situation. An emotion or gesture name alone does not carry that form.
-For a relative property, describe the relationship under its applicable
-conditions. Related properties can share one intelligible description or a
-suitable reference view.
+Choose the information the image model actually receives as part of that work. A supplied,
+readable design reference can carry its whole selected appearance, including
+its small authored distinctions. Assign that appearance to the correct subject
+and image or board region. Choose text for what the combined input still needs:
+the scene, changes, source conflicts, unclear detail and construction whose
+source is available only to the author. Follow
+[input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input)
+while making this choice. Identity fidelity is assessed against the complete
+definition; the reference and text jointly carry it into the rendition.
 
-Choose the text and media that communicate that construction most effectively.
-A source image can supply several adopted details together; a focused view or
-sentence can carry a distinction that another image leaves unclear. Select the
-suitable combination and write the actual depiction through the ordinary
-direction, delivery and reference choices. Use the model's supported primary
-description and image inputs for the wanted content. An explicit absence or
-other required exclusion keeps its exact meaning in the appropriate supported
-channel alongside that description.
+When a distinction needs words, describe its actual form and relationships at
+the specificity its source supplies. A characteristic expression includes its
+individual component relationships and permitted degree; a relative property
+keeps its comparison conditions. A required absence keeps its exact meaning in
+the supported channel. A clear reference can supply these properties together,
+while text directs the changed action or resolves a particular uncertainty.
 
-For example, an adopted design may define a left seam that forks into two
-shallow branches, two pale marks just inside that fork, and a right seam that
-stays unbranched. A frontal greeting rendition can say:
-
-> The character faces forward with its left hand raised in an open greeting.
-> Its left head seam forks into two shallow branches, with two pale marks just
-> inside the fork. The right head seam follows its single unbranched course.
-> The raised hand sits clear of the head,
-> leaving both seams and the marks visible together.
-
-The action, view and hand placement in this synthetic example are selected
-means for that scene; the seam and mark definitions come from its adopted
-source. The wording describes the image to make. Use the same approach for
-other kinds and scales of identity detail, preserving their own source meaning.
+The [input-composition example](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input)
+uses the same adopted seam design with and without a delivered design image.
+Its source precision is unchanged; its image and text contributions differ.
 
 Build criteria from the applicable source and commissioned result: state the
 properties and relationships that make this the same character, with their
@@ -173,24 +161,32 @@ A rendered reference image is evidence for the contract, not the contract itself
 
 **Scene-specific character state** is every visible or performance-relevant property resolved for a scene rather than owned by permanent identity. If a property can change while the subject remains the same character, it belongs to this state by default unless an approved Identity, Era, Form, or Appearance Contract explicitly owns it. The definition is open-class and must not be reduced to the examples in `Does not own`.
 
-For every cross-scene reuse, derive an explicit transfer map:
+For cross-scene reuse, resolve each image's contribution in the existing source
+applications and reference uses. It may supply a whole adopted appearance,
+a selected pose, a finish or a particular detail. Establish the subject and
+that contribution at the scope useful to this scene. Resolve an actual source
+conflict at these owners, retaining its reason and any excluded influence.
 
-- permanent identity traits that the new image must retain;
-- approved scene-specific character state that must continue;
-- source-only scene-specific character state that must be discarded;
-- target scene-specific character state that replaces it;
-- source-render context or contamination that must be discarded or rescoped;
-- scene-only geometry or finish supplied by other references.
+Carry the scene state required by the commission or retained baseline.
+Develop a chosen action, expression or physical condition within the authorized
+creative scope; other state can remain open. Use
+[input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input)
+to carry that portrayal through its actual text and media.
+Source material outside an image's assignment remains unselected evidence; the
+current scene can independently call for the same visible state. For example,
+a design image's seated posture can be irrelevant to its design assignment
+while the new commission also asks the character to sit. A decision about what
+a source supplies therefore stays distinct from a decision about what the
+result depicts. Camera, crop, light, environment and finish likewise follow
+their selected source or current scene owner.
 
-Unless the user or approved state artifacts require continuity, unlock the complete source scene-specific character state across performance and attention, articulation and action, physical and physiological condition, appearance and presentation, possession and equipment, relationship and viewer awareness, environmental response, and resolved current state. Treat camera, crop, lighting, environment, finish, and source-specific text or insignia as source-render context rather than character identity. Keep this classification in the transfer map. Author the target scene from it, adding only the necessary directions for the images actually supplied. A request for the `same character` does not communicate this distinction reliably by itself.
-
-Apply the transfer map to the attributes that matter in the current image.
-Inspect their actual construction and location in the adopted references,
-including the visible facial proportions, marking boundaries and body silhouette.
-Pair each retained attribute with its source and each requested change with its
-current scene or contract owner. Choose the reference view that reveals the
-attribute; a full sheet, portrait and detail image can each carry primary
-evidence within their coverage. Preserve unknown regions as unresolved coverage.
+Inspect the applicable construction at its authored detail before choosing how
+to carry it. A full sheet, portrait or focused view can supply primary evidence
+within its readable coverage. Match retained construction and requested changes
+to their actual owners, keeping an unobserved region unresolved until the work
+needs it. Use [input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input)
+to communicate the chosen result through its supplied images and text. The
+source comparison and its rationale remain available for authoring and review.
 
 Use the same retained attributes and requested changes in the task's existing
 criteria. Evaluate the result with the selected view, expression and approved

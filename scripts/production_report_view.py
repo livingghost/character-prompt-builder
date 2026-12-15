@@ -674,6 +674,8 @@ def _input_row(value: dict, *, index: DiagnosticIndex, pointer: str) -> dict:
 def authoring_state(root: Path, value: dict, *, choices: str | None = None,
                     run: str | None = None, pointer: str = '') -> dict:
     result = fields(value, ('state', 'task_id', 'pending', 'selection_required', 'external_effect'))
+    if value.get('current_input') is not None:
+        result['current_input'] = copy.deepcopy(value['current_input'])
     index = DiagnosticIndex()
     index.add(value.get('diagnostics'), pointer=pointer + '/diagnostics')
     def stage_view(owner, at):
@@ -867,7 +869,8 @@ def _target_knowledge(value: dict) -> dict:
 
 def _draft_inputs(root: Path, report: dict) -> dict:
     result = fields(report, ('state', 'choices_file', 'context_file', 'authoring_work',
-        'external_effect', 'next_actions', 'required_source_roles', 'source_requirements', 'authoring_scope'))
+        'external_effect', 'next_actions', 'required_source_roles', 'source_requirements', 'authoring_scope',
+        'current_input'))
     if report.get('target_knowledge') is not None:
         result['target_knowledge'] = _target_knowledge(report['target_knowledge'])
     if 'derived_from' in report:

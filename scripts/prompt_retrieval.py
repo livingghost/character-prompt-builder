@@ -370,19 +370,23 @@ def settlement_action(args, runtime) -> dict:
 
     draft = (args.out or args.record).absolute()
     output = draft.with_name(draft.stem + '.settled-' + uuid4().hex + '.json')
-    argv = python_argv(__file__, str(draft), '--settle', '--prompt-file', str(args.prompt_file.absolute()),
-                       '--weighting', args.weighting, '--out', str(output))
-    if args.model:
-        argv.extend(('--model', args.model))
-    elif args.model_file:
-        argv.extend(('--model-file', str(args.model_file.absolute())))
-    if args.negative_file:
-        argv.extend(('--negative-file', str(args.negative_file.absolute())))
+    argv = python_argv(__file__, str(draft), '--settle', '--out', str(output))
+    if args.work:
+        argv.extend(('--work', str(args.work.absolute())))
+        reason = 'For generation, settle the reviewed choices against the current work, including its selected plot.'
+    else:
+        argv.extend(('--prompt-file', str(args.prompt_file.absolute()), '--weighting', args.weighting or 'literal'))
+        if args.model:
+            argv.extend(('--model', args.model))
+        elif args.model_file:
+            argv.extend(('--model-file', str(args.model_file.absolute())))
+        if args.negative_file:
+            argv.extend(('--negative-file', str(args.negative_file.absolute())))
+        reason = ('Review and resolve any open wording choices first. Add --plot-file if this work selects a plot. '
+                  'Use the settled output as the selected vocabulary record.')
     if has_pack_runtime_arguments(args):
         argv.extend(runtime.command_arguments())
-    return {'operation': 'settle', 'argv': argv, 'shown': shown(argv), 'output': str(output),
-            'reason': 'Review and resolve any open wording choices first. Add --plot-file if this work selects a plot. '
-                      'Use the settled output as the selected vocabulary record.'}
+    return {'operation': 'settle', 'argv': argv, 'shown': shown(argv), 'output': str(output), 'reason': reason}
 
 
 def vocabulary_view(value: dict, path: Path, *, view: str, entry_id: str | None = None) -> dict:
@@ -453,6 +457,24 @@ def _read_wording(path: Path | None) -> str:
     return normalize_model_text(path.read_bytes().decode("utf-8")) if path is not None else ""
 
 
+def _wording(args) -> tuple[str, str, str, dict | None, dict | None]:
+    """Use the same resolved text and parser as the author's current model input."""
+    if args.work is not None:
+        from authoring_input import resolve_input
+        from execution_contract import decode
+        view = resolve_input(decode(args.work.read_bytes()), require_prompt=True)
+        documents = view['content'].get('documents', {})
+        if not isinstance(documents, dict):
+            raise ValueError('work content.documents must be an object')
+        model = view['target']['model_record']
+        if model is None:
+            raise ValueError('select content.model or acquire content.model_record in the work before vocabulary lookup')
+        return view['prompt'], view['negative'], view['weighting'], model, documents.get('plot')
+    return (_read_wording(args.prompt_file), _read_wording(args.negative_file), args.weighting or 'literal',
+            resolve_selected_model(args.model, args.model_file),
+            json.loads(args.plot_file.read_text(encoding='utf-8')) if args.plot_file else None)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _operation_context.ArgumentParser(description=__doc__, epilog=
         'Vocabulary order: first --search-vocabulary, then inspect the saved choices with --view full or '
@@ -461,6 +483,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         'also retain wording: retention needs the already searched record. Keep the same model, prompt, '
         'negative text and weighting throughout these steps.')
     parser.add_argument("record", type=Path)
+    parser.add_argument('--work', type=Path, metavar='FILE',
+                        help='Search, retain wording, select senses or settle using one authoring work. '
+                             'Its text channels, parser, model and plot replace separate input options. '
+                             'A first successful --search-vocabulary can create the draft record.')
     parser.add_argument("--init", action="store_true", help="Create an empty record; refuse an existing path")
     parser.add_argument("--settle", action="store_true", help="After search and any retain/select decisions, settle the supplied prompt and plot in a separate invocation")
     parser.add_argument("--search-vocabulary", action="store_true", help="First resolve the selected model's wording requirements and search its vocabulary; inspect the saved result before retention or settlement")
@@ -468,7 +494,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     target.add_argument("--model", help="The selected catalog model")
     target.add_argument("--model-file", type=Path, help="An acquired target record with id and any known prompt_input; omitted input evidence remains unknown, and prompt_dialect accompanies a declared tag workflow")
     parser.add_argument("--negative-file", type=Path, help="UTF-8 negative text. A trailing file newline is omitted from the model value.")
-    parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'], default='literal')
+    parser.add_argument("--weighting", choices=['literal', 'sdEmbeds', 'compel'],
+                        help='Parser for separate text files. Defaults to literal.')
     parser.add_argument("--retain-wording", action='append', default=[], help="After a completed --search-vocabulary call, retain a searched phrase or entry ID with --reason; repeat when the same reason applies, then --settle separately")
     parser.add_argument("--select-sense", nargs=2, action='append', default=[], metavar=('TERM', 'CATEGORY'),
                         help="Select one searched dictionary category for a term or entry id; repeat for different senses")
@@ -498,6 +525,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     runtime = resolve_pack_runtime(parser, args)
     configure_pack_runtime(runtime.settings)
     try:
+        vocabulary = args.search_vocabulary or args.retain_wording or args.select_sense
+        if args.work is not None:
+            if not (vocabulary or args.settle) or args.init:
+                raise ValueError('--work requires vocabulary search, retention, sense selection or settlement')
+            if any(item is not None for item in (args.prompt_file, args.negative_file, args.weighting,
+                                                  args.model, args.model_file, args.plot_file)):
+                raise ValueError('--work supplies the model, prompt, negative, weighting and plot. '
+                                 'Remove separate input options or edit the work.')
+            if args.work.resolve() in {args.record.resolve(), (args.out or args.record).resolve()}:
+                raise ValueError('keep --work separate from the retrieval record and --out')
         if args.init:
             if (args.settle or args.element is not None or args.marks_json is not None or args.marks_file is not None or args.adopted
                     or any(item is not None for item in
@@ -510,8 +547,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = {**validate_prompt_retrieval_record(value), "created": str(args.record)}
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
-        source_raw = args.record.read_bytes()
+        new_draft = args.work is not None and args.search_vocabulary and not args.record.exists()
+        if new_draft:
+            from execution_contract import encoded
+            source_raw = encoded({'artifact_type': ARTIFACT_TYPE, 'elements': []})
+        else:
+            source_raw = args.record.read_bytes()
         value = json.loads(source_raw.decode("utf-8"))
+        if not isinstance(value, dict) or value.get('artifact_type') != ARTIFACT_TYPE or not isinstance(value.get('elements'), list):
+            raise ValueError(f'not a prompt retrieval record: {args.record}')
         if not (args.search_vocabulary or args.retain_wording or args.select_sense or args.settle or args.element is not None or args.marks_json is not None or args.marks_file is not None) and (args.view != 'summary' or args.entry_id):
             if any((args.model, args.model_file, args.prompt_file, args.negative_file, args.plot_file,
                     args.out, args.adopted, args.composed, args.reason, args.unused, args.query)):
@@ -527,21 +571,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError('--entry-id inspects a saved record; do not combine it with a search or edit')
         if args.view != 'summary' and not (args.search_vocabulary or args.retain_wording or args.select_sense):
             raise ValueError('a saved-record view is read-only; use a separate command for edits')
-        if args.search_vocabulary or args.retain_wording or args.select_sense:
-            if (not (args.model or args.model_file) or not args.prompt_file or args.settle
+        if vocabulary:
+            if ((not args.work and (not (args.model or args.model_file) or not args.prompt_file)) or args.settle
                     or args.element or args.marks_json is not None or args.marks_file is not None
                     or args.adopted or args.composed or args.unused or args.plot_file):
-                raise ValueError('vocabulary search requires a selected model and --prompt-file, separately from construction marking or settlement')
+                raise ValueError('vocabulary search requires --work or a selected model and --prompt-file, separately from construction marking or settlement')
             if value.get('settled'):
                 raise ValueError('search vocabulary on a draft record; settled inputs are immutable')
             from prompt_vocabulary_selection import search_selection, resolve_authored, select_definition
             from model_prompt_input import prompt_input_card
-            model = resolve_selected_model(args.model, args.model_file)
+            prompt, negative, syntax, model, _ = _wording(args)
             card = prompt_input_card(model)
             if card['prompt_input']['mode'] == 'none':
                 raise ValueError('the selected model has no text prompt surface')
-            prompt = _read_wording(args.prompt_file)
-            negative = _read_wording(args.negative_file)
             previous = value.get('vocabulary')
             if args.select_sense and not isinstance(previous, dict):
                 raise ValueError('run --search-vocabulary before --select-sense')
@@ -556,9 +598,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     previous = resolve_authored(previous, term, args.reason, queries=args.query)
             elif args.query or args.reason:
                 raise ValueError('--query and --reason belong to --retain-wording')
+            from execution_contract import atomic, encoded
+            destination = args.out or args.record
+            create = new_draft and destination.resolve() == args.record.resolve()
             if not card['requires_vocabulary_search']:
-                if args.out is not None and args.out.resolve() != args.record.resolve():
-                    from execution_contract import atomic
+                if create:
+                    atomic(destination, source_raw)
+                elif args.out is not None and args.out.resolve() != args.record.resolve():
                     atomic(args.out, source_raw, replace=True)
                 report = {'ok': True, 'vocabulary': None, 'vocabulary_searched': False,
                           'prompt_authoring': card['prompt_authoring'],
@@ -569,17 +615,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 0
             value['vocabulary'] = search_selection(prompt=prompt, negative=negative,
-                model_record=model, syntax=args.weighting, previous=previous)
+                model_record=model, syntax=syntax, previous=previous)
+            if args.work and (args.retain_wording or args.select_sense) and previous['context'] != value['vocabulary']['context']:
+                raise ValueError('the work or vocabulary changed. Run --search-vocabulary again before choosing wording')
             for term, category in args.select_sense:
                 value['vocabulary'] = select_definition(value['vocabulary'], term, category)
-            from pack_manager import atomic_write_json
-            atomic_write_json(args.out or args.record, value)
-            report = vocabulary_view(value, args.out or args.record, view=args.view)
+            from execution_contract import atomic_write_json
+            if create:
+                atomic(destination, encoded(value))
+            else:
+                atomic_write_json(destination, value)
+            report = vocabulary_view(value, destination, view=args.view)
             if args.view == 'full':
                 report['vocabulary'] = value['vocabulary']
             report['prompt_authoring'] = card['prompt_authoring']
             report['next_action'] = settlement_action(args, runtime)
-            print(json.dumps(report, ensure_ascii=False, indent=2))
+            print(json.dumps(report, ensure_ascii=False, indent=None if args.work else 2))
             return 0
         if args.query:
             raise ValueError('--query requires --retain-wording')
@@ -632,18 +683,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.adopted or args.composed is not None or args.reason is not None or args.unused is not None:
             raise ValueError("--adopted, --composed, --reason and --unused require --element")
         if args.settle:
-            if not args.prompt_file or not args.out:
-                raise ValueError("--settle requires --prompt-file and --out; include --plot-file when a plot is selected")
-            if value.get('vocabulary') is not None and not (args.model or args.model_file):
-                raise ValueError('settling model-bound vocabulary requires --model or --model-file')
-            prompt = _read_wording(args.prompt_file)
-            if args.model or args.model_file:
+            if not (args.work or args.prompt_file) or not args.out:
+                raise ValueError('--settle requires --out and either --work or --prompt-file with any selected --plot-file')
+            prompt, negative, syntax, model, plot = _wording(args)
+            if value.get('vocabulary') is not None and model is None:
+                raise ValueError('settling model-bound vocabulary requires --work, --model or --model-file')
+            if model is not None:
                 from prompt_vocabulary_selection import require_for_model
-                model = resolve_selected_model(args.model, args.model_file)
-                require_for_model(value, prompt=prompt, negative=_read_wording(args.negative_file),
-                    model_record=model, syntax=args.weighting)
-            value = settle_retrieval_record(value, prompt=prompt,
-                                            plot=json.loads(args.plot_file.read_text(encoding="utf-8")) if args.plot_file else None)
+                require_for_model(value, prompt=prompt, negative=negative, model_record=model, syntax=syntax)
+            value = settle_retrieval_record(value, prompt=prompt, plot=plot)
             from pack_manager import atomic_write_json
             atomic_write_json(args.out, value)
         elif any((args.prompt_file, args.plot_file, args.out)):

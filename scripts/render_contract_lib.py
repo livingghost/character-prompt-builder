@@ -235,8 +235,10 @@ def observed_profile_reference(profile: Mapping) -> dict | None:
     return copy.deepcopy(reference) if reference is not None else None
 
 
-def validate_profile(profile: Any) -> None:
+def validate_profile(profile: Any, *, record: Mapping | None = None) -> None:
+    from model_prompt_input import validate_input_profile
     exact(profile, {'id', 'basis', 'prompt_recipe', 'modes'}, 'execution profile')
+    validate_input_profile(record, profile)
     text(profile['id'], 'profile id')
     validate_basis(profile['basis'])
     if not isinstance(profile['basis']['limitations'], list):
@@ -332,7 +334,7 @@ def selected_profile(record: Mapping, offering: Mapping | None) -> dict:
         raise ParameterErrors([problem('execution_profile', 'profile-missing',
             'execution profile is missing for this exact interface; author it before generation',
             required_action='Author the execution_profile of this exact model interface from its request evidence before generation.')])
-    validate_profile(profile)
+    validate_profile(profile, record=record)
     return profile
 
 
@@ -340,7 +342,7 @@ def _execution_card(record: Mapping, offering: Mapping | None = None) -> dict:
     owner = offering if offering is not None else record
     profile = copy.deepcopy(owner.get('execution_profile'))
     if profile is not None:
-        validate_profile(profile)
+        validate_profile(profile, record=record)
     return _card_from_profile(record, offering, profile)
 
 
@@ -460,7 +462,7 @@ def _dispatch_choice(binding: str) -> str:
 
 
 def resolve_parameters(record: Mapping, profile: dict, mode: str, parameters: dict) -> tuple[dict, list[dict]]:
-    validate_profile(profile)
+    validate_profile(profile, record=record)
     return _parameters_from_profile(record, profile, mode, parameters)
 
 
@@ -472,7 +474,7 @@ def resolve_prompt_syntax(record: Mapping, profile: dict, mode: str, parameters:
     whole-request parameter constraints remain part of generation preparation.
     """
     from prompt_weighting import selected
-    validate_profile(profile)
+    validate_profile(profile, record=record)
     if mode not in profile['modes']:
         raise ParameterErrors([problem('execution_profile.modes', 'mode-not-exposed',
             'mode not exposed by this execution profile: ' + mode, expected=sorted(profile['modes']),
@@ -586,7 +588,7 @@ def media_check(profile: dict, mode: str, *, reference_count: int, offering: Map
 
 
 def compile_contract(record: Mapping, offering: Mapping | None, intent: dict,
-                     parameters: dict, *, prompt: str, reference_count: int,
+                     parameters: dict, *, prompt: str, reference_count: int = 0,
                      render_presets: RenderPresets | None = None, authoring_request: dict | None = None) -> dict:
     preserve_without_text = intent.get('execution_mode') == 'upscale' and not prompt
     validate_intent(intent, for_generation=not preserve_without_text, prompt=prompt,

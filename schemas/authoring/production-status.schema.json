@@ -608,6 +608,10 @@
     "authoring_state": {
       "type": "object",
       "properties": {
+        "current_input": {
+          "type": "object",
+          "description": "Current request, scoped sources, retained wording and native choices derived from the editable owner, including unresolved selections."
+        },
         "authoring_scope": {
           "$ref": "route-reading.schema.json#/properties/authoring_scope"
         },

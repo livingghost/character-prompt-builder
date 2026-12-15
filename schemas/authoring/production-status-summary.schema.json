@@ -74,6 +74,7 @@
     "authoring": {
       "type": "object",
       "properties": {
+        "current_input": {"$ref": "authoring/production-status.schema.json#/$defs/authoring_state/properties/current_input"},
         "inputs": {"type": "array", "maxItems": 8, "items": {"type": "object", "properties": {
           "future_authoring": {"type": "object", "properties": {
             "reason": {"type": "string", "minLength": 1},

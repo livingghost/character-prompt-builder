@@ -425,8 +425,14 @@ information and scoped exclusions together. Compare recurring combinations of
 these choices across the sample as well as their fit to each request. Preserve
 declared style, adopted scenes and local edits; a coherent series can properly
 repeat choices. A close view, whole figure, environmental view or repeated frame
-can all be appropriate. Distinguish justified repetition from an unchosen
-default. Do not use novelty quotas, mandatory or random rotation, prohibited
+can all be appropriate. In independent character cases with distance open,
+check whether the first prompt actually communicates a close, frame-filling
+character with the setting in support. Compare the chosen sketch with the
+delivered wording. A camera angle alone cannot establish proximity. Exercise
+whole figures with distance open and preserve commissioned wide views,
+negative space and local edits. Evaluate actual apparent scale separately
+when rendered evidence is available. Distinguish justified repetition from
+an unchosen default. Do not use novelty quotas, mandatory or random rotation, prohibited
 media or lists of prompt words as artistic acceptance tests.
 Check instruction and template defaults separately so successful prose does
 not hide a conflicting authoring surface. Use new contexts after corrections.

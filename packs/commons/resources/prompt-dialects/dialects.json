@@ -201,7 +201,7 @@
     {
       "id": "novelai",
       "name": "NovelAI",
-      "description": "Provider-specific tag and mixed-language guidance. Resolve the exact model version and anime or furry mode before applying native controls, parser syntax, limits or reference transport.",
+      "description": "Provider-specific tag and mixed-language guidance. Resolve the exact model version and anime or furry mode before applying native controls, parser syntax or limits.",
       "vocabularies": [
         "danbooru",
         "e621"

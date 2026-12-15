@@ -138,19 +138,20 @@ def main(argv=None) -> int:
             p.add_argument('--operation', choices=sorted(suitability.OPERATIONS))
             p.add_argument('--use-case', action='append', required=True)
             p.add_argument('--mode', required=True, choices=sorted(r.MODES))
-            p.add_argument('--reference-count', required=True, type=int)
             p.add_argument('--alternative-model', action='append', default=[], metavar='MODEL[=SERVICE]',
                            help='Compare a catalog model on its sole offering, or on an explicitly named service')
         else:
             p.add_argument('--model', required=True)
         p.add_argument('--service')
+        if command in {'assess', 'compile'}:
+            p.add_argument('--reference-count', type=int, default=0, help='Number of supplied images for a media operation')
         add_pack_runtime_arguments(p)
         if command == 'compile':
             p.description = 'Resolve the selected interface controls and rendering intent without sending a request.'
             p.epilog = ('Parameter failures report problems with a control name (null for a combined constraint), '
                         'status, required_action and, when applicable, the expected schema or available selections.')
             p.add_argument('--intent', required=True);p.add_argument('--parameters', required=True)
-            p.add_argument('--prompt-file', required=True);p.add_argument('--reference-count', required=True, type=int)
+            p.add_argument('--prompt-file', required=True)
             p.add_argument('--request-file', help='Actual user request containing a declared primary resolution change')
             p.add_argument('--out');p.add_argument('--text', action='store_true')
     args = parser.parse_args(argv)

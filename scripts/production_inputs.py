@@ -670,6 +670,208 @@ def _draft_actions(root: Path, task: dict, choices: dict, gaps: list[dict],
     return actions
 
 
+def _current_input(root: Path, path: str, choices: dict, basis: dict, task: dict,
+                   projected: dict, locations: dict, gaps: list[dict], scope: dict,
+                   runtime_arguments: dict | None, *, editable_choices: dict | None = None,
+                   staged_files: dict[str, bytes] | None = None) -> dict | None:
+    """Show the current authored input without manufacturing a prepared request.
+
+    Editable text and documents have already been acquired by read_editable;
+    target and reference owners retain their own incomplete selections. This
+    view shares those values and never writes a second prompt or input file.
+    """
+    if scope['stage'] not in {'depiction', 'rendition', 'prepare'}:
+        return None
+    import authoring_work as common_work
+    import production_reference_inputs as references
+    from production_authoring_state import _action, _arguments
+
+    basis_path = (Path(path).parent / 'work-basis.json').as_posix()
+    if scope['stage'] == 'depiction':
+        if not authoring_work.requires_subject(task):
+            return None
+        depiction = common_work.depiction_task(basis, path=root / basis_path, basis_only=True)
+        if depiction is None:
+            return None
+
+    authored = choices.get('authoring') or {}
+    documents = authored.get('documents') or {}
+    literal = editable_choices if editable_choices is not None else choices
+    literal_authored = literal.get('authoring') or {}
+    external = literal.get('external') or {}
+    if isinstance(external.get('image_input'), str):
+        # project() opens an existing external plan through its owner. Keep the
+        # selected path when it could not be opened instead of inventing rows.
+        external = (projected.get('choices') or {}).get('external') or external
+    sources = {row['id']: row for row in task.get('sources', []) if isinstance(row, dict) and row.get('id')}
+    old_sources = {row['id']: row for row in (literal_authored.get('task') or {}).get('sources', [])
+                   if isinstance(row, dict) and row.get('id')}
+
+    def available(candidate, expected):
+        if not isinstance(candidate, str) or candidate.startswith('@') or expected is None:
+            return False
+        raw = (staged_files or {}).get(candidate)
+        if raw is None:
+            try:
+                raw = c.read(c.local(root, candidate))
+            except (OSError, ValueError):
+                return False
+        return c.digest(raw) == expected
+
+    source_views = {}
+    for ident, source in basis.get('sources', {}).items():
+        row = sources.get(ident, {})
+        original = (source.get('origin') or {}).get('source') or {}
+        original_view = row.get('origin') or {}
+        old = old_sources.get(ident, {})
+        previous_original = (old.get('origin') or {}).get('path')
+        # A read-only inspection can project new content-addressed paths in
+        # memory. Return a file only after checking that its actual bytes are
+        # the acquired original; an earlier draft copy may still hold them.
+        candidates = (original_view.get('path'), row.get('path'), previous_original,
+                      old.get('path'), original.get('path'))
+        source_path = next((name for name in candidates if available(name, source.get('sha256'))), None)
+        applied_path = row.get('path')
+        applied_digest = (authored.get('source_files') or {}).get(applied_path)
+        applied_available = available(applied_path, applied_digest)
+        source_views[ident] = {'format': source.get('format'), 'sha256': source.get('sha256'),
+            'path': source_path, 'applied_path': applied_path if applied_available else None,
+            'availability': 'acquired-file' if source_path is not None else 'basis-only',
+            'applied_state': ('available' if applied_available else 'virtual' if applied_path else 'not-applied'),
+            'original_path': original.get('path'),
+            'origin': copy.deepcopy(source.get('origin'))}
+    applications = {}
+    for ident, selection in basis.get('applications', {}).items():
+        applications[ident] = {**copy.deepcopy(selection),
+            'subjects': sorted(subject for subject, uses in basis.get('subjects', {}).items() if ident in uses),
+            'requirement': ident in basis.get('requirements', [])}
+        record = basis['sources'][selection['source']]
+        if record.get('format') != 'binary':
+            try:
+                applications[ident]['value'] = common_work.source_value(record, selection['pointer'])
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                applications[ident]['unresolved'] = str(exc)
+
+    action = _action(root, 'inspect-inputs', '--choices', path,
+        *_arguments(runtime_arguments or {}), reason='Refresh this current input after changing its existing choices.')
+    change = scope.get('change_scope')
+    current = {'state': 'current-selection', 'stage': scope['stage'],
+        'request': basis.get('request'), 'operation': basis.get('operation'), 'focus': basis.get('focus'),
+        'change_scope': copy.deepcopy(change), 'sources': source_views, 'applications': applications,
+        'editable': {'choices': path, 'basis': basis_path, 'files': copy.deepcopy(locations)},
+        'refresh_action': action}
+    if scope['stage'] == 'depiction':
+        return {**current, 'depiction': depiction}
+    if scope['stage'] == 'rendition':
+        selected = common_work.selected_depiction(basis)
+        if selected is not None:
+            current['selected_depiction'] = selected
+
+    from model_prompt_input import uses_tag_input
+    selected_target = projected.get('resolved_target')
+    tags = uses_tag_input(selected_target.model if selected_target is not None else None)
+    plan = external.get('image_input')
+    if not tags:
+        selections = []
+        ordinary = literal_authored.get('references')
+        canonical = (external.get('reference_delivery') or {}).get('choices')
+        for owner, value in (('authoring.references', ordinary),
+                             ('external.reference_delivery.choices', canonical)):
+            if isinstance(value, dict):
+                selections.append({'owner': owner, 'choices': copy.deepcopy(value)})
+        # A direct external image plan owns its source rows when no canonical
+        # reference-delivery choices supersede them. Keep its native mapping too.
+        if canonical is None and plan is not None:
+            selections.append({'owner': 'external.image_input', 'choices': copy.deepcopy(plan)})
+        preview, wording, reference_problem = [], None, None
+        try:
+            selected_rows = []
+            for owner, value in (('authoring.references', ordinary),
+                                 ('external.reference_delivery.choices', canonical)):
+                if isinstance(value, dict):
+                    preview.append({'owner': owner, 'input': references.provisional_inputs(value, root=root)})
+                    selected_rows.extend(references._authored_rows(value))
+            if canonical is None and isinstance(plan, dict):
+                selected_rows.extend(references._authored_rows({'image_input': plan}))
+            wording = references.text_guide({'authoring': {'references': ordinary}, 'external': external})['slots']
+            # Inspection is read-only. The normal builder may assign IDs later;
+            # a transient ID from its in-memory copy is not a current edit target.
+            registered = {row['id'] for row in selected_rows if row.get('id')}
+            wording = [row for row in wording if row['reference_id'] in registered]
+            if any(not row.get('id') for row in selected_rows):
+                reference_problem = ('A selected reference has no registered ID. Its wording slot remains unresolved '
+                                     'until the existing reference owner assigns one.')
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            # Keep the literal selected owners visible even when an incomplete
+            # choice cannot yet be projected by the reference owner.
+            reference_problem = str(exc)
+
+    render_intents = []
+    for owner, value in (('authoring.generation.render_intent', (authored.get('generation') or {}).get('render_intent')),
+                         ('authoring.documents.render_intent', documents.get('render_intent')),
+                         ('authoring.documents.production_spec.render_intent',
+                          (documents.get('production_spec') or {}).get('render_intent')
+                          if isinstance(documents.get('production_spec'), dict) else None),
+                         ('authoring.upscale.render_intent', (authored.get('upscale') or {}).get('render_intent'))):
+        if value is not None:
+            render_intents.append({'owner': owner, 'value': copy.deepcopy(value)})
+    binding = (plan or {}).get('external_request') if isinstance(plan, dict) else None
+    if isinstance(binding, dict) and binding.get('render_intent') is not None:
+        render_intents.append({'owner': 'external.image_input.external_request.render_intent',
+                               'value': copy.deepcopy(binding['render_intent'])})
+    for ident, application in basis.get('applications', {}).items():
+        source_id = application['source']
+        row, record = sources.get(source_id, {}), basis.get('sources', {}).get(source_id)
+        role = row.get('role')
+        pointer = application['pointer']
+        if role not in {'render-intent', 'production-spec'} or record is None:
+            continue
+        if role == 'production-spec' and pointer and not (pointer == '/render_intent' or pointer.startswith('/render_intent/')):
+            continue
+        if record.get('format') == 'binary':
+            render_intents.append({'owner': 'basis.applications.' + ident, 'source': source_id,
+                                   'pointer': pointer, 'unresolved': 'The selected rendering document is binary.'})
+            continue
+        try:
+            value = common_work.source_value(record, pointer)
+            if role == 'production-spec' and not pointer:
+                value = value.get('render_intent') if isinstance(value, dict) else None
+            render_intents.append({'owner': 'basis.applications.' + ident, 'source': source_id,
+                                   'pointer': pointer, 'value': copy.deepcopy(value)})
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            render_intents.append({'owner': 'basis.applications.' + ident, 'source': source_id,
+                                   'pointer': pointer, 'unresolved': str(exc)})
+
+    target = copy.deepcopy(literal.get('target'))
+    target_state = ('not-selected' if target is None else 'unresolved'
+                    if projected.get('resolved_target') is None or any(
+                        str(item.get('field', '')).startswith('target') for item in projected.get('unresolved', []))
+                    else 'resolved')
+    instruction = ('Inspect the current text, source applications, target and supported native fields. '
+        'After changing selections, refresh this view and complete the current required reading. '
+        + common_work.rendition_action(basis['operation'], prepare=scope['stage'] == 'prepare', tags=tags,
+                                       selected_depiction=current.get('selected_depiction')))
+    if change is not None and scope['stage'] == 'rendition':
+        instruction += ' Apply the declared change scope shown in this view.'
+    return {**current,
+        'meaning': 'These are the current editable choices, not a prepared or validated model request. '
+                   'A null or incomplete mapping is unresolved. Preparation derives final request fields.',
+        'text': {'prompt': copy.deepcopy((authored.get('delivery') or {}).get('content')),
+                 **{name: copy.deepcopy(documents.get(name)) for name in ('negative', 'integrated_prompt', 'native_negative')}},
+        **({} if tags else {'references': {'selections': selections, 'provisional_inputs': preview,
+                                          'wording_slots': wording, 'projection_problem': reference_problem}}),
+        'target': {'selection': target, 'state': target_state},
+        'native_choices': {'parameters': copy.deepcopy(documents.get('parameters')),
+                           'generation': copy.deepcopy(authored.get('generation')),
+                           'render_intents': render_intents,
+                           'upscale': copy.deepcopy(authored.get('upscale')),
+                           'target_parameters': copy.deepcopy((target or {}).get('parameters')),
+                           'external_request': copy.deepcopy(external.get('request')),
+                           **({} if tags else {'external_media_slots': copy.deepcopy(external.get('media_slots'))})},
+        'unresolved': copy.deepcopy(gaps),
+        'instruction': instruction}
+
+
 def _reading(choices: dict, *, root: Path, task: dict, authoring_scope: dict | None = None) -> dict:
     c.exact(choices, {'reading_key'}, 'reading choices')
     issued = route_reading.resolve_issuance(choices['reading_key'], studio=root)
@@ -1218,6 +1420,13 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             file=task_path or (saved or {}).get('task_path'), out_dir=out_dir,
             actions=constructor_actions)
         projected = production_target.project(resolved, chosen, root, projected_reader, out_dir)
+        from model_prompt_input import uses_tag_input
+        selected_target = projected.get('resolved_target')
+        if selected_target is not None and uses_tag_input(selected_target.model):
+            if choices['authoring'].get('references') is None:
+                choices['authoring'].pop('references', None)
+            if initial and task.get('execution') == 'external' and edit is None:
+                choices['external'] = production_external_inputs.template(tags=True)
         current_scope = projected_scope(root, projected, projected_reader, out_dir,
             basis=work_basis, context={'derived_from': {'source_run': saved}})
         gaps = _unresolved(projected['choices'], task, root=root, runtime_arguments=runtime_arguments,
@@ -1254,11 +1463,17 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
         stage_actions=reading_scope.actions(root, (Path(out_dir) / 'choices.json').as_posix(),
                                             choices['authoring_stage'], runtime_arguments),
         next_actions=_draft_actions(root, chosen, choices, gaps, out_dir, runtime_arguments, saved, projected))
+    current = _current_input(root, (Path(out_dir) / 'choices.json').as_posix(), resolved,
+                             work_basis, projected['task'], projected, locations, gaps, current_scope,
+                             runtime_arguments, editable_choices=choices,
+                             staged_files={(Path(out_dir) / name).as_posix(): raw for name, raw in editable.items()})
+    if current is not None:
+        result['current_input'] = current
     import production_input_guide
     result['authoring_guide'] = production_input_guide.summary(
-        root, (Path(out_dir) / 'choices.json').as_posix(), choices)
+        root, (Path(out_dir) / 'choices.json').as_posix(), choices, target=projected.get('resolved_target'))
     context = {key: value for key, value in result.items()
-               if key not in {'choices', 'authoring_guide', 'target_knowledge'}}
+               if key not in {'choices', 'authoring_guide', 'target_knowledge', 'current_input'}}
     context['task_content'] = task
     if source_result is not None:
         context['source_result'] = source_result
@@ -1334,10 +1549,12 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
         editable_reader.add_derived({prefix + name: raw for name, raw in files.items()})
         resolved['authoring'], _, _ = authoring.read_editable(resolved['authoring'], editable_reader)
     selected_stage = choices.get('authoring_stage')
+    reading_scope.validate_change_scope(change_scope)
     choices, basis, task = authoring_work.begin(resolved, task=task, operation=operation,
         request=_request_text(request_file, reader), read_source=read, prior_basis=prior_basis,
         applied_sources=apply_sources, protected_criteria=protected, initial=initial,
-        route=route, artifact=artifact, execution=execution, features=features, focus=focus)
+        route=route, artifact=artifact, execution=execution, features=features, focus=focus,
+        change_scope=change_scope)
     if retained_task is not None and prior_basis is not None:
         # A new explicit request may replace the old current request. Preserve
         # its acquired source when the retained decisions or criteria cite it.
@@ -1345,9 +1562,6 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
         applications = copy.deepcopy(basis['applications'])
         authoring_work._retain_cited_brief(retained_task, prior_basis, basis['request'], applications)
         basis = revise_basis(basis, applications=applications)
-    reading_scope.validate_change_scope(change_scope)
-    if change_scope is not None:
-        basis['change_scope'] = copy.deepcopy(change_scope)
     if selected_stage is not None:
         choices['authoring_stage'] = selected_stage
     choices, selected_files, request = authoring_work.project(basis, choices, out_dir)
@@ -1551,12 +1765,17 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
         'authoring_stage': reading_scope.projection(choices, task, gaps, scope=scope),
         'stage_actions': reading_scope.actions(root, choice_path, choices['authoring_stage'], runtime_arguments),
         'next_actions': _draft_actions(root, task, choices, gaps, out_dir, runtime_arguments, saved, projected)}
+    current = _current_input(root, choice_path, resolved, work_basis, projected['task'],
+                             projected, locations, gaps, scope, runtime_arguments, editable_choices=choices,
+                             staged_files={(Path(out_dir) / name).as_posix(): raw for name, raw in files.items()})
+    if current is not None:
+        result['current_input'] = current
     if request is not None:
         result['current_request'] = request
     import production_input_guide
-    result['authoring_guide'] = production_input_guide.summary(root, choice_path, choices)
+    result['authoring_guide'] = production_input_guide.summary(root, choice_path, choices, target=projected.get('resolved_target'))
     context = {key: value for key, value in result.items()
-               if key not in {'choices', 'authoring_guide', 'target_knowledge'}}
+               if key not in {'choices', 'authoring_guide', 'target_knowledge', 'current_input'}}
     context['task_content'] = task
     context['task_binding'] = {'task_id': task['task_id']}
     raw = c.encoded(context)
@@ -2119,6 +2338,9 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
                     raise ValueError('One authoring input selects different acquired revisions: ' + path)
                 captured[path] = raw
         work_basis = c.decode(captured[(Path(choices_path).parent / 'context.json').as_posix()])['authoring_work']['basis']
+        current_input = _current_input(root, choices_path, choices, current_basis, task,
+                                       projected, locations, unresolved, current_scope, runtime_arguments,
+                                       editable_choices=c.decode(captured[choices_path]))
         return {'task':task,'choices':c.decode(captured[choices_path]),'resolved_choices':choices,
             'files':{},'delivery':delivery,'unresolved':unresolved,'source_map':locations,'captured':captured,
             'origin':origin,'source_run':saved,'task_path':task_path,'from_run':from_run,'choices_ref':ref,
@@ -2126,6 +2348,7 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
             'target_identity':production_target.projected_identity(projected),
             'runtime_arguments': runtime_arguments,
             'authoring_scope': current_scope,
+            **({'current_input': current_input} if current_input is not None else {}),
             'authoring_stage': reading_scope.projection(choices, task, unresolved, scope=current_scope),
             'stage_actions': reading_scope.actions(root, choices_path, current_scope['stage'], runtime_arguments),
             'authoring_work': {'basis': current_basis, 'content': copy.deepcopy(choices)}}

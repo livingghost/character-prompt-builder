@@ -18,16 +18,17 @@ A prompt-only request does not call an image-generation API. It may still includ
 
 ## Semantic reading
 
-Use [Production direction](runtime/production-direction.md#form-a-prompt-from-an-image)
+Use [Production direction](runtime/production-direction.md#read-and-apply-a-visual-source)
 to determine the source contribution from the whole image and actual request
 before dividing it into reference uses. Supplied raster images use that same
-interpretation through their existing image-input owner. A selected complete
-construction can span several roles. Those roles locate authority for its
-parts; the prompt must still express the relationships that make them one
-picture. A technical role boundary does not decide that an unmentioned source
-relationship is incidental.
+interpretation through their existing image-input owner. An assigned source can
+supply connected construction across several roles. Interpret that contribution
+at its chosen scope, then select actual images, supported native controls and
+text to carry it into the received input.
 
-Treat an SVG as bounded visual evidence, not as the complete target image and not as a replacement for prompt authoring. Read three authorities together:
+Treat an SVG as visual evidence within its selected authority. The commission
+can select a whole construction or a limited influence. Read three authorities
+together:
 
 1. The user brief and resolved image intent define the target.
 2. The complete linked canonical record explains what the selected evidence means through its title, description, prompt fragments, `image_promise`, `staging`, `defaults`, `performance_language`, `style_reference_guidance`, and failure modes when those fields exist.
@@ -35,42 +36,51 @@ Treat an SVG as bounded visual evidence, not as the complete target image and no
 
 User anchors and the resolved target override source presentation. Record knowledge names the reusable meaning; visible evidence shows how that meaning is depicted. Do not infer a semantic claim from a filename, gallery title, color patch, mask, or unexplained shape alone. When the record and image appear inconsistent, stop and review the evidence relation instead of choosing whichever is convenient.
 
-Assess each source through these questions before composition. Record task-bearing decisions at the existing reference owner:
+For each applied source, resolve the contribution it makes to the
+commissioned picture: the subject and visible construction it supplies,
+the changes this scene requires, and how it combines with the other
+selected material. Preserve its full selected contribution and connected
+relationships while resolving those changes. Keep the chosen interpretation,
+actual scope conflicts and their resolution in the existing reference owner.
+Source priority and excluded influence remain part of that authority record.
 
-- `role`: exactly one intended influence for this use;
-- `preserve`: visible properties that the source is authorized to carry;
-- `replace`: source properties that the target deliberately changes;
-- `add`: requested target properties absent from the source;
-- `omit`: incidental, conflicting, masked, low-quality, or out-of-scope source properties;
-- `prompt_clause`: positive final-state wording that binds the accepted evidence to the target;
-- `precedence`: the source's order among other uses.
-
-One SVG may serve several intended influences through separate declared uses.
-Keep their scopes distinct even when the same pixels carry multiple properties.
-The assessment is not a prose inventory for the final prompt. In particular,
-an omitted incidental detail needs no model-facing permission or denial.
+One SVG may serve several intended influences through separate declared
+uses. The same pixels can carry several properties while each use retains
+its own scope. Form the model input from these selected contributions under
+[input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input).
+The source assessment supplies the interpretation for that decision; the
+actual scene, received media and supported fields determine the prose.
 
 Connect the assessment to the task's existing applied sources, direction and
-criteria. For each relevant attribute, identify the subject, the readable source
-region, the target value or intended change, and how the output can demonstrate
-it. Record the selected interpretation in `direction.decisions` when it needs
-an authored decision. Preserve the distinction between an observed source
-feature, a chosen depiction and an unresolved detail. A reference's useful
-coverage and authority determine its role, including a complete character sheet
-as primary evidence where it supplies the required design.
+criteria. When a scope, coverage limit or conflict needs a decision, resolve it
+from the affected subject, source evidence and intended result. Record the
+selected interpretation in `direction.decisions` when it needs an authored
+decision. Preserve the distinction between an observed source feature, a chosen
+depiction and an unresolved detail. A reference's useful coverage and authority
+determine its role, including a complete character sheet as primary evidence
+where it supplies the required design.
 
-Resolve scope overlaps at the attribute level using
+Resolve actual scope overlaps using
 [Exact reference delivery](runtime/reference-delivery.md#resolve-the-attributes-needed-by-this-image).
-Carry every required feature through the resulting source assignments or target
-description. Complementary views and an explicitly scoped exception can coexist;
-the final instruction states which source controls the attribute that matters.
+Choose the authority for a conflicting property or requested change, and carry
+the selected result through the received images, supported controls or needed
+target description. Complementary views and a scoped exception can coexist.
+Resolve their relationship in the plan, then compose the selected contributions
+as one model input under [input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input).
 
 ## Role map
 
-Use the following semantic boundaries for canonical reference uses. External semantic plans may name other explicit roles, such as `scene` or `geometry`.
+Use these semantic boundaries to resolve actual questions about a canonical
+reference's contribution and scope. External semantic plans may name other
+explicit roles, such as `scene` or `geometry`. Each role locates possible source
+authority; the commission and selected evidence determine the assignment. A
+connected contribution can span roles and be carried by one readable image.
+Other properties retain their own owners and can be separately assigned when
+the request warrants that use. Deliver the selected contributions through
+[input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input).
 Technical artifacts narrow authority; they never widen it.
 
-| Intended influence | May carry | Must exclude unless separately declared |
+| Intended influence | Assigned contribution | Properties owned by other uses or the current depiction |
 | --- | --- | --- |
 | `identity` | species, anatomy, proportions, permanent markings, stable palette regions, mane, ruff, hair, grooming topology, identity equipment | pose, camera, expression, temporary state, clothing, room, source lighting |
 | `pose-camera` | body arrangement, support, weight, contact, overlap, depth, viewpoint, perspective, crop, focal order | source identity, clothing, palette, environment identity, finish |
@@ -86,7 +96,15 @@ Apply retained design and local-color facts through the selected
 The table separates source authority; it does not require unchanged rendered
 pixels when the commission selects another treatment of those facts.
 
-For a request such as "use this character with that pose and this background," create three uses even if two uses originate from one SVG. Identity authority decides the target character. Pose-camera authority decides body geometry. Environment authority decides the setting. If the pose source depicts a different identity, body plan, outfit, expression, or room, those properties are contamination, not inspiration.
+For a request such as "use this character with that pose and this background,"
+record three uses even if two originate from one SVG. The character definition
+supplies the adopted design, the pose use supplies the chosen body arrangement,
+and the environment use supplies the setting. Resolve current expression,
+outfit and other scene choices from their assigned sources and commission.
+These assignments constrain source use. Carry their resolved visual outcome
+through the actual received images, text and supported native controls. A
+needed image or region direction belongs in the authored model-facing text;
+its source-assessment record remains the basis for judging that input.
 
 ### Registered Character Sheet identity with other evidence
 
@@ -98,72 +116,74 @@ Generation Package preparation has two provenance paths: pack-backed Reference U
 
 ## Reference-to-prompt synthesis
 
-Develop the target depiction from the commission and selected sources under
-[Prompt Composition](runtime/prompt-composition.md#select-the-depiction).
-Use the resolved contribution and source-based comparison from Production
-direction while carrying that depiction into the actual input.
+Compose from the commissioned picture, source assignments, actual delivered
+images and supported fields through
+[input composition](runtime/production-direction.md#carry-the-chosen-depiction-into-the-input).
+The source reading establishes the selected contribution and what must survive.
+Settle open picture choices at their owning stage. Before writing, assess what
+the selected images and supported fields carry, what assignments the model
+needs, and what the text must add to complete the commissioned picture. Use the
+actual received input and existing source applications for this decision.
 
-1. State the intended event or visual purpose, its present situation and
-   organizing relationships at the chosen degree. Establish any premise needed
-   to understand the action, performance or visual construction through the
-   actual prompt and supplied media.
-2. Bind the delivered references to their subjects and permitted uses in the
-   canonical reference plan. Add a semantic assignment to the authored prompt
-   when it helps resolve the depiction or a material ambiguity. Express required
-   precedence, including the distinction between the source of a subject's
-   design and the treatment applied to it here.
-3. Describe target changes as the chosen result. Keep a required exclusion when
-   it has independent meaning; do not manufacture an opposite for every deletion.
-4. Specify geometry where ownership, contact, depth, framing or the arrangement
-   of large forms and intervals carries the selected construction. Keep the
-   strength and scope of its contrast, movement and treatment relationships.
-5. Apply record knowledge according to its role in the selected depiction.
-   Keep fuller histories, source decisions and conclusions outside that
-   depiction at their owners. A record's defaults, possible failures and
-   example objects are not automatic additions.
-6. Add required target properties absent from the references. Let a sheet's
-   relevant views supply its declared identity or wardrobe information.
-7. Reconstruct the picture from the final prompt, supported controls and actual
-   ordered media, using only source assignments conveyed in that input. A role
-   recorded in a working plan but absent from the request is not an instruction
-   the model has received. Compare that picture with the original commission
-   and the retained source-based reading, not only with the subset already
-   described in the prompt.
+Identify an image or board region's contribution when the model needs that
+direction. A readable image can carry its full assigned construction, including
+appearance, clothing, color, finish or a whole scene. Convey a new action,
+place, state, change or necessary premise in text or supported fields when the
+combined input needs it. Use precise description for a consequential distinction
+the combined input still needs, such as a changed fastening, a source
+disagreement or a required contact. An important design property can be fully
+supplied by an assigned image.
 
-Use the committed delivery mapping for that final comparison, including shared
-attachments and board regions. Inspect the actual carriers for legible evidence
-of the attributes being assigned. Compare the requested appearance with the
-adopted source regions before using words such as `exact` or `preserve`; express
-the specific shape, placement or relationship when it is needed to convey the
-target. Keep source decisions and unresolved coverage with the existing task
-records so that image review can assess the same requirements.
+When a source is available only to the author, transfer its necessary visual
+contribution through received text or supported controls, including the details
+and connected relationships a faithful recreation requires. The source's selected
+scope remains the fidelity basis regardless of carrier.
 
-Trace a consequential mismatch to its owner. A missing contribution calls for
-source interpretation or input repair. A softened relation calls for the
-intended degree. Competing source appearances call for scoped precedence and
-representation. An actual limitation of attachment handling or control calls
-for a supported transport or production method. A clear input followed by a
-different returned image is a realization issue to assess from that output.
-Attaching a rich reference does not guarantee that it restores a relation the
-prose weakens or excludes. Conversely, a visible match cannot be attributed to
-text alone when the model received the matching image.
+Settle source precedence in the reference plan and communicate its visual
+outcome through the carriers the input needs. For example, assign a face to one
+source and the outfit to another, or state the required garment change directly. Keep an
+exclusion when it resolves an independent target boundary. The full set of
+unselected properties remains reference-management information. A state that
+is unselected from a pose source may still be chosen from the current brief
+or retained scene. Revisions preserve that scene within their actual edit scope.
+
+Use record knowledge for the selected depiction. Fuller histories, defaults,
+possible failures and example objects retain their own roles. Resolve geometry
+where ownership, support, contact, depth, framing or large-form relationships
+carry the construction, preserving its intended degree. A selected source can
+carry complex geometry and detail; text or supported controls resolve a chosen
+change and any remaining ambiguity.
+
+Read the final prompt, supported controls and committed ordered media together
+as the model's input. A role recorded only in a working plan supplies no instruction
+to the receiving model. Check the actual attachment and board regions for
+readable evidence of their assigned contribution. Compare the whole received
+input with the commission and retained source reading, including requirements
+carried by the images. Exact file bindings establish delivery; the author
+judges whether those pixels and words communicate the intended result.
+
+Trace a consequential mismatch to its owner. Missing contribution calls for
+source interpretation or input repair. Softened degree calls for the intended
+relationship. Competing appearances need a resolved source assignment or
+representation. Attachment limitations need a supported transport. A clear
+input followed by a different returned image is a realization issue, assessed
+from that output. Retain unresolved coverage in the existing task records for
+review. Supplied pixels cannot establish the effect of text in isolation.
 
 For a consequential unresolved reading of the combined input, use the existing
 [competing-realization test](runtime/prompt-composition.md#competing-realization-test).
-It can examine whether a materially different whole still satisfies the actual
-request sent to the model. Its later comparison with the commission and sources
-does not replace them with the author's interpretation. Use its declared
-independence limits; no additional form or general second review is required.
+Compare it with the original commission and sources under its independence
+limits; ordinary authoring needs no additional form or second approval.
 
 Synthetic example with a character sheet and an environment source:
 
 ```text
-Illustrate a potter shaping the rim of a clay bowl at a wheel. The character sheet defines the potter's appearance and work clothes; Image 2 defines the studio interior. The potter looks at the rim while guiding it with both hands. Make the shaping action readable. Use the sheet's illustrated finish throughout the scene.
+Illustrate a potter shaping the rim of a clay bowl at a wheel. Use the character sheet for her appearance, work clothes and illustrated finish, and Image 2 for the studio interior. She looks at the rim while guiding it with both hands. Make the shaping action readable.
 ```
 
-The scene specifies what happens; the references supply their assigned
-construction and appearance. A sheet's alternative views remain evidence for
-one character rather than additional people or a requested output layout.
+The scene specifies what happens; the images supply the assigned construction
+and appearance. A sheet's alternative views remain evidence for one character.
+The requested picture determines the output layout.
 
 ## Layer roles
 
@@ -178,7 +198,10 @@ Choose the artifact that matches the declared job:
 - use color, saturation, specular, and subject-mask audit artifacts only for their named measurement channels;
 - never treat a mask, placeholder color, audit overlay, or simplified structural projection as faithful subject appearance.
 
-If one faithful SVG contains useful identity but harmful scene state, keep the identity scope explicit in both the plan and prompt. A technical carrier cannot remove semantic contamination by itself.
+When a faithful SVG supplies identity for a new state, record its identity
+scope in the plan and give the model the selected appearance source together
+with the current scene. The carrier's technical form preserves pixels; the
+authored assignment and depiction determine their intended use.
 
 ## Conditional artifacts
 
@@ -191,11 +214,17 @@ These artifacts belong to canonical reference preparation. External instruction 
 
 ## Target transport
 
-For a target that accepts several images, keep identity, structure, color, and lighting evidence as separate ordered inputs. For a target that accepts one image, build one labeled disposable board and retain the panel manifest. Rasterized carriers are build artifacts and do not replace the source SVG.
+For a target that accepts several images, retain selected sources as separate
+ordered inputs where their assignments need independent carriers. One readable
+image can carry several related contributions. For a target that accepts one
+image, select a coherent carrier; when separate sources must share that input
+and the adapter supports boards, build one labeled disposable board and retain
+the panel manifest. Rasterized carriers are build artifacts and do not replace
+the source SVG.
 
 Match transport claims to the exact interface:
 
-- When the interface supports several ordered images but no per-image role controls, preserve separate carriers and bind each order position internally. Add a prompt clause when the model needs that order to resolve a subject or role.
+- When the interface supports several ordered images but no per-image role controls, preserve each selected carrier and bind its order position internally. Add a prompt clause when the model needs that order to resolve a subject or role.
 - When it supports role-specific adapters, weights, or controls, map each setting to the same semantic reading; a high weight never grants broader authority.
 - When it accepts only one seed image for image-to-image, treat that input as holistic coupling. Do not claim independent character, pose, and environment control. Use a reviewed single board or one coherent carrier only when the adapter supports it, disclose the reduced control, or stop and revise the plan.
 - When it accepts raster only, rasterize the selected SVG deterministically. Do not send raw SVG, replace it with a nearby artifact, or redraw it from memory.
@@ -211,9 +240,9 @@ actual face and required detail regions at the delivered size, including their
 size within a sheet or board. Select additional views or details when angle,
 occlusion, several subjects, filtering or exposure obscures a needed attribute.
 Choose their number from the task's coverage and the interface limits. A clear
-full sheet can remain the principal reference. The prompt supplies the target
-place, action, light and camera, together with the assigned uses of the readable
-reference evidence.
+full sheet can remain the principal reference. Carry the chosen place, action,
+light and camera through the readable images, supported fields and text the
+combined input needs, including any necessary reference assignments.
 
 **Service records.** How a service is called is recorded once, in the `service-profiles` resource of the active pack: endpoint, authentication shape, request envelope, operations, asynchronous delivery and polling, error shape, and limits, with one observation date and one source for the whole record, because a record is refreshed as a whole from the service's documentation. A model's behaviour is not in that record; a model record carries it, and an offering inside the model record says how the model is exposed on one service (its identifier there, the request keys per input mode, and the limits that service enforces, such as a duration band). The same model on a second service is a second offering, not a second record. Scripts read the record rather than carrying endpoints of their own, and print its observation date beside what they send, so an ageing record is seen before it fails.
 
@@ -236,9 +265,10 @@ across the resulting images; reusing a seed alone establishes no continuity.
 An interface that accepts only a holistic image-to-image input cannot thereby
 claim independently controlled character, pose and environment roles.
 
-In the rendering prompt, describe the selected finish and the visible content
-needed to preserve the intended picture. Bind attributes to their subjects
-using the target's supported syntax and controls. Attribute transfer between
+For the rendering input, select the finish and any visible content the received
+picture and supported fields still need. Bind consequential distinctions to
+their subjects through the target's supported image assignments, syntax and
+controls. Attribute transfer between
 figures is a possible failure to inspect, not an inevitable effect of every
 tag. If it occurs, repair the affected relation through supported wording,
 regional controls, masks or another authorized operation. A proposed content

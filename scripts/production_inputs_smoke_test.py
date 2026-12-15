@@ -660,10 +660,20 @@ class InputToolsTests(input_cases.RegisteredInputFixture, unittest.TestCase):
     def test_external_tag_input_keeps_required_dictionary_evidence(self):
         from model_prompt_input_fixtures import prompt_input
         from reading_fixtures import fixture_reading
-        run, draft, plan_path, plan = self.external_choice()
+        run = self.prepared_source()
+        draft = authoring_fixtures.authoring_inputs(self.root, None, 'external-draft', from_run=run)
         choices = c.load(self.root / draft['choices_file'])
-        choices['target']['model']['prompt_input'] = prompt_input('tag-based', vocabularies=('synthetic-tags',))
-        choices['target']['model']['prompt_dialect'] = 'anima'
+        choices['task_changes'] = {'route': 'generation', 'features': ['unlisted-interface']}
+        (self.root / 'tag-interface.txt').write_text('Synthetic tag prompt and count fields.', encoding='utf-8')
+        choices['target'] = {'kind': 'external', 'model': {
+            'requested': 'synthetic-tags', 'prompt_dialect': 'anima',
+            'prompt_input': prompt_input('tag-based', vocabularies=('synthetic-tags',)),
+            'target': {'service': 'synthetic', 'model_identifier': 'synthetic-tags', 'operation': 'generation'},
+            'evidence': {'path': 'tag-interface.txt', 'locator': 'whole'}}}
+        choices['external'] = {'image_input': {'artifact_type': 'image-input-plan',
+            'external_request': {'model_field': ['model'], 'operation_field': None,
+                'prompt_field': ['prompt'], 'count_field': ['count'], 'count': 1}},
+            'request': {}, 'source_files': {}}
         record = fixture_reading(route='generation', features=['unlisted-interface'], studio=self.root,
                                  ledger=self.ledger, execution='external', dialect='anima')
         choices['reading'] = {'reading_key': record['reading_key']}

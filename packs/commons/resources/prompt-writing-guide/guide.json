@@ -1,30 +1,30 @@
 {
   "format": "character-prompt-builder-prompt-writing-guide",
   "name": "Image Prompt Writing Guide",
-  "description": "Target-specific wording, tag vocabulary, parser syntax, negative transport, and controlled-comparison guidance for an already composed image. A section that names dialects applies only to those families. Parser, sampling and image-to-image advice requires the exact active interface to support it; model observations keep their evidenced scope.",
+  "description": "Target-specific wording, tag vocabulary, parser syntax, negative transport, and controlled-comparison guidance for an already composed image. A section that names dialects applies only to those families. Apply parser and sampling advice within the capabilities of the selected interface. Keep model observations within their evidenced scope.",
   "sections": [
     {
       "id": "model-facing-language",
       "title": "Model-facing language and vocabulary",
       "rules": [
         "Render the model-facing prompt in English unless the active model record or interface provides better evidence for another language.",
-        "Define the selected picture and present situation before choosing wording: establish its subjects, action, relationships, appearance, degree, finish and actual reference roles from the brief. Select the source information needed for this depiction, keeping fuller history and authoring decisions at their owners.",
-        "Convey the premises needed to understand the current scene through the actual text and supplied media. Establish a required circumstance before relying on it to explain a dependent action or performance; use readable supplied evidence where it already carries the information. Render the complete selected picture in the supported prose or tag grammar.",
-        "For a revision, recover the required result from the request and applicable adopted sources. Remove unsupported constraints and redundant preservation wording, then rebuild the affected passage around the changed result, the baseline it retains and the media roles it actually needs. State the wanted result directly instead of introducing it through rejected content. Keep necessary detail and direct exclusions with their subject and scope; polarity and negative-term count are not quality scores.",
-        "Read the final positive and negative channels with the actual supplied media as the receiving model's input. Reconstruct the present situation and intended picture using only that input, then compare them with the brief and selected direction. Check both missing premises and instructions outside the depiction. Preserve the same meaning, scope and available context in any translated readback.",
+        "Recover the commissioned picture, retained choices and applicable source authority. Develop the choices the request leaves open. Translate those decisions into the native fields and wording of the selected model. Keep source priorities and selection reasons with the author.",
+        "Resolve each Studio name, alias and role to the subject and its current visible traits. Convey the distinctions the model needs to draw that subject, such as a split ear, a cream muzzle and the hand holding the lantern. Use a name as visible lettering only when the artwork calls for it. Keep approved model vocabulary and activation tokens in their proper scope.",
+        "For a revision, recover the required result from the request and applicable adopted sources. Remove unsupported constraints and redundant preservation wording, then rebuild the affected passage around the changed result and the baseline it retains. State the wanted result directly instead of introducing it through rejected content. Keep necessary detail and direct exclusions with their subject and scope; polarity and negative-term count are not quality scores.",
+        "Read the complete input the model will receive, including the final positive and negative channels and selected controls. Reconstruct the present situation and intended picture using only that input, then compare them with the brief and selected direction. Check both missing premises and instructions outside the depiction. Preserve the same meaning, scope and available context in any translated readback.",
         "When a term has weak effect, inspect whether surplus instructions or unclear scope obscure its intended contribution before adding more wording. Test a clearer supported phrase or placement under otherwise matching suitable inputs and settings; a necessary source or target correction is a separate change. Use necessary prose where the exact target supports it and the request does not require tags only. Adding a sentence alone does not establish a missing capability. Keep an approximation and its limits explicit. Consider a different model when the requested concept remains intact and the current model lacks the needed vocabulary or behavior; that target change remains a separate proposed choice.",
         "For a tag-based target, actually search the active dictionary and selected dialect controls before finalizing its rendition. The lookup supplies candidates; the agent chooses, combines, rewrites, weights or rejects them according to the requested image and exact interface. Reading lookup code or assuming a familiar word is known does not perform this search.",
         "Use the selected target's declared vocabulary scopes to check canonical spelling, meanings and available frequency evidence. A lookup source need not be a certified training corpus. Frequency is weak model-behavior evidence: a rare distinctive term may work while a common term may fail to convey a subtle relation.",
         "Prefer a suitable established tag over an invented near-synonym when it preserves the requested meaning. Search the applicable sources, since their aliases and coverage can differ. If none supplies a suitable term, retain necessary model-legible wording in a supported input form; do not distort the image to fit a dictionary. Where supported prose preserves meaning that tags lose, it can remain in a mixed rendition unless the request explicitly requires tags only. A descriptive target has no tag-dictionary requirement solely because some words resemble tags. An explicitly exclusive input form remains binding; another supported form does not select itself.",
         "When a tag underperforms and its selected vocabulary publishes a canonical alias, compare the spellings on the exact checkpoint before abandoning the concept. Record observed behavior rather than assuming aliases have identical effects across models.",
-        "In a tag-oriented rendition, word adjacency alone does not establish per-subject role control. Inspect whether each figure keeps its assigned identity and role. If the active setup fails that check, consider staging, separate generations or regional conditioning supported by the selected interface.",
+        "In a tag-oriented rendition, word adjacency alone does not establish per-subject role control. Inspect whether each figure keeps its assigned identity and role. If the active setup fails that check, compare a simpler arrangement or clearer subject groups, preserving the requested interaction.",
         "For finished production artwork, use one depicted character per generation as the default for a tag-only rendition when individual identity, wardrobe, expression, action ownership or their relationships must remain distinct. This is an authoring and model-selection baseline, not a universal capability verdict. A target with evidenced per-subject or spatial controls can support another choice.",
         "Allow multiple characters in a tag-only rendition for explicitly selected composition or pose exploration. Declare that purpose before generation and review only the useful layout, silhouette, gesture or interaction evidence alongside its defects. An exploratory result does not establish final identity evidence or conformance of the finished multi-character scene.",
-        "For finished multi-character artwork, prefer an interface with evidenced relational or spatial control, or use separate generation, compositing or regional editing. Natural-language input can bind actors, actions and relationships in one scene description, but it does not guarantee correct identity assignment, anatomy or instruction following. Inspect every actual result.",
+        "For finished multi-character artwork, prefer an interface with evidenced relational or spatial control, or use separate generation and compositing. Natural-language input can bind actors, actions and relationships in one scene description, but it does not guarantee correct identity assignment, anatomy or instruction following. Inspect every actual result.",
         "A vocabulary resource can contain canonical database tags, model-specific control tokens and authored descriptive extensions. Keep their source and use distinct, and preserve any explicitly exclusive requested form. Necessary descriptive extensions remain available in a supported mixed rendition. Absence from a tag database does not show that a descriptive phrase is broken, and a known tag does not establish that it conveys the intended relationship.",
         "Treat vocabulary, model controls and parser grammar separately. Search across the target's declared vocabulary sources without assuming that every term has a learned native effect; apply another dialect's controls only with target evidence. Compare count-plus-anthro, male-plus-furry and kemono forms for subject correctness and styling separately. A measured shift toward rounder, flatter faces belongs to that checkpoint and setup.",
         "Treat a checkpoint version change as a target change. Sibling releases may differ at the same seed in default build mass, negative adherence, and prop or scenery conventions. Reassess the exact version and record the target change instead of assuming identical family behavior.",
-        "Preserve explicit parameter choices and validate them against the selected interface. Put native resolution, format, count and quality values in their declared request fields; keep revision reasons, internal identifiers and review commentary outside the model-facing text. Use the active record's recommendations as evidence-scoped starting points for unresolved choices, before a matching dialect baseline.",
+        "Preserve explicit parameter choices and validate them against the selected interface. Their native request fields fulfill the requested dimensions, canvas shape, result count, format and quality. The prompt describes the composition within that canvas. Qualitatively restating a native setting supplies no additional composition. Use text for a technical setting only when that is the actual interface input. Keep revision reasons, internal identifiers and review commentary at their owners. Use active-record recommendations as evidence-scoped starting points for unresolved choices.",
         "The preparation checker inspects the exact positive and negative channels after model recommendations and transport selection. Grammar, declared limits and channel violations block preparation. Tag renditions also carry the required dictionary-search evidence; the author judges whether the retrieved words and authored extensions preserve the selected image, requested form and supported meaning, and identifies remaining limits. A successful mechanical check does not establish reliable instruction following.",
         "Vocabulary membership does not establish intended meaning. Read definitions for ambiguous anatomy or garment words. Assess an unlisted close-up phrase or speech verb from its meaning and target evidence rather than treating absence as proof of failure.",
         "Check whether a requested local color or close-up actually remains local in the candidate. Keep target-specific spillover observations in the active model record, rather than turning one campaign into a universal vocabulary prohibition."
@@ -35,6 +35,7 @@
       "title": "Tag prompt construction",
       "rules": [
         "For the tag portions of these dialects' prompts, use concise terms separated by a comma followed by one space, except inside a supported compound conditioning expression whose parser owns its grouping.",
+        "Describe each subject through the tags for its visible form, markings, clothing, action and place in the frame. Use the same subject groups across related prompts. For a new outfit, carry over the defining features and replace the clothing terms with the requested garments. Check that each group describes the intended finished figure.",
         "Reconstruct the already composed picture with the concepts the tag target can support. Choose a compatible combination for the large forms, palette and values, density and movement, viewpoint, surface and subjects. Protect the terms carrying the whole scene, identity and relationships before adding incidental detail or an optional quality block. This need not reproduce a descriptive prompt's instructions one by one; necessary authored phrases remain available in a supported mixed rendition. Use the exact target's evidenced ordering, including a quality-first order where applicable, while preserving required content. Explain consequential detail that remains uncontrolled.",
         "Apply the active record's reviewed reusable recommendations under their merge mode and scope. Preserve every recommended term. Recommendations suppress model-specific failure patterns and support image quality. Removing or weakening them can reduce quality and strengthen unwanted behavior. Require an explicit user instruction for every removal, replacement or reduction. Record user-authorized removals with exact text and request evidence in `negative_provenance.recommended_prompt_exclusions`.",
         "On a position-sensitive encoder, protect load-bearing anchors from truncation and dilution. Keep them in the effective window the exact workflow supports, remove redundant restatement, and inspect later scene blocks instead of assuming every encoder gives the first chunk the same advantage.",
@@ -165,10 +166,10 @@
       "id": "subject-count-and-scene-situation",
       "title": "Subject count and scene situation",
       "rules": [
-        "For a tag-oriented model, state an evidenced subject count only after reading the actual request. If exactly one depicted subject is requested, use the active dialect's supported single-subject count tag when helpful. If a group, scene without characters, or deliberately unknown count is requested, do not invent solo, 1boy, 1girl or another subject. Count tags are not universal controls for natural-language editing interfaces.",
-        "Name the environment, light and props when the requested image or authorized edit needs them; for an existing-image edit, preserve source environment when outside the change scope. Do not invent a setting or props for an unspecified background, isolated asset, or transparent cut-out. Only tag-oriented dialects use their supported location and time tags.",
+        "For a tag-oriented model, state an evidenced subject count only after reading the actual request. If exactly one depicted subject is requested, use the active dialect's supported single-subject count tag when helpful. If a group, scene without characters, or deliberately unknown count is requested, do not invent solo, 1boy, 1girl or another subject.",
+        "Name the environment, light and props when the brief calls for them. Use supported location and time tags. Do not invent a setting or props for an unspecified background, isolated asset or transparent cut-out.",
         "Render the selected scene situation through the target's supported tags. Keep background and props consistent with framing, while retaining any off-frame fact needed to explain a visible result or preserve continuity.",
-        "Multi-subject tag prompts can transfer species, color or identity between figures. If the selected setup shows that failure, compare clearer subject scopes, supported regional conditioning, or separately generated assets and compositing. Choose another production stage only when its capability and the authorized task justify it.",
+        "Multi-subject tag prompts can transfer species, color or identity between figures. If the selected setup shows that failure, compare clearer subject groups or separately generated assets and compositing. Choose another production stage only when its capability and the authorized task justify it.",
         "If multi-tag pressure causes observed species drift, especially in a side view, reinforce the approved species geometry with supported wording and, where useful, an explicit weight or color terms. A rival-species negative is a scoped correction only when it preserves the requested construction.",
         "Carry the anthropomorphic construction needed for the current frame at full specificity. Foot posture, pads, tufts and other distinct structures may need separate terms on these checkpoints; a species tag alone does not prove their reconstruction."
       ],
@@ -185,10 +186,10 @@
         "A pose, framing, or subject term can carry a learned presentation that includes the face, linework, shading, background, and visible extent of the subject. After changing it, compare the complete image under otherwise matching settings.",
         "Treat deliberate crop, occlusion, and frame-edge continuation as valid constructions. Evaluate them against the commission and the visible connections they establish.",
         "Preserve the commissioned construction. When an alternative does not directly conflict with the commission, compare one construction at a time. For a fixed construction, use a supported face-region or finishing operation within that composition.",
-        "To request a tighter crop on a tag-oriented image model, use supported framing and crop tags as the active grammar allows. Add negative exclusions only if the target has a compatible negative channel and they do not conflict with the intended frame. For source-image edits, do not reframe without specific authorization.",
+        "To request a tighter crop on a tag-oriented image model, use supported framing and crop tags as the active grammar allows. Add negative exclusions only if the target has a compatible negative channel and they do not conflict with the intended frame. For an established crop, do not reframe without specific authorization.",
         "If a blank-background crop dissolves the body instead of cutting it at the frame edge, compare a supported hard crop-state tag. A visible support surface, floor shadow or contacted prop can also clarify the edge when it belongs to the chosen scene; do not add one merely as universal crop boilerplate.",
         "Match canvas geometry to the selected framing within the interface's accepted sizes. Squarer or landscape canvases are candidates for face or upper-body crops, and tall portrait canvases for full body; the subject and scene decide. For an explicit full body, a supported weight such as sdEmbeds (full body:1.2) is a trial, not a default. Retain needed identity detail and avoid crop-state terms that contradict the chosen coverage.",
-        "State the requested framing in the delivered plan or provenance so the choice, and any weight used to enforce it, stays visible and reversible in later edits.",
+        "State the requested framing in the delivered plan or provenance so the choice, and any weight used to enforce it, stays visible and reversible in later prompt revisions.",
         "When facing is required, choose the target's supported wording, such as facing viewer, front view, from behind or looking back. When it is open creative space, do not manufacture a facing constraint solely because a tag exists.",
         "For a position-sensitive tag checkpoint, compare a leading framing term when moving from close-up to establishing shot. At part magnification, preserve that region's full identity anchors; framing vocabulary alone does not carry its construction.",
         "A plain-background tag can also tighten the crop on a checkpoint whose plain-background and close-character examples overlap. Review its effect on the selected framing rather than assuming background and camera controls are independent.",
@@ -205,11 +206,11 @@
       "id": "expression-and-performance",
       "title": "Expression and performance",
       "rules": [
-        "Choose expression and visible body-language cues when the brief, character identity or scene state calls for them. For an edit, retain the source expression unless the task changes it; do not insert a new expression or appendage state as a universal default.",
+        "Choose expression and visible body-language cues when the brief, character identity or scene state calls for them. Keep the established expression unless the task changes it. Add an appendage pose only when it contributes to the intended performance.",
         "For these tag dialects, compare a small coordinated cluster of eye, mouth and posture cues when one expression tag fails to carry the selected performance. Use applicable production knowledge without expanding the performance beyond its intended scope.",
         "On a position-sensitive setup, protect the performance block alongside composition-critical tags rather than leaving it after a long attribute inventory. Inspect the actual acting when comparing placement.",
         "When the exact target supports short relational phrases, name who does what to whom and inspect both subjects. A conventional action term can carry its own camera or staging prior; compare supported position terms and descriptive geometry within the chosen setup instead of assuming either form always wins.",
-        "Visible-teeth smiles coordinate the mouth, eyes, cheeks, and head orientation. Review the whole face after changing expression, pose, framing, or visible extent, and compare one editable condition while preserving the required expression."
+        "Visible-teeth smiles coordinate the mouth, eyes, cheeks, and head orientation. Review the whole face after changing expression, pose, framing, or visible extent, and compare one changed term while preserving the required expression."
       ],
       "dialects": [
         "illustrious-noobai",
@@ -221,20 +222,20 @@
       "title": "Prompt budget and visible scope",
       "rules": [
         "Determine capacity, chunking and truncation from the active encoder and workflow. Standard SDXL CLIP sequences have 77 positions, normally 75 prompt tokens plus start and end markers; tokens are not words or tags. ComfyUI core and some Automatic1111-style CLIP workflows encode longer inputs in chunks, while the bare Diffusers v0.35.1 SDXL pipeline truncates at the tokenizer limit. Concatenated encoded chunks do not share one long transformer context. The SDXL adapter explains these paths; other encoders, custom nodes and embedding libraries need their own evidence. Host names alone establish no universal token ceiling.",
-        "Include prior or off-frame information when it is needed to interpret the selected current appearance, action, performance, relationship or supplied-image use. State the relevant circumstance and its role in that picture. Preserve complete identity and story information at their owners; a continuity record or undecided authoring outcome alone does not create another image instruction.",
+        "Include prior or off-frame information when it is needed to interpret the selected current appearance, action, performance or relationship. State the relevant circumstance and its role in that picture. Preserve complete identity and story information at their owners; a continuity record or undecided authoring outcome alone does not create another image instruction.",
         "When an off-frame garment or body-detail tag degrades visible anatomy and is not load-bearing for the current frame, omit it from the model-facing rendition while retaining it in the underlying identity or scene state."
       ]
     },
     {
       "id": "chunked-tag-renditions",
-      "title": "Chunking and regional passes for supported tag workflows",
+      "title": "Chunking in supported tag workflows",
       "dialects": [
         "illustrious-noobai",
         "anima"
       ],
       "rules": [
         "Use BREAK only when the exact parser supports it. A separately encoded environment block can resist attention loss in an earlier block, but chunking does not guarantee full visual influence. Review count and identity across chunks and restate needed scope where the target requires it.",
-        "When a target cannot carry the complete scene in one supported input, consider authorized regional passes: establish the base image, then scope an inpaint prompt to the changed region and its required eye color, expression or garment. Preserve the rest through the actual supplied source and the interface's edit controls."
+        "If a qualifier drifts to a different subject across chunks, compare a version that keeps the subject, distinguishing trait and action together. Preserve the intended composition and check the result for duplicate figures and missing details."
       ]
     },
     {
@@ -242,7 +243,7 @@
       "title": "Attention weighting",
       "rules": [
         "Use attention syntax only when the active parser supports the demonstrated grammar. Parentheses and square brackets are not portable across all image interfaces.",
-        "Use weighting sparingly to express a genuine priority. Do not use extreme weights to compensate for contradictory anatomy, camera, action, or reference authority.",
+        "Use weighting sparingly to express a genuine priority. Do not use extreme weights to compensate for contradictory anatomy, camera or action cues.",
         "Nested emphasis compounds when the parser applies the same multiplier at each level. Explicit numeric weights state the requested multiplier directly.",
         "In sdEmbeds-style syntax, a colon and numeric weight bind at the end of a parenthesized fragment: (term:1.2). Compel instead uses (term)1.2, term+ or (multiple words)--. Keep the grammar consistent with the selected native control; CPB does not translate the author's expression between them.",
         "Malformed, misplaced or mixed weighting syntax can be interpreted as unintended literal text by a backend. Inspect the complete final positive and negative rendition using the selected parser and correct mechanical findings before authorizing a request.",
@@ -305,15 +306,15 @@
       ]
     },
     {
-      "id": "tag-image-to-image-wardrobe",
-      "title": "Wardrobe trials in supported tag image-to-image workflows",
+      "id": "tag-wardrobe",
+      "title": "Wardrobe tags and placement",
       "dialects": [
         "illustrious-noobai",
         "anima"
       ],
       "rules": [
-        "An image-to-image source can retain garments despite a requested wardrobe change. A strength near or below 0.7 is a possible trial condition on compatible denoise scales, not a universal preservation threshold. Determine whether garment wording and source influence conflict with the intended change; a state tag alone may invent an unspecified garment.",
-        "When a permitted wardrobe change fails on the selected checkpoint, compare garment terms earlier in the prompt, supported garment emphasis, a guidance adjustment, or an accepted source of the same character at a suitable image-to-image strength. A combined repair changes several factors and cannot identify one cause. Inspect color drift, stray marks and identity changes associated with garment vocabulary."
+        "Name the garment, then add its visible cut, material, color and state where needed. A state tag such as an open collar can leave the garment itself undecided. Group each outfit with its wearer.",
+        "If an outfit is incomplete, compare one change at a time on the selected checkpoint. Try placing the garment earlier, adjusting a supported weight or changing guidance. Inspect the fit, markings, colors and identity for unintended changes."
       ]
     },
     {
@@ -350,7 +351,7 @@
       "id": "controlled-term-comparison",
       "title": "Controlled term comparison",
       "rules": [
-        "When evaluating one term, hold the checkpoint or model, LoRA set and weights, seed, sampler, scheduler, steps, guidance value, dimensions, base prompt, negative transport, and references constant. Keep the interface grammar selection constant too; a grammar switch is a separate experimental change.",
+        "When evaluating one term, hold the checkpoint or model, LoRA set and weights, seed, sampler, scheduler, steps, guidance value, dimensions, base prompt, negative transport and other selected inputs constant. Keep the interface grammar selection constant too; a grammar switch is a separate experimental change.",
         "Change one term, one weight, or one placement at a time so the observed difference has a clear cause.",
         "When placement sensitivity is under review, compare the same term near the beginning and near the end without changing any other condition.",
         "A controlled comparison measures one active setup. Do not promote a single result into a universal model rule.",

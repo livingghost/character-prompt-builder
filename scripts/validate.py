@@ -843,9 +843,8 @@ AUTHORITATIVE_DOCUMENT_MARKERS = {
         "## Semantic reading",
         "## Role map",
         "## Reference-to-prompt synthesis",
-        "Bind the delivered references to their subjects and permitted uses",
-        "Describe target changes as the chosen result",
-        "Add required target properties absent from the references",
+        "runtime/production-direction.md#carry-the-chosen-depiction-into-the-input",
+        "runtime/prompt-composition.md#competing-realization-test",
         "## Review",
     ),
     "references/state-event-ledger.md": (

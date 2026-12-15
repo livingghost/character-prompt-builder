@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -15,10 +16,12 @@ import execution_contract as c
 import production_compiler as compiler
 import production_authoring
 import production_authoring_work
+import production_change_scope
 import production_fixtures as fixtures
 import production_inputs
 import production_operations as workflow
 import production_plan
+import production_source_acquisition
 import work_ledger
 from production_diagnostics import ProductionError
 
@@ -138,6 +141,185 @@ class TaskWorkBasisTests(unittest.TestCase):
         second_basis = c.load(self.root / second.prepared['task']['work_basis'])
         self.assertEqual(first_basis, second_basis)
         self.assertEqual(first_basis['subjects'], {'observer': ['observer']})
+
+    def test_open_comparison_survives_draft_and_supplies_only_the_choice_for_rendition(self):
+        self.define()
+        draft = fixtures.authoring_inputs(self.root, 'task.json', 'open', operation='compose',
+                                         focus='character', stage='depiction')
+        current = draft['current_input']
+        self.assertEqual(current['request'], self.request)
+        self.assertEqual(current['applications']['observer']['subjects'], ['observer'])
+        self.assertEqual(current['depiction']['proposals'], {})
+        command = shlex.split(current['depiction']['commands']['proposal'])
+        self.assertIn('--basis-only', command)
+        self.assertIn(str(self.root / current['editable']['basis']), command)
+        proposals = {'rim': 'A rim flexes across an opening.', 'ring': 'A sensing ring probes the far edge.'}
+        command[command.index('ID=TEXT')] = 'rim=' + proposals['rim']
+        command[command.index('OTHER_ID=TEXT')] = 'ring=' + proposals['ring']
+        result = fixtures.run_entrypoint(command, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = draft['choices_file']
+        pending = production_inputs.inspect_inputs(self.root, choices_path=path)
+        self.assertFalse(pending['authoring_stage']['structural_ready'])
+        gap = next(row for row in pending['authoring_stage']['unresolved']
+                   if row.get('pointer') == '/depiction/selected')
+        self.assertEqual(gap['file'], current['editable']['basis'])
+        self.assertIn('--choose', gap['required_action'])
+        saved = workflow.save(self.root, path, draft=True)['run']
+        restored = production_inputs.draft_inputs(self.root, None, 'restored', from_run=saved,
+                                                   operation='compose')
+        task = restored['current_input']['depiction']
+        self.assertEqual(task['proposals'], proposals)
+        self.assertIsNone(task['selected'])
+        choice = fixtures.run_entrypoint(shlex.split(task['commands']['choose']['rim']), cwd=self.root)
+        self.assertEqual(choice.returncode, 0, choice.stderr)
+        selected = production_inputs.stage_inputs(self.root, restored['choices_file'], 'rendition')['current_input']
+        self.assertEqual(selected['selected_depiction'], proposals['rim'])
+        self.assertNotIn(proposals['ring'], json.dumps(selected))
+        self.assertEqual(selected['text']['prompt'], (self.root / 'prompt.txt').read_text(encoding='utf-8'))
+        self.assertIsNone(c.load(self.root / current['editable']['basis'])['depiction']['selected'])
+
+    def test_saved_proposals_stay_with_their_authoring_scope(self):
+        self.define()
+        draft = fixtures.authoring_inputs(self.root, 'task.json', 'chosen', operation='compose', focus='character')
+        basis = self.root / draft['authoring_work']['basis']
+        proposals = {'a': 'The lower rim bears the weight.', 'b': 'The outer shell extends.'}
+        open_basis = authoring_work.revise_basis(c.load(basis), proposals=proposals)
+        basis.write_bytes(c.encoded(authoring_work.revise_basis(open_basis, choose='a')))
+        saved = workflow.save(self.root, draft['choices_file'])['run']
+        rendered = workflow.read_run(self.root, saved).consumer
+        for description in proposals.values():
+            self.assertNotIn(description, json.dumps(rendered))
+        revised = fixtures.current_request(self.root, 'Reconsider the portrayal of the crossing.')
+        broad = production_inputs.draft_inputs(self.root, None, 'broad', from_run=saved, operation='amend',
+            request_file=revised, change_scope={'retain': ['identity'], 'change': ['depiction']})
+        self.assertEqual(broad['current_input']['depiction']['proposals'], proposals)
+        self.assertIsNone(broad['current_input']['depiction']['selected'])
+        local = production_inputs.draft_inputs(self.root, None, 'local', from_run=saved, operation='amend',
+            change_scope={'retain': ['depiction'], 'change': ['rendition.prompt']})
+        self.assertNotIn('depiction', c.load(self.root / local['authoring_work']['basis']))
+        self.assertEqual(local['current_input']['text']['prompt'], rendered['instructions'])
+
+    def test_application_scope_survives_save_reopen_and_reacquisition(self):
+        self.define()
+        source = next(row for row in self.task['sources'] if row['id'] == 'observer-definition')
+        scope = '  Apply to the observer:\nretain the selected shell silhouette.  '
+        source['applications'][0]['scope'] = scope
+        source['applications'].append({'id': 'prior-scene', 'pointer': '/prior_scene',
+                                       'subjects': [], 'requirement': False})
+        fixtures.bind_work_basis(self.root, self.task, focus='character')
+        self.write_task()
+        workflow.validate_task(self.task)
+
+        # The public task and the acquired basis must describe the same use.
+        for altered in (None, 'A different application scope.'):
+            changed = copy.deepcopy(self.task)
+            selected = next(row for row in changed['sources'] if row['id'] == 'observer-definition')
+            if altered is None:
+                selected['applications'][0].pop('scope')
+            else:
+                selected['applications'][0]['scope'] = altered
+            with self.subTest(altered=altered), self.assertRaises(ProductionError) as caught:
+                workflow.check_authoring_work(changed, read=lambda path: c.read(self.root / path))
+            self.assertEqual(caught.exception.diagnostic.code, 'AUTHORING_WORK_MISMATCH')
+
+        for invalid in ('', '  ', None, 3):
+            changed = copy.deepcopy(self.task)
+            selected = next(row for row in changed['sources'] if row['id'] == 'observer-definition')
+            selected['applications'][0]['scope'] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                workflow.validate_task(changed)
+            with self.subTest(source_row=invalid), self.assertRaises(ProductionError):
+                production_authoring_work.validate_source_row(selected)
+
+        draft = fixtures.authoring_inputs(self.root, 'task.json', 'scoped-draft', focus='character')
+        draft_basis = c.load(self.root / 'scoped-draft/work-basis.json')
+        self.assertEqual(draft_basis['applications']['observer']['scope'], scope)
+        self.assertNotIn('scope', draft_basis['applications']['prior-scene'])
+        saved = workflow.save(self.root, draft['choices_file'])['run']
+        saved_view = workflow.read_run(self.root, saved)
+        saved_basis = c.load(self.root / saved_view.prepared['task']['work_basis'])
+        self.assertEqual(saved_basis['applications']['observer']['scope'], scope)
+        saved_source = next(row for row in saved_view.prepared['task']['sources']
+                            if row['id'] == 'observer-definition')
+        self.assertEqual(saved_source['applications'][0]['scope'], scope)
+        self.assertNotIn('scope', saved_source['applications'][1])
+        self.assertEqual(saved_view.consumer['instructions'],
+                         (self.root / 'prompt.txt').read_text(encoding='utf-8'))
+
+        for operation in ('amend', 'compose'):
+            with self.subTest(operation=operation):
+                folder = 'scoped-reopened-' + operation
+                reopened = fixtures.authoring_inputs(self.root, None, folder, from_run=saved,
+                    operation=operation, focus='character')
+                choices = c.load(self.root / reopened['choices_file'])
+                basis = c.load(self.root / folder / 'work-basis.json')
+                current = reopened['current_input']
+                self.assertEqual(current['text']['prompt'], saved_view.consumer['instructions'])
+                self.assertEqual(current['applications']['observer']['scope'], scope)
+                self.assertEqual(current['operation'], operation)
+                selected = next(row for row in choices['authoring']['task']['sources']
+                                if row['id'] == 'observer-definition')
+                self.assertEqual(basis['applications']['observer']['scope'], scope)
+                self.assertEqual(selected['applications'][0]['scope'], scope)
+                self.assertNotIn('scope', selected['applications'][1])
+                row_path = 'scope-source-' + operation + '.json'
+                (self.root / row_path).write_bytes(c.encoded(selected))
+                result = production_source_acquisition.acquire_source(self.root, reopened['choices_file'], row_path)
+                self.assertEqual(result['applications']['observer']['scope'], scope)
+                self.assertEqual(result['projected_source']['applications'][0]['scope'], scope)
+                current = c.load(self.root / folder / 'work-basis.json')
+                self.assertEqual(current['applications']['observer']['scope'], scope)
+                self.assertNotIn('scope', current['applications']['prior-scene'])
+                if operation == 'compose':
+                    selected['applications'][0]['scope'] = 'Use the sensing ring for the observer.'
+                    (self.root / row_path).write_bytes(c.encoded(selected))
+                    changed = production_source_acquisition.acquire_source(
+                        self.root, reopened['choices_file'], row_path)
+                    self.assertEqual(changed['applications']['observer']['scope'],
+                                     'Use the sensing ring for the observer.')
+                    inspected = production_inputs.inspect_inputs(self.root, choices_path=reopened['choices_file'])
+                    self.assertEqual(inspected['current_input']['applications']['observer']['scope'],
+                                     'Use the sensing ring for the observer.')
+                    self.assertEqual(inspected['current_input']['text']['prompt'], saved_view.consumer['instructions'])
+                    revision = workflow.save(self.root, reopened['choices_file'])['run']
+                    revised = workflow.read_run(self.root, revision)
+                    revised_source = next(row for row in revised.prepared['task']['sources']
+                                          if row['id'] == 'observer-definition')
+                    self.assertEqual(revised_source['applications'][0]['scope'],
+                                     'Use the sensing ring for the observer.')
+                    self.assertNotEqual(revised.prepared['input_sha256'], saved_view.prepared['input_sha256'])
+                    self.assertEqual(revised.consumer['instructions'], saved_view.consumer['instructions'])
+                    retained = workflow.read_run(self.root, saved, force=True)
+                    retained_source = next(row for row in retained.prepared['task']['sources']
+                                           if row['id'] == 'observer-definition')
+                    self.assertEqual(retained_source['applications'][0]['scope'], scope)
+
+    def test_scoped_definition_use_is_compared_as_source_authority(self):
+        self.define()
+        source = next(row for row in self.task['sources'] if row['id'] == 'observer-definition')
+        source['applications'][0]['scope'] = 'Retain the shell silhouette.'
+        fixtures.bind_work_basis(self.root, self.task, focus='character')
+        self.write_task()
+        draft = fixtures.authoring_inputs(self.root, 'task.json', 'scope-baseline', focus='character')
+        saved = workflow.save(self.root, draft['choices_file'])['run']
+        reopened = fixtures.authoring_inputs(self.root, None, 'scope-amend', from_run=saved,
+            operation='amend', focus='character',
+            change_scope={'retain': ['identity', 'source-authority'], 'change': ['rendition']})
+        choices = c.load(self.root / reopened['choices_file'])
+        basis = c.load(self.root / 'scope-amend/work-basis.json')
+        unchanged = production_change_scope.evaluate(self.root, choices, choices['authoring']['task'], basis)
+        self.assertEqual(unchanged['observed_changes'], [])
+        self.assertEqual(unchanged['change_conflicts'], [])
+
+        basis['applications']['observer']['scope'] = 'Retain the sensing ring only.'
+        current, _, _ = production_authoring_work.project(basis, choices, 'scope-amend')
+        compared = production_change_scope.evaluate(self.root, current, current['authoring']['task'], basis)
+        self.assertIn('source-authority', compared['observed_changes'])
+        self.assertEqual(compared['change_conflicts'], ['source-authority'])
+        self.assertNotIn('definition', compared['observed_changes'])
+        self.assertIn('amend-definition', compared['profiles'])
+        self.assertFalse(compared['comparison_notices'])
 
     def test_generation_requirement_survives_save_reopen_and_fresh_context(self):
         from input_evidence import InputEvidence
@@ -364,6 +546,132 @@ class ApplicationProjectionOrderTests(unittest.TestCase):
                 with self.assertRaises(ProductionError) as caught:
                     workflow.check_authoring_work(current_task, read=current_files.__getitem__)
                 self.assertEqual(caught.exception.diagnostic.code, 'AUTHORING_WORK_MISMATCH')
+
+    def test_task_local_subject_rebinding_preserves_its_authored_application_scope(self):
+        task = production_authoring.seed(route='development', artifact='text',
+            execution='authored', task_id='scoped-local-subject')
+        choices = {'authoring': production_authoring.blank(task)}
+        choices['authoring']['documents']['production_spec'] = {
+            'subjects': [{'id': 'shell', 'identity': ['An open, hinged shell.']}]}
+        work = authoring_work.begin_work(operation='compose', request='Describe the shell.', content=choices)
+        basis = production_authoring_work.bind_task_subjects(work['basis'], choices)
+        application = 'task-subject:shell'
+        scope = '  Shell subject; the selected identity only.  '
+        basis['applications'][application]['scope'] = scope
+
+        rebound = production_authoring_work.bind_task_subjects(basis, choices)
+        self.assertEqual(rebound['applications'][application]['scope'], scope)
+        projected, files, _ = production_authoring_work.project(rebound, choices, 'draft')
+        source = next(row for row in projected['authoring']['task']['sources'] if row['id'] == application)
+        self.assertEqual(source['applications'][0]['scope'], scope)
+        for operation in ('amend', 'compose'):
+            with self.subTest(operation=operation):
+                reopened, current, _ = production_authoring_work.begin(projected,
+                    task=projected['authoring']['task'], operation=operation, request=basis['request'],
+                    read_source=lambda path: files[path.removeprefix('draft/')])
+                self.assertEqual(current['applications'][application]['scope'], scope)
+                self.assertEqual(production_authoring_work.bind_task_subjects(current, reopened)
+                                 ['applications'][application]['scope'], scope)
+
+    def test_public_noncanonical_subject_applications_reopen_without_merging_scopes(self):
+        task = production_authoring.seed(route='development', artifact='text',
+            execution='authored', task_id='public-local-subject')
+        choices = {'authoring': production_authoring.blank(task)}
+        subject = {'id': 'shell', 'identity': ['An open, hinged shell.']}
+        second = {'id': 'second-shell', 'identity': copy.deepcopy(subject['identity'])}
+        choices['authoring']['documents']['production_spec'] = {'subjects': [subject, second]}
+        row = {'id': 'authored-definition', 'path': 'definition.json', 'role': 'definition',
+            'disposition': 'applied', 'locator': '/identity', 'reason': 'The editable subject owns this definition.',
+            'definition_owner': {'document': 'production_spec', 'subject_id': 'shell'},
+            'applications': [
+                {'id': 'use-outline', 'pointer': '/identity', 'subjects': ['shell', 'second-shell'],
+                 'requirement': False, 'scope': 'Apply to the outer shell.'},
+                {'id': 'use-joint', 'pointer': '/identity', 'subjects': ['shell'],
+                 'requirement': True, 'scope': 'Apply to the hinge only.'}]}
+        work = authoring_work.begin_work(operation='compose', request='Describe the shell.', content=choices)
+        basis = production_authoring_work.acquire_source_row(work['basis'], row, c.encoded(subject))
+        expected = copy.deepcopy(basis['applications'])
+        rebound = production_authoring_work.bind_task_subjects(basis, choices)
+        self.assertEqual(rebound['applications'], expected)
+        self.assertEqual(rebound['subjects'], {'shell': ['use-outline', 'use-joint'],
+                                               'second-shell': ['use-outline']})
+        self.assertEqual(rebound['requirements'], ['use-joint'])
+        projected, files, _ = production_authoring_work.project(rebound, choices, 'draft')
+        public = next(source for source in projected['authoring']['task']['sources']
+                      if source['id'] == 'authored-definition')
+        self.assertEqual({item['id']: item['scope'] for item in public['applications']}, {
+            'use-outline': 'Apply to the outer shell.', 'use-joint': 'Apply to the hinge only.'})
+        for operation in ('amend', 'compose'):
+            with self.subTest(operation=operation):
+                reopened, current, _ = production_authoring_work.begin(projected,
+                    task=projected['authoring']['task'], operation=operation, request=basis['request'],
+                    read_source=lambda path: files[path.removeprefix('draft/')])
+                self.assertEqual(current['applications'], expected)
+                self.assertEqual(current['subjects'].keys(), rebound['subjects'].keys())
+                for subject_id in rebound['subjects']:
+                    self.assertCountEqual(current['subjects'][subject_id], rebound['subjects'][subject_id])
+                self.assertEqual(current['requirements'], rebound['requirements'])
+                selected, _, _ = production_authoring_work.project(current, reopened, 'reopened')
+                selected_source = next(source for source in selected['authoring']['task']['sources']
+                                       if source['id'] == 'authored-definition')
+                self.assertEqual(selected_source['applications'], public['applications'])
+
+
+class SourceApplicationScopeComparisonTests(unittest.TestCase):
+    def test_scope_changes_keep_definition_and_reference_owners_distinct(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            raw = c.encoded({'identity': 'A fixed synthetic shell.'})
+            (root / 'source.json').write_bytes(raw)
+            for kind in ('identity-contract', 'definition', 'reference', 'task-local'):
+                with self.subTest(kind=kind):
+                    task = production_authoring.seed(route='development', artifact='text',
+                        execution='authored', task_id='source-scope')
+                    row = {'id': 'source', 'path': 'source.json',
+                        'role': 'definition' if kind == 'task-local' else kind,
+                        'disposition': 'applied', 'locator': 'whole source', 'reason': 'Synthetic fixture.',
+                        'applications': [{'id': 'selected', 'pointer': '', 'subjects': ['shell'],
+                                          'requirement': False, 'scope': 'Apply to the shell.'}]}
+                    if kind == 'identity-contract':
+                        row['identity'] = {'subject_ids': ['shell'], 'selectors': ['']}
+                    if kind == 'task-local':
+                        row['definition_owner'] = {'document': 'production_spec', 'subject_id': 'shell'}
+                    task['sources'] = [row]
+                    before = {'authoring': production_authoring.blank(task)}
+                    before['authoring']['delivery']['content'] = 'A fixed synthetic shell.'
+                    before['authoring']['source_files']['source.json'] = c.digest(raw)
+                    if kind == 'task-local':
+                        before['authoring']['documents']['production_spec'] = {
+                            'subjects': [{'id': 'shell', 'identity': ['A fixed synthetic shell.']}]}
+                    basis = authoring_work.begin_work(operation='amend', request='Change the rendition.',
+                                                      baseline=before)['basis']
+                    basis['change_scope'] = {'retain': ['identity', 'source-authority', 'references'],
+                                             'change': ['rendition']}
+                    same = production_change_scope.evaluate(root, before, before['authoring']['task'], basis)
+                    self.assertEqual(same['observed_changes'], [])
+                    for changed in ('Apply to the ring only.', None):
+                        with self.subTest(scope=changed):
+                            current = copy.deepcopy(before)
+                            application = current['authoring']['task']['sources'][0]['applications'][0]
+                            if changed is None:
+                                del application['scope']
+                            else:
+                                application['scope'] = changed
+                            actual = production_change_scope.evaluate(root, current,
+                                current['authoring']['task'], basis)
+                            owner = 'references' if kind == 'reference' else 'source-authority'
+                            self.assertEqual(actual['observed_changes'], [owner])
+                            self.assertEqual(actual['change_conflicts'], [owner])
+                            self.assertEqual(actual['profiles'], sorted(['amend-rendition',
+                                'amend-references' if kind == 'reference' else 'amend-definition']))
+                            self.assertEqual(actual['comparison_notices'], [])
+                    unscoped = copy.deepcopy(before)
+                    del unscoped['authoring']['task']['sources'][0]['applications'][0]['scope']
+                    basis['baseline'] = unscoped
+                    added = production_change_scope.evaluate(root, before, before['authoring']['task'], basis)
+                    owner = 'references' if kind == 'reference' else 'source-authority'
+                    self.assertEqual(added['observed_changes'], [owner])
+                    self.assertEqual(added['change_conflicts'], [owner])
 
 
 class CurrentSpecificationOwnerTests(unittest.TestCase):

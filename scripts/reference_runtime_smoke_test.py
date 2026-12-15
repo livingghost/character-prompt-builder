@@ -723,12 +723,10 @@ def run() -> dict[str, Any]:
                 'The source use stays stable while its selected contribution changes.')
             forged_scope = copy.deepcopy(scoped_plans[0])
             forged_scope['reference_items'][0]['selected_controls'] = ['target camera framing and crop']
-            from reference_contract import authority_for, rule_for
+            from reference_contract import authority_for
             item = forged_scope['reference_items'][0]
             item['authority'] = authority_for(item['technical_role'], item['intended_influence'],
                 selected_controls=item['selected_controls'])
-            item['preamble'] = rule_for(item['technical_role'], item['intended_influence'],
-                selected_controls=item['selected_controls'])['preamble']
             forged_scope = finalize_artifact(forged_scope)
             report = validate_reference_use_plan(forged_scope)
             _record(checks, 'canonical-artifact-cannot-widen-selected-record-contribution',

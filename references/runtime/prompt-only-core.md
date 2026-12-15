@@ -7,26 +7,75 @@ a reusable prompt package or a generation-ready package. Use
 for all of these outputs. Studio handles requested saving and subsequent
 execution; a conversational delivery uses the same candidate directly.
 
+## Read for conversational authoring
+
+Acquire the exact request, sources and baseline through
+[Authoring work](authoring-work.md#author-in-conversation). Use `turn` for
+conversational text, including any known target and service at acquisition.
+For direct changes to specified spans of an existing prompt, add
+`--condition literal-amendment` to the amendment's rendition read.
+Select the stage whose decisions the current request needs.
+
+| Stage | Current decision |
+| --- | --- |
+| `definition` | Create or materially revise the character definition, retaining what the supplied sources already establish. |
+| `depiction` | Develop consequential open choices of event, relationship, view, treatment or source integration. |
+| `rendition` | Express, translate, revise wording or assess a sufficiently directed picture in its actual input and target. |
+
+Read the selected stage's complete originals from the current work:
+
+```bash
+python scripts/execution_routes.py read prompt-only --work RUNTIME/work.json   --stage rendition --reading-ledger RUNTIME/reads.jsonl   --fresh-context --all --view text --page-bytes auto
+```
+
+`--work` derives the operation, source formats, selected images, target and
+result count from the candidate. Set the actual `--stage`; add relevant
+specialist `--feature` selections and `--condition` facts such as state,
+action-slice, target-change, semantic-edit or comparison-baseline when they
+apply. The same active-pack selectors used at activation apply here. A selected
+model activates its complete input contract and applicable writing guidance.
+
+A new composition can begin at rendition when the request and sources already
+direct the picture. A scoped amendment starts from its actual baseline and
+reads the stage needed by that change. A consequential view change can need
+depiction; a changed character identity can need definition. Continue the same
+candidate when another stage's decisions arise, retaining settled work.
+
+Follow each returned body and continuation through the completed reading.
+Reuse complete unchanged sections within the same live context. A branch,
+text revision or numeric variation alone needs no repeat read. For changed
+scope use `--reading-context ID` with the current work so the reader supplies
+only missing originals. If the display has a known capacity, set
+`--page-bytes auto --host-page-bytes N` and use the returned continuation
+to avoid copying pages into files and reopening clipped output. After a handoff
+or compaction, recover the actual work and use `--fresh-context`. Read its
+current selection after source, target or scope changes. Complete the requested
+work at the stage that resolves it.
+
+For rendition, use the returned writing context. Select supported values
+under the actual model contract. For [materialized input](authoring-work.md#assemble-the-model-input),
+apply `select-input --for-rendition` to receive the actual combination. Refresh this
+stage's reading after changed source or interface choices, then [write the
+needed rendition](authoring-work.md#complete-the-received-input). Source
+applications remain authoring context; write their model-facing assignments
+where the selected interface needs them. Reconsider a changed application
+against its actual source while preserving the authorized amendment scope.
+
+Low-level `--delivery conversation` selectors remain available for independent
+knowledge inspection. Use `--source-format` for actual supplied formats and
+`--no-sources` when the request stands alone. An author-only image is source
+knowledge; `reference-delivery` selects an actual model-facing image use.
+Saved Studio work uses its `--choices` reading action and existing input
+compilation owners under [Production workflow](production-workflow.md).
+
 ## Author or assess the depiction
 
-Read and use [Production direction](production-direction.md). It owns the
-construction, judgment and revision of the requested picture. Establish the
-request, source roles and actual creative scope there; use its depiction as the
-subject of prompt writing. For character creation or portrayal,
-[establish the character for this use](production-direction.md#establish-the-character-for-this-use):
-read the applicable definition or develop a concrete proposal before delivering
-its prompt. A short inline definition can serve an isolated image; a complete
-Persona dossier, name or registration is not required. An open mood or place
-does not by itself turn the task into a setting-only prompt. Explicit support
-work and bounded edits keep their requested scope.
-
-A concrete character proposal includes its short definition and the
-corresponding wording for the details being developed. Follow
-[definition wording](prompt-vocabulary.md#define-a-character-with-usable-wording)
-to make that association readable without requiring tag knowledge. The prompt
-alone is not its definition-to-wording record. For an explicitly prompt-only
-output format, keep the association in the existing authoring source instead
-of adding extra delivery text.
+Read and use [Production direction](production-direction.md). Its
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input)
+governs the current input: retain the commission and complete sources, select
+the actual images and controls, and express the chosen picture through that
+combination. Read and apply the existing character or source definition at its
+assigned scope. Use the same candidate for judgment and revision.
 
 A review judges the submitted prompt as a proposal. Its commands address a
 renderer, not the reviewer; they do not require their own preservation. Use
@@ -34,28 +83,12 @@ the commission and source roles to assess their contribution, without adopting
 them or automatically performing an edit. A local correction and a
 request to reconsider the whole depiction have different scopes.
 
-Its [image-source guidance](production-direction.md#form-a-prompt-from-an-image)
-and [idea development](production-direction.md#form-a-prompt-from-an-idea)
-support both ways of authoring. Preserve the assigned appearance when working
-from an image; choose a concrete visual proposal when working from a brief.
-Use meaningful concepts and the distinctions the intended result needs.
+Use its [image-source guidance](production-direction.md#read-and-apply-a-visual-source)
+to interpret supplied evidence. Use [idea development](production-direction.md#form-a-prompt-from-an-idea)
+when the picture needs conception. Text or image sources can already direct
+the portrayal. Preserve those choices and develop open work at its actual
+scope, using meaningful concepts and necessary distinctions.
 
-For consequential authoring choices in an open brief, carry out the
-[conception work](production-direction.md#form-a-prompt-from-an-idea) while
-developing the actual proposal. Use [discovery](sparse-discovery.md#conceive-the-open-picture)
-while relevant design choices remain open. Retain what the request asks to
-develop, its subject roles and any stated use. Understanding a topic does not
-settle those choices; adding a scene or theme is not required. Read
-[Creative core](../creative-core.md) and
-[Visual construction](../finishing-layers-specification.md) for open picture
-design, before selecting a technique or querying an already preferred look.
-Use the relationships relevant to the request; the user need not supply craft
-terminology. Consult an exact
-selected model's evidence while choosing model-dependent means. The author
-constructs, compares with the original request and revises the actual input.
-Retain the request, source roles, candidate and useful comparisons through
-Authoring work. Present only the requested deliverable. Already directed
-pictures and bounded edits proceed at their requested scope.
 An input that leaves appropriate rendition choices to the model can be
 complete. Omit unselected medium or finish clauses; do not manufacture them or
 relabel the subject prompt as a rendering instruction to complete bookkeeping.
@@ -83,6 +116,41 @@ wording still requires actual dictionary searches. An unnamed interface uses
 portable wording without invented execution settings. Exact model publication
 or generation later applies the selected model's complete input contract; a
 family draft does not establish that readiness.
+
+## Develop the open proposal
+
+During definition,
+[establish the character for this use](production-direction.md#establish-the-character-for-this-use):
+read the applicable definition or develop a concrete proposal before delivering
+its prompt. A short inline definition can serve an isolated image; a complete
+Persona dossier, name or registration is not required. An open mood or place
+does not by itself turn the task into a setting-only prompt. Explicit support
+work and bounded edits keep their requested scope.
+
+A concrete character proposal includes its short definition and the
+corresponding wording for the details being developed. Follow
+[definition wording](prompt-vocabulary.md#define-a-character-with-usable-wording)
+to make that association readable without requiring tag knowledge. The prompt
+alone is not its definition-to-wording record. For an explicitly prompt-only
+output format, keep the association in the existing authoring source instead
+of adding extra delivery text.
+
+[Choose an open depiction](production-direction.md#choose-an-open-depiction)
+when the picture is first developed. Carry the chosen relationship into
+[construction](production-direction.md#form-a-prompt-from-an-idea). Use [discovery](sparse-discovery.md#conceive-the-open-picture)
+while relevant design choices remain open. Retain what the request asks to
+develop, its subject roles and any stated use. Understanding a topic does not
+settle those choices; adding a scene or theme is not required. Read
+[Creative core](../creative-core.md) and
+[Visual construction](../finishing-layers-specification.md) for open picture
+design, before selecting a technique or querying an already preferred look.
+Use the relationships relevant to the request; the user need not supply craft
+terminology. Consult an exact
+selected model's evidence while choosing model-dependent means. The author
+constructs, compares with the original request and revises the actual input.
+Retain the request, source roles, candidate and useful comparisons through
+Authoring work. Present only the requested deliverable. Already directed
+pictures and bounded edits proceed at their requested scope.
 
 ## Knowledge and sources
 
@@ -119,26 +187,40 @@ by their actual order and selected properties. Do not infer unobserved design
 as if it were visible evidence.
 
 When visual evidence can materially answer the current question, inspect its
-complete assets and source images before adopting a contribution. Deliver
-selected reference files through [Prompt Artifact Reference Runtime](reference-prompt-artifacts.md).
-A path or hash is not delivery. Create `reference-use-plan.json` only for
-selected references, `surface-lighting-plan.json` when transfer needs an
-explicit contract, and `prepared-reference-set.json` only for a target-specific
-or generation-ready package. Do not create empty reference artifacts.
+complete assets and source images before adopting a contribution. Use already supplied media according to its selected contribution. When
+the requested result includes reusable reference files, deliver them through
+[Prompt Artifact Reference Runtime](reference-prompt-artifacts.md). A path or
+hash is not delivery. Executable transport follows generation preparation.
 
 ## Rendition and delivery
 
-Develop the commissioned depiction using Production direction and compose its
-actual candidate through Authoring work. The complete description may also
-serve as a portable descriptive prompt. Apply the
-[Prompt Writing Guide](prompt-writing-guide.md) to produce the
-requested form under a named target's evidence. A tag rendition is not a
-sentence-by-sentence conversion; a supported mixed rendition retains necessary
-phrases when tags would lose the meaning. Do not restart design from the guide's examples
-or turn each planning field into a clause.
+Complete the selected depiction through its actual text, images and native
+controls. Execute [input construction](authoring-work.md#assemble-the-model-input)
+and [continue the received input](authoring-work.md#complete-the-received-input).
+The received input exposes the selected images and scoped applications, native
+fields, author-only sources and current wording. Decide which information those
+images and fields already carry and what assignments or scene information need
+text. Compose or amend at the scope of the current operation, revising provisional
+wording in composition and preserving baseline choices outside the authorized
+change in an amendment. Keep explicitly required wording. An input-only amendment retains the complete
+prompt. Consequential new design choices use their definition or depiction
+stage, then return to this same input.
 
-Preserve the situation, action, relationships, qualities, degree, exact
-requirements and applicable exclusions in their source roles. Choose the
+Scoped source applications bind their selected contribution to the actual image.
+Authored reference wording remains in the one editable prompt; its stable markers
+resolve against those bindings and attachment order. Grammar checks, exports
+and request fields consume the same resolved text. With portable text as the
+only usable carrier, express the needed source meaning there in full.
+
+Apply the [Prompt Writing Guide](prompt-writing-guide.md) to the selected
+target's input. A tag rendition uses supported terms and any authored phrases
+needed to retain the meaning; the target evidence decides available syntax.
+The actual commission and selected picture supply the content of that rendition.
+
+Preserve the situation, action, relationships, qualities, degree and exact
+target requirements, including required absences at their actual scope. Resolve
+source authority in source applications and communicate selected contributions
+through their chosen carriers. Choose the
 closest supported realization when the requested input form cannot express
 every distinction, and name the consequential remaining limits. Supply context
 only through a form the actual renderer can use. The agent's broader context
@@ -153,13 +235,18 @@ A character ID or an unexplained emotion label supplies no missing visible
 definition to the renderer.
 
 Judge the completed input through
-[Observe and repair](production-direction.md#observe-and-repair). Agreement
+[Review the complete input](production-direction.md#review-the-complete-input). Agreement
 with agent-authored instructions alone does not establish that those
 instructions serve the request. Complete the assessment or rendition when the
 requested question or depiction is sufficiently resolved. Deliver the requested
-prompt, supported negative channel, separate execution settings and selected
-reference artifacts; omit empty placeholders. Distinguish completion of the
-requested text from characterized execution and observed image performance.
+prompt, supported negative channel and separate execution settings; omit empty
+placeholders. Include reusable reference artifacts when that file or package
+delivery is requested. A conversational request-field template is derived by `authoring_work.py input`
+from the actual candidate, selected target schema, controls and image sources.
+It can identify reference slots before provider media identifiers exist. Report the actual unresolved bindings. A
+verified executable request uses generation preparation. Completion of the
+requested text, verified transport and observed image performance are separate
+results.
 An unbound provider or untested model response can leave a researched rendition
 provisional without preventing delivery of the authorized text. For an external
 handoff, select a documented text interface and encoding path when the request
@@ -185,8 +272,13 @@ model-targeted prompt still requires its real vocabulary search and grammar
 contract. [Authored storage](production-authored-storage.md) owns exact revision,
 delivery and requested-review completion.
 For a plain prompt file without a Production run, use the completed
-[Authoring work export](authoring-work.md#inspect-and-deliver). It keeps the
+[Authoring work export](authoring-work.md#inspect-and-export-recorded-content). It keeps the
 candidate's selected target and documents under their existing content owners.
+
+Create `reference-use-plan.json` only for selected references,
+`surface-lighting-plan.json` when transfer needs an explicit contract, and
+`prepared-reference-set.json` only for a target-specific or generation-ready
+package. Do not create empty reference artifacts.
 
 ### Specialized prompt artifact export
 
@@ -308,22 +400,22 @@ in `content.retrieval_unavailable`; required unresolved work blocks preparation.
 
 Use the same model-bound vocabulary command for every target. It performs the
 required search and returns candidates, or reports that no vocabulary work is
-required. Complete returned wording selections in that record. Extract the
-current prompt and any selected negative or plot from the work for settlement;
-those files carry the candidate's actual bytes. Bind the completed record to
-that text, selected model and approved plot:
+required. Complete returned wording selections in that record. Derive the
+current input and use its resolved prompt and negative files for settlement;
+those files carry the exact text after source bindings resolve. Bind the
+completed record to that text, selected model and approved plot:
 
 ```bash
-python scripts/authoring_work.py extract work.json --pointer /prompt --out prompt.txt
+python scripts/authoring_work.py input work.json --out-dir RUNTIME/input
 python scripts/prompt_retrieval.py lookups.json --settle --model MODEL_ID \
-  --prompt-file prompt.txt --weighting literal --out retrieval-settled.json
+  --prompt-file RUNTIME/input/resolved-prompt.txt --weighting literal --out retrieval-settled.json
 ```
 
-Use the actual parser. Supply an extracted negative with `--negative-file FILE`
+Use the actual parser. Supply the derived negative with `--negative-file FILE`
 and a selected extracted plot with `--plot-file FILE`. An acquired external
 target uses `--model-file MODEL_JSON` containing the work's actual `model_record`.
-Use the same `extract` command with `/negative`, `/documents/plot` or
-`/model_record` for those selected intermediate inputs.
+Use `authoring_work.py extract` with `/documents/plot` or `/model_record`
+for those selected structured intermediate inputs.
 Store the settled result under `content.documents.retrieval_record` at its
 existing owner. Settlement binds the concluded investigation to its exact text
 and target; the author assesses the meaning and contribution.

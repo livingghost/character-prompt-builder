@@ -464,8 +464,7 @@
             "prompt_field",
             "count_field",
             "operation_field",
-            "count",
-            "reference_fields"
+            "count"
           ],
           "additionalProperties": false,
           "allOf": [
@@ -501,7 +500,7 @@
           "type": "null"
         }
       ],
-      "description": "The exact external request, or null for dispatcher reference preparation. A plan with no references requires this binding and an empty reference_fields array."
+      "description": "The exact external request, or null for dispatcher reference preparation."
     },
     "prepared_references": {
       "type": "string",
@@ -512,7 +511,6 @@
   "required": [
     "artifact_type",
     "model",
-    "references",
     "external_request"
   ],
   "title": "Shared image input plan",
@@ -555,21 +553,32 @@
                 }
               }
             }
-          },
-          "external_request": {
-            "type": "object"
           }
         }
       },
       "then": {
+        "propertyNames": {"enum": ["artifact_type", "model", "external_request"]},
         "properties": {
           "external_request": {
+            "type": "object",
+            "not": {"required": ["reference_fields"]},
+            "properties": {
+              "render_intent": {
+                "properties": {"execution_mode": {"const": "text-to-image"}}
+              }
+            },
             "required": [
               "negative_field",
               "prompt_syntax",
               "vocabulary_record"
             ]
           }
+        }
+      },
+      "else": {
+        "required": ["references"],
+        "properties": {
+          "external_request": {"required": ["reference_fields"]}
         }
       }
     }

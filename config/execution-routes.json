@@ -582,7 +582,10 @@
         "save",
         "complete-authored"
       ],
-      "default_operation": "author"
+      "default_operation": "author",
+      "authoring_reads": [
+        "references/runtime/prompt-only-core"
+      ]
     },
     "reference-artifacts": {
       "reads": [
@@ -597,7 +600,10 @@
         "save",
         "complete-authored"
       ],
-      "default_operation": "author"
+      "default_operation": "author",
+      "authoring_reads": [
+        "references/runtime/prompt-only-core"
+      ]
     },
     "generation": {
       "reads": [
@@ -621,7 +627,10 @@
         "dispatcher": [
           "generation-package"
         ]
-      }
+      },
+      "authoring_reads": [
+        "references/runtime/prompt-only-core"
+      ]
     },
     "state-series": {
       "reads": [
@@ -695,7 +704,10 @@
         "dispatcher": [
           "generation-package"
         ]
-      }
+      },
+      "authoring_reads": [
+        "references/runtime/prompt-only-core"
+      ]
     },
     "upscale": {
       "reads": [
@@ -764,7 +776,10 @@
         "save",
         "complete-authored"
       ],
-      "default_operation": "author"
+      "default_operation": "author",
+      "authoring_reads": [
+        "references/runtime/prompt-only-core"
+      ]
     },
     "story-context": {
       "reads": [
@@ -1564,14 +1579,17 @@
               "choose-the-expression",
               "carry-the-chosen-depiction-into-the-input",
               "choose-framing-from-the-intended-effect",
+              "read-and-apply-a-visual-source",
               "form-a-prompt-from-an-image",
               "carry-the-selected-image-contribution-into-the-input",
+              "choose-an-open-depiction",
               "form-a-prompt-from-an-idea",
               "worked-depictions",
               "record-the-production-direction",
               "keep-authoring-context-out-of-consumer-instructions",
               "preserve-accepted-variation-at-its-declared-scope",
-              "an-image-of-an-action-is-not-the-action"
+              "an-image-of-an-action-is-not-the-action",
+              "judge-requirements-and-realizations"
             ],
             "reason": "Author and compare the commissioned depiction, source use, framing, appearance and independent criteria before preparation; retain both image- and idea-based construction and accepted variation. Artifact review and result repair have their later operation owner."
           }
@@ -1668,7 +1686,9 @@
               "bind-the-actual-transport",
               "bind-a-hosted-carrier-url",
               "bind-external-media",
-              "retain-source-and-carrier-evidence"
+              "retain-source-and-carrier-evidence",
+              "record-selected-reference-uses",
+              "bind-reference-wording-to-prepared-media"
             ],
             "reason": "Prepare every selected source with its exact authority, attributes, coverage, authored image directions and actual transport binding. Upload occurs only under the execution contract."
           }
@@ -1750,7 +1770,8 @@
           {
             "sections": [
               "authoring-work",
-              "apply-sources-to-this-candidate"
+              "apply-sources-to-this-candidate",
+              "record-source-applications"
             ],
             "reason": "Preserve the actual request, active source applications, subject definitions and their original authority throughout the current editable work.",
             "stages": [
@@ -1770,7 +1791,8 @@
           },
           {
             "sections": [
-              "begin-from-the-current-request"
+              "begin-from-the-current-request",
+              "begin-a-recorded-candidate"
             ],
             "reason": "Develop the actual character definition and its researched wording from the current commission.",
             "stages": [
@@ -1780,7 +1802,10 @@
           {
             "sections": [
               "compose-or-amend-actual-content",
-              "compare-actual-candidates"
+              "compare-actual-candidates",
+              "edit-recorded-content",
+              "compare-recorded-candidates",
+              "complete-the-received-input"
             ],
             "reason": "Construct or amend the actual candidate and compare consequential alternatives within the retained commission.",
             "stages": [
@@ -1790,7 +1815,11 @@
           {
             "sections": [
               "compose-or-amend-actual-content",
-              "inspect-and-deliver"
+              "inspect-and-deliver",
+              "edit-recorded-content",
+              "inspect-and-export-recorded-content",
+              "complete-the-received-input",
+              "write-visual-instructions"
             ],
             "reason": "Edit the actual rendition and assess its meaning against the whole request and sources.",
             "stages": [
@@ -1799,7 +1828,8 @@
           },
           {
             "sections": [
-              "inspect-and-deliver"
+              "inspect-and-deliver",
+              "inspect-and-export-recorded-content"
             ],
             "stages": [
               "prepare"
@@ -1817,7 +1847,8 @@
           },
           {
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input"
             ],
             "reason": "Construct the revised frame and check the complete delivered image instruction against the commission.",
             "compositions": [
@@ -1833,7 +1864,8 @@
               "amend"
             ],
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input"
             ],
             "stages": [
               "prepare"
@@ -1842,7 +1874,8 @@
           },
           {
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input"
             ],
             "reason": "Use the retained candidate for comparison while composing the revised image from its current request and selected sources.",
             "conditions_all": [
@@ -1858,7 +1891,8 @@
               "comparison-baseline"
             ],
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input"
             ],
             "stages": [
               "prepare"
@@ -2283,9 +2317,10 @@
           {
             "sections": [
               "choose-framing-from-the-intended-effect",
-              "record-the-production-direction"
+              "record-the-production-direction",
+              "judge-requirements-and-realizations"
             ],
-            "reason": "Choose the visible character scale and ground requirements before the first concrete depiction, criteria or prompt draft; keep authored means distinct from required outcomes.",
+            "reason": "Honor the commissioned view. When distance is open in a character portrayal, give the character most of the frame and choose the visible extent from the pose and action.",
             "stages": [
               "definition",
               "depiction"
@@ -2304,9 +2339,10 @@
           },
           {
             "sections": [
+              "choose-an-open-depiction",
               "form-a-prompt-from-an-idea"
             ],
-            "reason": "Develop the initial character proposal and picture together from the sparse commission, then refine that construction before model wording.",
+            "reason": "Compare open depictions at the intended subject scale, maintaining established choices and giving the setting its commissioned role.",
             "stages": [
               "definition",
               "depiction"
@@ -2317,9 +2353,26 @@
           },
           {
             "sections": [
+              "read-and-apply-a-visual-source"
+            ],
+            "reason": "Interpret the actual visual source, its assigned contribution and the whole picture at its applicable scope.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition",
+              "prepare"
+            ],
+            "conditions_any": [
+              "image-source",
+              "references",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
               "form-a-prompt-from-an-image"
             ],
-            "reason": "Read the complete selected visual contribution, its assigned scope, permitted changes and whole-picture relationships before choosing its application.",
+            "reason": "Develop open picture construction from the complete selected visual contribution and permitted changes.",
             "stages": [
               "definition",
               "depiction"
@@ -2335,8 +2388,10 @@
               "carry-the-chosen-depiction-into-the-input",
               "keep-authoring-context-out-of-consumer-instructions"
             ],
-            "reason": "Carry the chosen construction and necessary premises into actual model input, retaining production history at its owner.",
+            "reason": "Choose the contributions of text, delivered images and controls before the first input draft; carry that decision into rendition and preparation.",
             "stages": [
+              "definition",
+              "depiction",
               "rendition",
               "prepare"
             ]
@@ -2345,8 +2400,10 @@
             "sections": [
               "carry-the-selected-image-contribution-into-the-input"
             ],
-            "reason": "Preserve the selected image's actual contribution and reference-to-text relationship in the finished input.",
+            "reason": "Choose the contributions of text, delivered images and controls before the first input draft; carry that decision into rendition and preparation.",
             "stages": [
+              "definition",
+              "depiction",
               "rendition",
               "prepare"
             ],
@@ -2614,7 +2671,8 @@
           {
             "sections": [
               "exact-reference-delivery",
-              "selection-and-authority"
+              "selection-and-authority",
+              "record-selected-reference-uses"
             ],
             "reason": "Use only selected original media at its exact authoring, source and adopted authority.",
             "conditions_any": [
@@ -2626,7 +2684,8 @@
           {
             "sections": [
               "resolve-the-attributes-needed-by-this-image",
-              "reference-identities-and-coverage"
+              "reference-identities-and-coverage",
+              "record-selected-reference-uses"
             ],
             "reason": "Resolve the required source attributes, declared reference identity and subject coverage before depicting them.",
             "stages": [
@@ -2641,7 +2700,8 @@
           },
           {
             "sections": [
-              "author-the-consumed-reference-direction"
+              "author-the-consumed-reference-direction",
+              "bind-reference-wording-to-prepared-media"
             ],
             "reason": "Express each selected image's actual use and bounded contribution in the model-facing input.",
             "stages": [
@@ -2878,7 +2938,9 @@
             "sections": [
               "prompt-only-core",
               "knowledge-and-sources",
-              "record-actual-investigations"
+              "record-actual-investigations",
+              "author-or-assess-the-depiction",
+              "develop-the-open-proposal"
             ],
             "reason": "Retain the actual sources and complete inspected knowledge behind definition choices and wording research.",
             "stages": [
@@ -2889,6 +2951,7 @@
             "sections": [
               "prompt-only-core",
               "author-or-assess-the-depiction",
+              "develop-the-open-proposal",
               "knowledge-and-sources",
               "record-actual-investigations"
             ],
@@ -3156,7 +3219,6 @@
               "sdxl-and-comfyui-adapter",
               "prompt-and-negative-rendition",
               "text-weights-and-conditioning-channels",
-              "reference-forwarding",
               "provider-backed-recommendations",
               "implementation-evidence"
             ],
@@ -3494,7 +3556,8 @@
               "bind-a-hosted-carrier-url",
               "recover-uploads-and-cleanup",
               "bind-external-media",
-              "retain-source-and-carrier-evidence"
+              "retain-source-and-carrier-evidence",
+              "record-selected-reference-uses"
             ],
             "reason": "Execute the exact saved request with its complete authority, input interpretation, transport, capture and recovery conditions. New authoring and construction procedures belong to a reopened input."
           }
@@ -3633,7 +3696,11 @@
               "begin-from-the-current-request",
               "apply-sources-to-this-candidate",
               "compare-actual-candidates",
-              "inspect-and-deliver"
+              "inspect-and-deliver",
+              "begin-a-recorded-candidate",
+              "record-source-applications",
+              "compare-recorded-candidates",
+              "inspect-and-export-recorded-content"
             ],
             "reason": "Judge the saved artifact against its commission, complete source scopes and prepared criteria, preserving actual observation, evidence limits and recovery. Constructing a new depiction belongs to a reopened input."
           }
@@ -3656,9 +3723,10 @@
               "preserve-accepted-variation-at-its-declared-scope",
               "an-image-of-an-action-is-not-the-action",
               "observe-and-repair",
-              "a-failure-must-leave-an-actionable-record"
+              "a-failure-must-leave-an-actionable-record",
+              "review-the-complete-input"
             ],
-            "reason": "Judge the saved artifact against its commission, complete source scopes and prepared criteria, preserving actual observation, evidence limits and recovery. Constructing a new depiction belongs to a reopened input."
+            "reason": "Judge the result against its commission, retained choices and independent criteria. Check actual character scale and the role of the setting within that scope. Preserve evidence limits and reopen the input for repair."
           }
         ],
         "references/runtime/image-generation": [
@@ -3707,7 +3775,8 @@
               "exact-reference-delivery",
               "selection-and-authority",
               "reference-identities-and-coverage",
-              "retain-source-and-carrier-evidence"
+              "retain-source-and-carrier-evidence",
+              "record-selected-reference-uses"
             ],
             "reason": "Judge the saved artifact against its commission, complete source scopes and prepared criteria, preserving actual observation, evidence limits and recovery. Constructing a new depiction belongs to a reopened input."
           }
@@ -3927,7 +3996,10 @@
             "sections": [
               "authoring-work",
               "apply-sources-to-this-candidate",
-              "compose-or-amend-actual-content"
+              "compose-or-amend-actual-content",
+              "record-source-applications",
+              "edit-recorded-content",
+              "complete-the-received-input"
             ],
             "reason": "Apply the current request and acquired originals to the retained candidate; preserve the baseline and change only the authored scope.",
             "profiles_any": [
@@ -3942,7 +4014,8 @@
           },
           {
             "sections": [
-              "begin-from-the-current-request"
+              "begin-from-the-current-request",
+              "begin-a-recorded-candidate"
             ],
             "reason": "A changed definition or source authority reopens the character and its applicable requirements.",
             "profiles_any": [
@@ -3951,7 +4024,8 @@
           },
           {
             "sections": [
-              "compare-actual-candidates"
+              "compare-actual-candidates",
+              "compare-recorded-candidates"
             ],
             "reason": "Compare the consequential depiction alternatives within the retained commission.",
             "profiles_any": [
@@ -3961,7 +4035,8 @@
           {
             "sections": [
               "inspect-and-deliver",
-              "save-or-execute-the-same-work"
+              "save-or-execute-the-same-work",
+              "inspect-and-export-recorded-content"
             ],
             "reason": "Bind the completed edit to its actual source basis and final input without treating retained receipts as knowledge.",
             "stages": [
@@ -3970,7 +4045,9 @@
           },
           {
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input",
+              "write-visual-instructions"
             ],
             "reason": "Construct the revised frame and check the complete delivered image instruction against the commission.",
             "profiles_any": [
@@ -3984,7 +4061,8 @@
           {
             "sections": [
               "authoring-work",
-              "apply-sources-to-this-candidate"
+              "apply-sources-to-this-candidate",
+              "record-source-applications"
             ],
             "reason": "Preserve the current request, source applications and retained content during execution binding. Composing or rewriting the frame belongs to a changed definition, depiction or rendition.",
             "profiles_any": [
@@ -4188,16 +4266,22 @@
             "reason": "Develop changed identity facts and resolve their current visible meaning.",
             "profiles_any": [
               "amend-definition"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
             ]
           },
           {
             "sections": [
               "translate-established-facts-into-the-current-appearance",
+              "choose-an-open-depiction",
               "choose-the-expression",
               "choose-framing-from-the-intended-effect",
-              "record-the-production-direction"
+              "record-the-production-direction",
+              "judge-requirements-and-realizations"
             ],
-            "reason": "Construct the changed view, pose or depiction from the retained definition and independent criteria.",
+            "reason": "Construct the commissioned change from the retained definition and independent criteria. Reopen character distance only within that change.",
             "profiles_any": [
               "amend-depiction"
             ],
@@ -4208,16 +4292,27 @@
           },
           {
             "sections": [
-              "translate-established-facts-into-the-current-appearance",
-              "choose-the-expression",
-              "choose-framing-from-the-intended-effect",
-              "record-the-production-direction"
+              "read-and-apply-a-visual-source"
             ],
-            "reason": "Keep the original applicable construction knowledge while selected source content remains unresolved.",
+            "reason": "Interpret the changed visual source and its selected contribution at the current scope.",
             "profiles_any": [
-              "amend-depiction"
+              "amend-references"
+            ]
+          },
+          {
+            "sections": [
+              "read-and-apply-a-visual-source"
+            ],
+            "reason": "Interpret applicable or possibly visual source content and its selected contribution at the current scope.",
+            "profiles_any": [
+              "amend-definition",
+              "amend-depiction",
+              "amend-rendition",
+              "retarget"
             ],
             "conditions_any": [
+              "image-source",
+              "references",
               "unknown-sources"
             ]
           },
@@ -4225,7 +4320,7 @@
             "sections": [
               "form-a-prompt-from-an-image"
             ],
-            "reason": "Read changed visual sources as actual evidence and express each bounded contribution in the input.",
+            "reason": "Develop open picture construction from changed visual sources and their permitted contributions.",
             "profiles_any": [
               "amend-references"
             ],
@@ -4249,10 +4344,9 @@
           },
           {
             "sections": [
-              "form-a-prompt-from-an-image",
               "carry-the-selected-image-contribution-into-the-input"
             ],
-            "reason": "Keep both original visual-source interpretation and expression contracts while selected source content is unresolved.",
+            "reason": "Retain the selected image contribution contract while source content remains unresolved.",
             "profiles_any": [
               "amend-references"
             ],
@@ -4567,7 +4661,8 @@
           {
             "sections": [
               "exact-reference-delivery",
-              "selection-and-authority"
+              "selection-and-authority",
+              "record-selected-reference-uses"
             ],
             "reason": "Keep selected original reference media at its declared scope and authority.",
             "conditions_any": [
@@ -4579,7 +4674,8 @@
           {
             "sections": [
               "resolve-the-attributes-needed-by-this-image",
-              "reference-identities-and-coverage"
+              "reference-identities-and-coverage",
+              "record-selected-reference-uses"
             ],
             "reason": "Resolve changed views and selected references against retained identity coverage.",
             "profiles_any": [
@@ -4590,7 +4686,8 @@
           },
           {
             "sections": [
-              "author-the-consumed-reference-direction"
+              "author-the-consumed-reference-direction",
+              "bind-reference-wording-to-prepared-media"
             ],
             "reason": "Express each changed reference use and its allowed contribution in the actual model input.",
             "profiles_any": [
@@ -4605,7 +4702,8 @@
           },
           {
             "sections": [
-              "author-the-consumed-reference-direction"
+              "author-the-consumed-reference-direction",
+              "bind-reference-wording-to-prepared-media"
             ],
             "reason": "Keep the original applicable knowledge while selected source content remains unresolved.",
             "profiles_any": [
@@ -4930,6 +5028,20 @@
             "profiles_any": [
               "amend-definition",
               "amend-depiction"
+            ]
+          },
+          {
+            "sections": [
+              "develop-the-open-proposal"
+            ],
+            "reason": "Develop the open character or picture choices reopened by the selected amendment.",
+            "profiles_any": [
+              "amend-definition",
+              "amend-depiction"
+            ],
+            "stages": [
+              "definition",
+              "depiction"
             ]
           },
           {
@@ -5932,7 +6044,9 @@
         "references/runtime/authoring-work": [
           {
             "sections": [
-              "write-the-revised-image"
+              "write-the-revised-image",
+              "complete-the-received-input",
+              "write-visual-instructions"
             ],
             "reason": "Read the actual prompt beside the commission, construct the revised frame and review what the model will receive."
           }
@@ -5963,6 +6077,759 @@
         "references/runtime/render-contract": "The draft shows the bound rendering phrase and the reader supplies the complete current model card. Selecting rendering or changing controls reopens the rendering contract.",
         "references/runtime/reference-delivery": "The saved draft shows the actual bound contributions, markers and image positions. Reassigning reference uses or changing their transport opens the reference inputs."
       }
+    },
+    "conversation": {
+      "documents": {
+        "references/runtime/authoring-work": [
+          {
+            "sections": [
+              "authoring-work",
+              "author-in-conversation",
+              "begin-from-the-current-request",
+              "apply-sources-to-this-candidate"
+            ],
+            "reason": "Interpret the acquired candidate, commission, definitions and source applications.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "compose-or-amend-actual-content"
+            ],
+            "reason": "Distinguish the current source, actual baseline and authorized change before developing the character definition.",
+            "stages": [
+              "definition"
+            ]
+          },
+          {
+            "sections": [
+              "compose-or-amend-actual-content",
+              "compare-actual-candidates"
+            ],
+            "reason": "Construct the selected depiction and compare consequential alternatives when needed.",
+            "stages": [
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "assemble-the-model-input",
+              "complete-the-received-input",
+              "write-visual-instructions",
+              "compose-or-amend-actual-content",
+              "inspect-and-deliver"
+            ],
+            "reason": "Select actual source uses, attachments and native values through the current input owners, then author or amend the rendition from that combination.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Reconstruct the resulting frame while preserving the retained scope of the actual baseline.",
+            "compositions": [
+              "amend"
+            ],
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "write-the-revised-image"
+            ],
+            "reason": "Use an explicitly selected baseline when comparing the current candidate.",
+            "conditions_any": [
+              "comparison-baseline"
+            ],
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "assemble-the-model-input",
+              "complete-the-received-input",
+              "compose-or-amend-actual-content",
+              "inspect-and-deliver"
+            ],
+            "reason": "Apply the specified changes to the retained prompt through the current input owners. Inspect and deliver the complete amended input.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_any": [
+              "literal-amendment"
+            ]
+          }
+        ],
+        "references/runtime/production-direction": [
+          {
+            "sections": [
+              "production-direction"
+            ],
+            "reason": "Interpret the commission and its applicable sources, keeping direction, model input and assessment distinct."
+          },
+          {
+            "sections": [
+              "establish-the-character-for-this-use",
+              "translate-established-facts-into-the-current-appearance"
+            ],
+            "reason": "Develop the character definition and appearance within the actual request and source authority.",
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "choose-framing-from-the-intended-effect",
+              "judge-requirements-and-realizations"
+            ],
+            "reason": "Honor the commissioned view. When distance is open in a character portrayal, give the character most of the frame and choose the visible extent from the pose and action.",
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "judge-requirements-and-realizations"
+            ],
+            "reason": "Distinguish required outcomes, adopted scope and permitted variation from the selected means when wording or reviewing the input.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "translate-established-facts-into-the-current-appearance",
+              "choose-the-expression",
+              "worked-depictions"
+            ],
+            "reason": "Develop the selected appearance and expression through complete worked depictions after the initial portrayal and requirements are established.",
+            "stages": [
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "choose-an-open-depiction",
+              "form-a-prompt-from-an-idea"
+            ],
+            "reason": "Compare open depictions at the intended subject scale, maintaining established choices and giving the setting its commissioned role.",
+            "stages": [
+              "definition",
+              "depiction"
+            ],
+            "compositions": [
+              "compose"
+            ]
+          },
+          {
+            "sections": [
+              "read-and-apply-a-visual-source"
+            ],
+            "reason": "Interpret the actual visual source, its assigned contribution and the whole picture at its applicable scope.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition",
+              "prepare"
+            ],
+            "conditions_any": [
+              "image-source",
+              "references",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "form-a-prompt-from-an-image"
+            ],
+            "reason": "Develop open picture construction from the complete selected visual contribution and permitted changes.",
+            "stages": [
+              "definition",
+              "depiction"
+            ],
+            "conditions_any": [
+              "image-source",
+              "references",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "carry-the-chosen-depiction-into-the-input",
+              "keep-authoring-context-out-of-consumer-instructions"
+            ],
+            "reason": "Apply the selected contributions of text, delivered images and controls to the actual input at their proper scope.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition",
+              "prepare"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "carry-the-selected-image-contribution-into-the-input"
+            ],
+            "reason": "Apply the selected contributions of text, delivered images and controls to the actual input at their proper scope.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition",
+              "prepare"
+            ],
+            "conditions_any": [
+              "image-source",
+              "references",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "preserve-accepted-variation-at-its-declared-scope"
+            ],
+            "reason": "Retain an existing accepted allowance at its exact authority and source scope during definition, depiction, rendition and input binding.",
+            "conditions_any": [
+              "accepted-variation",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "an-image-of-an-action-is-not-the-action"
+            ],
+            "reason": "Interpret the selected action slice as a bounded visible realization while preserving its actual state and review conditions.",
+            "conditions_any": [
+              "action-slice",
+              "state",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "review-the-complete-input"
+            ],
+            "reason": "Compare the complete text, selected media and controls with the commission and retained sources. Check that the intended subject scale and setting survive wording.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          }
+        ],
+        "references/runtime/prompt-only-core": [
+          {
+            "sections": [
+              "prompt-only-core",
+              "read-for-conversational-authoring",
+              "author-or-assess-the-depiction",
+              "develop-the-open-proposal",
+              "knowledge-and-sources"
+            ],
+            "reason": "Interpret the commission and applicable source authority for character definition or depiction as the work requires.",
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "prompt-only-core",
+              "read-for-conversational-authoring",
+              "author-or-assess-the-depiction",
+              "knowledge-and-sources",
+              "rendition-and-delivery",
+              "retrieved-wording-checks",
+              "optional-structural-detail"
+            ],
+            "reason": "Express and inspect the selected depiction, source applications and target rendition.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "prompt-only-core",
+              "rendition-and-delivery"
+            ],
+            "reason": "Preserve the requested format and delivery limits for an existing prompt with specified replacements.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_any": [
+              "literal-amendment"
+            ]
+          }
+        ],
+        "references/runtime/reference-delivery": [
+          {
+            "sections": [
+              "exact-reference-delivery",
+              "selection-and-authority",
+              "resolve-the-attributes-needed-by-this-image"
+            ],
+            "reason": "Determine the source authority, assigned contributions and attribute coverage of each selected image.",
+            "conditions_any": [
+              "references",
+              "image-source",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "author-the-consumed-reference-direction"
+            ],
+            "reason": "Write model-facing source contributions in the context of the complete selected input.",
+            "conditions_any": [
+              "references",
+              "image-source",
+              "unknown-sources"
+            ],
+            "stages": [
+              "rendition"
+            ]
+          }
+        ],
+        "references/runtime/prompt-composition": [
+          {
+            "sections": [
+              "image-intent-and-anchor-integrity",
+              "whole-image-art-direction",
+              "select-the-depiction",
+              "carry-scene-intent-into-depiction",
+              "construction-order",
+              "representation-grammar",
+              "catalog-retrieval-and-inspection",
+              "creative-latitude-and-interaction"
+            ],
+            "reason": "Develop the commission as a coherent picture, including meaningful visual relationships and investigation when needed.",
+            "stages": [
+              "definition",
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "image-intent-and-anchor-integrity",
+              "carry-scene-intent-into-depiction",
+              "prompt-assembly-and-review",
+              "competing-realization-test"
+            ],
+            "reason": "Carry the selected construction into coherent target wording and assess consequential uncertainty in the whole input.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "revision-contract"
+            ],
+            "reason": "Preserve and review the actual requested change against its complete baseline.",
+            "compositions": [
+              "amend"
+            ],
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/character-identity-contract": [
+          {
+            "sections": [
+              "character-identity-contract",
+              "identity-at-the-authored-level-of-detail",
+              "corresponding-wording-in-the-definition",
+              "construct-the-character-in-the-scene",
+              "owns",
+              "does-not-own",
+              "rendered-reference-transfer-boundary",
+              "anchor-fragments",
+              "coverage-requirements"
+            ],
+            "reason": "Preserve the complete selected identity, source authority and visible coverage in its actual scene and input."
+          }
+        ],
+        "references/visual-reference-activation-and-transport": [
+          {
+            "sections": [
+              "semantic-reading",
+              "role-map",
+              "reference-to-prompt-synthesis",
+              "surface-and-lighting"
+            ],
+            "reason": "Interpret supplied or unresolved visual evidence and its bounded contributions to the commissioned input.",
+            "conditions_any": [
+              "image-source",
+              "references",
+              "unknown-sources"
+            ]
+          },
+          {
+            "sections": [
+              "semantic-reading",
+              "role-map",
+              "reference-to-prompt-synthesis",
+              "surface-and-lighting"
+            ],
+            "reason": "Interpret explicitly selected visual evidence and its bounded contributions to the commissioned input.",
+            "features_any": [
+              "references",
+              "visual-evidence"
+            ]
+          }
+        ],
+        "references/runtime/prompt-weighting": [
+          {
+            "sections": [
+              "explicit-prompt-weighting",
+              "author-the-matching-rendition",
+              "weights-and-conditioning-channels",
+              "recommendations-and-shared-reference-instructions",
+              "sources"
+            ],
+            "reason": "Use only the selected interface grammar and preserve the scope of authored clauses and recommendations.",
+            "stages": [
+              "rendition"
+            ]
+          }
+        ],
+        "references/runtime/model-evidence": [
+          {
+            "sections": [
+              "model-request-evidence",
+              "prompt-input-evidence",
+              "keep-kinds-of-evidence-apart"
+            ],
+            "reason": "Distinguish model input evidence and provider guidance from an observed generation.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/gpt-image": [
+          {
+            "sections": [
+              "gpt-image-adapter",
+              "prompt-rendition"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/grok-imagine": [
+          {
+            "sections": [
+              "grok-imagine-adapter",
+              "prompt-rendition"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/novelai": [
+          {
+            "sections": [
+              "novelai-adapter",
+              "prompt-rendition",
+              "negative-transport"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/midjourney-niji": [
+          {
+            "sections": [
+              "midjourney-and-niji-adapter",
+              "prompt-rendition",
+              "negative-transport"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/instruction-edit": [
+          {
+            "sections": [
+              "instruction-edit-adapter",
+              "purpose",
+              "instruction-construction",
+              "reference-handling",
+              "negative-transport"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/adapters/sdxl-comfyui": [
+          {
+            "sections": [
+              "sdxl-and-comfyui-adapter",
+              "prompt-and-negative-rendition",
+              "sampling-behavior",
+              "text-weights-and-conditioning-channels",
+              "provider-backed-recommendations",
+              "implementation-evidence"
+            ],
+            "reason": "Apply the selected model interface rendition and construction advice at its actual scope.",
+            "stages": [
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/runtime/character-repose-workflow": [
+          {
+            "sections": [
+              "character-assets-and-multi-character-scenes",
+              "choose-stages-from-missing-information",
+              "bind-each-reference-to-its-subject-and-use",
+              "direct-the-new-scene",
+              "choose-an-interface-for-each-stage"
+            ],
+            "reason": "Carry selected character, source authority, pose, scene and model guidance into this in-context candidate.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ]
+          }
+        ],
+        "references/runtime/revision-contract": [
+          {
+            "sections": [
+              "revision-contract",
+              "select-the-operation-from-the-request",
+              "read-and-deliver-the-result"
+            ],
+            "reason": "Interpret the requested revision and deliver the complete revised in-context input."
+          }
+        ],
+        "references/runtime/render-contract": [
+          {
+            "sections": [
+              "rendering-choices-and-execution-controls",
+              "read-the-models-guidance"
+            ],
+            "reason": "Keep subject facts distinct from rendering choices and read the selected model's complete current guidance.",
+            "stages": [
+              "definition",
+              "depiction",
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "rendering-choices-and-execution-controls",
+              "read-the-models-guidance",
+              "prompt-input"
+            ],
+            "reason": "Apply the active interface and complete model guidance to a targeted wording edit. A portable text substitution selects no rendering or model controls.",
+            "conditions_any": [
+              "literal-amendment"
+            ],
+            "features_any": [
+              "prompt-dialect"
+            ]
+          },
+          {
+            "sections": [
+              "rendering-choices-and-execution-controls",
+              "read-the-models-guidance"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          },
+          {
+            "sections": [
+              "choose-the-visual-treatment",
+              "represent-the-selected-design",
+              "select-the-operation-and-optional-rendering-declaration",
+              "apply-the-authors-model-selection-preferences"
+            ],
+            "reason": "Choose the actual visual treatment, representation, operation and model-dependent means within source authority.",
+            "stages": [
+              "depiction"
+            ]
+          },
+          {
+            "sections": [
+              "select-the-operation-and-optional-rendering-declaration",
+              "prompt-input",
+              "apply-the-authors-model-selection-preferences",
+              "declare-controls-by-operation"
+            ],
+            "reason": "Write the chosen depiction with the target's actual text forms, operation, preferences and supported controls.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          },
+          {
+            "sections": [
+              "represent-the-selected-design"
+            ],
+            "reason": "Carry a rendering declaration owned by the current generation or selected Production Specification through the subject's complete required design and actual wording.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_any": [
+              "render-intent",
+              "production-spec"
+            ]
+          },
+          {
+            "sections": [
+              "resolve-and-inspect-the-exact-input",
+              "preserve-an-image-during-enlargement"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          },
+          {
+            "executions": [
+              "external"
+            ],
+            "sections": [
+              "external-image-work"
+            ],
+            "stages": [
+              "prepare"
+            ],
+            "reason": "Inspect and bind the saved content through its current source, target, evidence and interface contracts. A changed definition, construction or wording returns to its authoring stage before new decisions are made."
+          },
+          {
+            "sections": [
+              "represent-the-selected-design"
+            ],
+            "reason": "Carry the selected design and any requested or adopted representation through the actual rendition without requiring a formal rendering record.",
+            "stages": [
+              "rendition"
+            ],
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          }
+        ],
+        "references/runtime/prompt-writing-guide": [
+          {
+            "whole_source": true,
+            "reason": "Apply the complete selected writing contract when target-dependent depiction choices are made.",
+            "stages": [
+              "depiction"
+            ],
+            "features_any": [
+              "prompt-dialect"
+            ]
+          },
+          {
+            "whole_source": true,
+            "reason": "Apply the complete writing contract to the actual selected-model rendition, retaining form, parser, meaning, source scope and failure limits.",
+            "stages": [
+              "rendition"
+            ]
+          },
+          {
+            "sections": [
+              "prompt-writing-guide-runtime",
+              "activation",
+              "resolve-the-active-guide",
+              "read-the-rendition-back-before-it-is-sent",
+              "failure-policy",
+              "final-request-dictionary-evidence"
+            ],
+            "reason": "Read back the whole final rendition under its actual guide and require current exact-request vocabulary evidence before publishing the prepared input.",
+            "stages": [
+              "prepare"
+            ]
+          }
+        ],
+        "references/runtime/production-variation": [
+          {
+            "whole_source": true,
+            "reason": "Consult the saved variation and retargeting procedures for broader revision work. Specified textual substitutions use the conversational revision contract.",
+            "conditions_none": [
+              "literal-amendment"
+            ]
+          }
+        ]
+      },
+      "deferred_documents": {
+        "references/runtime/studio": "Studio storage is selected for saving or execution, not in-context delivery.",
+        "references/runtime/production-workflow": "The saved-work workflow belongs to a requested Studio operation.",
+        "references/runtime/production-authoring": "Editable files and compilation belong to requested saved work.",
+        "references/runtime/production-authored-storage": "Authored storage applies when saving or recording a result.",
+        "references/runtime/production-image-inputs": "Exact image-input plans and compiler bindings belong to preparation.",
+        "references/runtime/production-external-inputs": "External execution bindings belong to preparation and execution.",
+        "references/runtime/production-preparation": "Prepared request compilation belongs to preparation.",
+        "references/runtime/production-diagnostic-navigation": "Saved-work diagnostics belong to their affected operation.",
+        "references/runtime/generation-package": "The package and transport are needed when packaging or executing.",
+        "references/runtime/reference-prompt-artifacts": "Reference artifact materialization and export belong to requested artifact work.",
+        "references/derived-visual-evidence": "Derived evidence bundles belong to selected artifact preparation.",
+        "references/runtime/image-generation": "Image generation execution and saved output belong to requested preparation or generation."
+      }
     }
+  },
+  "conversation_context": {
+    "reads": [
+      "references/runtime/authoring-work",
+      "references/runtime/production-direction",
+      "references/runtime/prompt-composition",
+      "references/prompt-knowledge-boundary",
+      "references/runtime/prompt-only-core",
+      "references/visual-reference-activation-and-transport"
+    ]
   }
 }

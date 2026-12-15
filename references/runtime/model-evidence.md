@@ -232,10 +232,9 @@ Replace the uppercase values and hash placeholders before use.
 ```
 
 Use the validation record's exact target in both files, including the selected
-service's wire operation. `text_dialect` matches the model record's
-`prompt_dialect` for a tag-based model, and the contract's `dialects` includes
-that value. For descriptive input, retain the acquired text transport's own
-identifier without adding a tag family to the model record. Select the
+service's wire operation. For descriptive input, retain the acquired text
+transport's own identifier in `text_dialect` and include that value in the
+contract's `dialects`. Select the
 transport using the applicable model and service guidance; retain its source
 bytes and identify the relevant section in each `basis`. The two bases may
 share a source when it supports both choices. Studio paths inside these files

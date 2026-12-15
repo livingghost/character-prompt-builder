@@ -480,27 +480,13 @@ class AcceptedSceneEditTests(ReviewCase):
         proof = next(directory.glob('package.*.references/studio/' + source['proof_sha256'] + '/proof.json'))
         studio_reference.validate_source(source, active=False, source_archive=proof.parent.parent.parent / 'sources')
 
-    @cases.cold_case
-    def test_accepted_scene_reference_preparation_is_independent_of_prompt_form(self):
-        import pack_manager
+    def test_prepared_scene_retains_the_accepted_studio_source(self):
         import studio_reference
-        from model_prompt_input_fixtures import prompt_input
         from generation_references import prepare_references
-        from catalog_retrieval import runtime
-        models = c.load(self.case['pack'] / 'records/models.json')
-        tagged = copy.deepcopy(models['records'][0]); tagged['id'] = 'cpb-synthetic-tags'
-        tagged['label'] = 'Synthetic tagged reference fixture'; tagged['aliases'] = ['synthetic tagged fixture']
-        tagged['prompt_input'] = prompt_input('tag-based', vocabularies=('danbooru',))
-        tagged['prompt_dialect'] = 'fixture-family'
-        models['records'].append(tagged)
-        cases.write(self.case['pack'] / 'records/models.json', models)
-        pack_manager.write_lock(self.case['pack']); runtime.configure_pack_runtime(self.case['settings'])
         source = studio_reference.current_accepted_source(self.root, 'robot', 'episode.opening')
-        for model in (cases.MODEL_ID, tagged['id']):
-            with self.subTest(model=model):
-                references = prepare_references([{'role': 'scene', 'source': source}], model=model,
-                    output_dir=self.root / 'work' / model)
-                self.assertEqual(references['selected_references'][0]['source'], source)
+        references = prepare_references([{'role': 'scene', 'source': source}], model=cases.MODEL_ID,
+            output_dir=self.root / 'work' / cases.MODEL_ID)
+        self.assertEqual(references['selected_references'][0]['source'], source)
 
 
 class InheritedIdentityEditTests(unittest.TestCase):

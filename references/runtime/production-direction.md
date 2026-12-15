@@ -9,11 +9,13 @@ creation and portrayal start from a concrete definition of the character;
 supporting work keeps its commissioned scope. A story clock and a physical
 camera are optional.
 
-Develop intended content and visual construction together: what exists, what
-happens, how its parts relate, and how the picture presents them. Use adopted properties as the subject's
-definition and make open creative choices within delegated authority. Carry
-the chosen realization into the artifact. A recommendation identifies the
-selected course and the substantive reason it serves the commission; a prompt
+Use [input composition](#carry-the-chosen-depiction-into-the-input) to relate
+the commissioned picture to what the renderer receives. When the picture is
+open, develop what exists, what happens, how its parts relate and how it is
+presented at definition or depiction, using adopted properties and delegated
+creative scope. When a picture is already directed, rendition carries that
+selected realization through the actual text, media and controls. A
+recommendation identifies the selected course and the substantive reason it serves the commission; a prompt
 describes the requested depiction. Include a qualification when it changes
 the content, choice, action or use of the deliverable. Keep investigation
 history and routine confidence commentary in the authoring context.
@@ -27,14 +29,128 @@ performs both operations. Studio saves or executes that work when requested.
 
 ## Contents
 
+- [Carry the chosen depiction into the input](#carry-the-chosen-depiction-into-the-input)
 - [Establish the character for this use](#establish-the-character-for-this-use)
 - [Translate established facts into the current appearance](#translate-established-facts-into-the-current-appearance)
+- [Choose an open depiction](#choose-an-open-depiction)
 - [Choose the expression](#choose-the-expression)
 - [Choose framing from the intended effect](#choose-framing-from-the-intended-effect)
+- [Read and apply a visual source](#read-and-apply-a-visual-source)
+- [Carry the selected image contribution into the input](#carry-the-selected-image-contribution-into-the-input)
+- [Judge requirements and realizations](#judge-requirements-and-realizations)
 - [Record the production direction](#record-the-production-direction)
 - [Preserve accepted variation at its declared scope](#preserve-accepted-variation-at-its-declared-scope)
 - [An image of an action is not the action](#an-image-of-an-action-is-not-the-action)
+- [Review the complete input](#review-the-complete-input)
 - [Observe and repair](#observe-and-repair)
+
+### Carry the chosen depiction into the input
+
+Form the commissioned picture from the request, applicable adopted and retained
+choices, and complete sources at their assigned scope. Distinguish what these
+fix from the current candidate's provisional means and from properties the
+request leaves open. Develop consequential open choices at definition or
+depiction. An already directed picture can proceed to rendition; return to the
+owning stage when a consequential picture decision needs to change.
+
+Assemble the selected images and supported native values before choosing the
+words. Assess what those inputs supply within their selected uses, then decide
+which assignments, scene information, changes or distinctions require text.
+Conversational work uses [the input builder](authoring-work.md#assemble-the-model-input);
+saved work uses its current editable input compiler. The source applications
+and actual input provide this decision's evidence in the same work.
+
+Source selection establishes authority. Read each source at its assigned scope
+and resolve disagreements for the same subject, property and condition. Keep
+the selected contribution, source priority, coverage, limits and reasons in the
+existing source applications or reference uses. A source supplies the properties
+assigned to it; the commission, retained scene or another source owns the
+remaining properties. Selecting a portrait for a face and a study for a gesture
+establishes those contributions. Current expression and surrounding action
+follow their own applicable authority. Source limits guide selection and review.
+
+Native fields can fulfill output dimensions, aspect ratio or orientation, result
+count and encoding. They determine the output container; selected text, media
+and supported native fields together communicate its contents and composition.
+Carry [the intended scale](#choose-framing-from-the-intended-effect) into
+the actual input. For an open character view, make the character fill most
+of the frame. Express proximity, extent and supporting space visually.
+Keep an established view across edits. A source assigned to appearance
+alone leaves distance open even if it shows the complete design.
+One depicted character and three output files are different instructions.
+Express a technical setting in text when that is the interface's actual input.
+Keep production history, approvals and review reasons at their owners. Relevant
+prior events or off-frame circumstances can remain useful scene premises when
+they make the requested depiction intelligible.
+
+Compose the received input from those resolved contributions. A readable image
+can carry a whole design, outfit, pose, view or finish, including its fine
+distinctions and connected relationships. Where the model needs an assignment,
+identify the actual image or region and its contribution in ordinary visual
+language. Supply the commissioned situation, changes, relationships and necessary
+premises around it through the text or supported fields that the combined input
+needs. A brief subject description can identify the character or
+establish the scene. Preserve a supplied pose or construction through the image
+when that is its chosen carrier; a verbal reconstruction makes new claims about
+its parts and can change their relationship. Choose words for information the
+combined input still needs, keeping the full source as the fidelity basis.
+
+Choose additional detail for its function in this input. Explicitly requested
+wording or an emphasized distinction can require text beside a readable image.
+A requested change, an unreadable required distinction, a concrete source
+disagreement or an evidenced interface weakness can need precise wording or
+better media. A whole design or pose assignment carries its assigned parts
+together. Their importance determines what must survive; usable carriers
+determine how. When a source remains author-only, translate its necessary
+supported contribution into the received text or other usable input. Exact or
+complex work can require extensive description; select that detail for its
+work in the actual input.
+
+Attachment directions communicate selected contributions. Source records retain
+the wider account of evidence and non-authority. If the received media leave
+a consequential conflict, convey its resolved target value or assign competing
+contributions to their actual owners through the supported input. A restriction belongs in consumer input
+when it establishes a necessary boundary of the target result. Ground it in
+the request, applicable adopted definition, retained edit scope, deliberately
+selected current state or evidenced correction. A property outside one source's
+assignment can remain open or be chosen from another authority; its source
+status alone supplies no target condition. Apply this distinction to prose,
+tags, integrated or separate negatives and native reference fields alike.
+
+Carry requested and retained action, expression and degree at their actual
+scope. When an individual performance is needed or delegated and remains open,
+develop that choice at depiction and carry the selection into the input. In
+composition, revise provisional wording and open means as needed to serve the
+commission and applicable source choices. In amendment, preserve the actual
+baseline's choices outside the authorized change, including when rewriting the
+whole prompt. Keep literal wording where the task requires it; a controls-only
+or recording-only amendment retains the text. Other properties can remain open
+to the renderer. A faithful translation uses the completed wording as its source
+and preserves that scope.
+
+Synthetic example. A courier design has two pale marks inside a forked left
+head seam and an unbranched right seam. Image 1 supplies its adopted design and
+finish; Image 2 supplies a greeting gesture and view. The new scene places it
+at a station gate, looking toward an arrival, with the raised hand below its head:
+
+> At a station gate, draw the courier from Image 1 with its design and finish,
+> using the greeting gesture and view in Image 2. The courier looks toward
+> someone arriving beyond the frame. Its raised hand stays below its head,
+> keeping the face visible.
+
+The images carry the design and gesture; text supplies the new situation and
+changes. If Image 1 is unavailable to the model, the input must supply its
+applicable design, including "The left head seam forks into two shallow branches,
+with two pale marks inside the fork; the right seam follows a single unbranched
+course." If one distinction is unclear in an otherwise suitable image, supply
+that distinction or clearer evidence. Required precision stays the same; usable
+carriers change. This illustrates the decision, not a template or fixed length.
+
+Apply [interface rendition](prompt-writing-guide.md) to that meaning. Use the
+actual candidate and existing source assignments; no separate attribute ledger
+is needed. Parser grammar can change syntax while preserving the situation.
+Judge the complete input against the commission and original sources through
+[Review the complete input](#review-the-complete-input).
 
 ## Establish the character for this use
 
@@ -56,10 +172,14 @@ language. Offer meaningful alternatives at the requested intensity. When
 the choice is delegated, make it in the picture.
 
 Read the complete applicable character definition and its source roles when
-one exists. Preserve what is settled and develop the parts this use leaves
-open. When there is no definition, build a coherent working one as part of
-conceiving the picture. Resolve the distinctions needed for the current
-proposal or depiction, and keep other choices open. Kind and embodiment,
+one exists. A supplied definition or assigned readable design image can already
+establish the character for this portrayal. Use that source at its actual scope,
+including fine distinctions, while keeping unseen or unresolved content unknown.
+Reading and applying an existing design is shared work at every stage. Create
+or materially revise a definition when that is commissioned or the portrayal
+needs a genuinely unresolved distinction. Preserve settled choices and develop
+the needed open parts; other choices can remain open. When the character itself
+is open, build a coherent working definition while conceiving the picture. Kind and embodiment,
 recognizable appearance, disposition or purpose, and the concrete state or
 behavior are possible areas to develop, not an intake form to complete before
 showing an idea. A design study can concentrate on form; an interaction needs
@@ -101,7 +221,7 @@ Persona questionnaire or vocabulary research to the user.
 For one picture or a provisional design, a short inline definition is enough
 when it supplies the distinctions that depiction needs. Keep it in the
 conversation or existing authoring record and carry its relevant content into
-the actual prompt or delivered references. A name, saved Studio, character ID,
+the complete model input through selected text, delivered media and controls. A name, saved Studio, character ID,
 complete Persona dossier and canonical adoption are separate choices; none
 is a prerequisite for that proposal. Existing definitions retain their owners.
 When a continuing project needs fuller portrayal or registration, use
@@ -140,8 +260,8 @@ Keep four owners distinct while turning the character into a depiction:
 | Model input | Supported terms, phrases, weights and reference instructions chosen to produce that appearance |
 | Returned-image evidence | The shapes, colors, textures, relationships and construction actually visible in the result |
 
-A prompt controls the depicted appearance. Its vocabulary does not establish
-or revise the character's underlying facts. Translate background into the
+The complete model input directs the depicted appearance. Its wording and
+other carriers do not establish or revise the character's underlying facts. Translate background into the
 visual consequences needed for this image: posture, gaze, contact, object
 placement, clothing fit, color or motion. A diagnosis, profession or biography
 alone does not specify those consequences. Visible relationships include the
@@ -197,6 +317,52 @@ for the resulting image. Existing direction, prompt, reference scope and review
 records carry these distinctions. Add a sense note only where an ambiguity
 affects the result; this introduces no per-word checklist or new approval file.
 
+## Choose an open depiction
+
+Start from the request and the actual use. What must survive every answer?
+Keep adopted appearances, roles, relationships, events, source assignments,
+ambiguities and delivery constraints at their stated scope. A familiar
+association between the given elements is still an author's choice.
+
+Before sketching a character, establish [apparent scale](#choose-framing-from-the-intended-effect).
+When distance is open, start every proposal with a close character filling
+most of the picture. Find different encounters at that scale. Envision the
+defining shapes, gesture and points of contact near the viewer, then fit the
+surroundings into the room they leave. Preserve an assigned view or use.
+
+If the picture is directed, carry it forward. In an edit reopen only the
+commissioned decisions. When the organizing idea is open, even for one
+prompt, compare pictures before committing to a view, catalog query or
+wording. Do this where definition and depiction first take shape.
+
+1. Sketch one drawable possibility in a short sentence. Return to the
+   commission itself for another. Release the first sketch's most consequential
+   unstated premise, including what seems worth showing. Let the supplied
+   elements support a different visible relationship and follow its consequences.
+   For a design or still subject the relationship may be entirely spatial,
+   graphic or material. Keep the actual subject and scope.
+2. Read the sketches against each other. If they depend on the same invented
+   situation, purpose or arrangement, reopen that choice. A different lens,
+   accent or instant within it may leave the same picture underneath. When the
+   brief fixes that situation, work on the most consequential freedom it leaves.
+   Stop when the alternatives offer genuinely different readings worth choosing
+   between. Do not add activity, a setting or a narrative to manufacture variety.
+3. Choose by what would be lost on substituting another sketch. Which visible
+   relationship makes the requested qualities matter together in this use?
+   Prefer the contribution you find most convincing. Familiarity, spectacle,
+   novelty, completeness of coverage and dictionary convenience have no
+   priority of their own. A first idea can win on its merits.
+
+Include the visible extent and a concrete size relationship in each character
+sketch, so the chosen event and its scale reach the writer together.
+Keep the short visual descriptions and chosen key together in the current
+[authoring work](authoring-work.md#author-in-conversation). Carry only the
+chosen picture into construction. Keep explanations, keys and unused proposals
+out of model input. For multiple requested proposals, compare them together
+and develop each selected one from its own premise. Reuse a settled choice
+when revising a dependent detail. The comparison determines neither output
+count nor permission to generate.
+
 ## Choose the expression
 
 State the intended emotion directly when it is part of the picture. "The
@@ -221,11 +387,12 @@ and timing remain secondary impressions, not facts to certify from the image.
 Remove the figurative clause mentally and check that the main picture remains
 clear. No particular phrase is required or checked by keyword.
 
-State the wanted performance directly. Add an exclusion when the request,
-an applicable adopted source, an assigned reference boundary or an observed
-failure requires it, with a clear subject and scope. Describing a rejected
-emotion or pose first can obscure the intended one; it supplies no additional
-requirement. When correcting a premise, reassess
+State the wanted performance directly. Select a required absence or correction
+from the commissioned result and applicable adopted content, with a clear
+subject and scope. Reference assignments select what each source contributes;
+resolve them through [input composition](#carry-the-chosen-depiction-into-the-input).
+Use [negative output](prompt-composition.md#negative-output) for a target boundary
+that needs an exclusion in the received input. When correcting a premise, reassess
 the dependent direction, prompt and criteria together. Preserve the intended
 reaction and individuality; neither fewer words nor more geometric details is
 the purpose of that correction.
@@ -250,7 +417,7 @@ to preserve them. An image may supply design, performance, technique or another
 assigned contribution, and may be available only to the author. Read complete
 sources where their meaning depends on the whole. Establish what is fixed and
 what can be chosen within the requested work. Assessment uses
-[Observe and repair](#observe-and-repair); it need not produce a rewrite.
+[Review the complete input](#review-the-complete-input); it need not produce a rewrite.
 
 Two synthetic requests use the same topic for different work:
 
@@ -347,10 +514,8 @@ screen or display determines what can be encountered and read together.
 Distinguish an artifact from an image of it in a setting. A visible interface
 is not evidence of working interaction. Arrangement, attention, sequence,
 typography and relationships remain design choices alongside rendering medium.
-For open choices, compare alternatives when their effects offer a useful
-tradeoff. A fixed layout or sufficient routine solution needs no manufactured
-contest. Select the alternative that best serves the requested result and
-carry its realization into the work. Explain the determining advantage when
+Use the [selected picture](#choose-an-open-depiction) to decide which
+presentation serves this use. Keep sufficient directed arrangements. Explain the determining advantage when
 giving a recommendation. Other suitable alternatives can remain available
 while the selected one proceeds. Resolve a question
 before that choice when its answer could change the selection or a fixed
@@ -381,34 +546,36 @@ shared graphic surface. Neither requires panel borders. Flat diagrams and
 type need visual organization without invented anatomy or physical cameras.
 Use the existing Production Specification for any required local detail.
 
-### Carry the chosen depiction into the input
-
-Write for the renderer's actual task and information. Preserve the situation,
-relationships, qualities and degree in meaningful language as they pass into
-the prompt. State the premises the depiction needs, assign delivered images
-their selected roles, and translate necessary contributions from authoring-only
-sources into text. Do not mechanically translate each planning field into a
-sentence. Knowledge that helps the author decide can remain outside the input
-when it supplies no necessary content to the commissioned image. Production
-history, approvals and reasons for choosing one solution remain in their
-records. Relevant prior events or off-frame circumstances can belong in a
-prompt when they make the requested depiction intelligible; temporal position
-alone does not determine relevance.
-
-Apply [interface rendition](prompt-writing-guide.md) to that authored meaning.
-The master prompt can be the final portable text; it does not require a second
-artifact or a preliminary attribute list. Exact parser grammar may change
-syntax, never the situation or meaning it is meant to communicate.
-
 ### Choose framing from the intended effect
 
-What should the viewer understand or feel about this character, and where
-would they best witness it? Start with the request, the intended use and
-any adopted view. A commission for a character gives that character the
-leading role. Expression, movement, silhouette, light, a reaction elsewhere
-in the picture or a relationship to the setting can give them that presence.
-When the moment is open, consider what else the character might do that
-would reveal the same appeal. Choose the encounter that makes it felt.
+For a character portrayal with distance left open, default to a close view.
+Make the character occupy most of the image from the first proposal onward.
+Give the face, defining body mass, expression and meaningful gesture enough
+area to read at once. Use the corresponding expressive forms of other bodies.
+For a group, bring the participants and their interaction forward together.
+A large foreground prop with a small figure behind it loses this effect.
+
+Follow a requested or adopted view, including a distant character, generous
+negative space or a particular crop. An explicit landscape, environment-led
+scene, sheet or spatial comparison keeps its intended use. Preserve the frame
+in a local change. A named place alone supplies context. An action or location
+the author invents gives no independent reason to pull back.
+
+Choose coverage separately from distance. Picture the main silhouette near
+the edges. Choose where the frame crosses the body from what the action
+needs. A complete figure can fill the picture from head to feet with little
+unused margin. Fit the image shape to that silhouette where possible.
+A reclining group, a compact pose or strong perspective can fill the available
+width. Honor specified margins and leave room for indispensable movement.
+A full design description creates no obligation to fit every part in view.
+
+Build the action at that scale. Bring the visible participants and the
+important contact into a readable arrangement. If an assigned action needs
+more of the body, include that part and keep the character prominent. Place
+the setting in the remaining space, behind the subject or glimpsed through
+gaps. Light, a surface and part of a structure can make a location unmistakable.
+Rich detail can stay local. A second focal point, a complete backdrop or
+empty space around the figure needs a purpose in the commission.
 
 Choose the viewing direction for what it reveals. A glance past a shoulder
 can draw attention to what someone has just noticed. A profile might separate
@@ -418,14 +585,10 @@ including their height and the subject's orientation and gaze. The subject
 can face toward the viewer, across the picture or away from it. Each is a
 choice about the encounter.
 
-Choose distance for what needs to read together at the size of use. A
-recognition can turn on a small change in the eyes. The same person's
-hesitation at a doorway can depend on the stretch of empty floor between
-them and a waiting friend. A close view can hold a foreshortened figure.
-A nominal medium shot can lose a subtle expression. Test apparent scale
-and readability in the imagined picture. Work the pose, angle, distance
-and surroundings out together. A requested crop, distance, whole design,
-setting or adopted view keeps its actual scope.
+Check the result at the size of use. A seated or foreshortened figure can
+read close even when fully visible. A named medium shot or upper-body view
+can still leave the face tiny. If the commission depends on separation,
+such as hesitation across a room, keep that space legible.
 
 Frame the parts of the action that carry it. A tool's working end can enter
 beside a forearm. A counter can hide the legs. Show the feet when the step
@@ -436,18 +599,32 @@ Keep the whole definition available for later views. A rich setting can
 work in a narrow strip of light and texture or supply the space the action
 needs. Give its architecture, color and detail their intended emphasis.
 
-Carry the chosen view into the model input. Check where the important
-forms land, what the edges cut, what overlaps and what draws the eye first.
-Use the model's supported language and emphasis to realize that picture.
-Scope exclusions to actual requirements or observed problems. When the
-request changes, reconsider the view and the consequences of that change.
+Express the view in the model input. Use positive wording the target
+understands for proximity and visible extent. Connect the defining forms
+to the frame edges and each other. For a set of pictures, carry the size
+decision into every prompt, even when their crops differ. On tag targets
+search apparent size, extent and pose together. Check which words make the
+subject large and which specify visible parts. If a shot type only supplies
+coverage, add compatible wording that expresses size. Direction of
+view, emphasis on a subject and a detailed face can each coexist with a
+distant figure. Test the whole positive text for that reading. If the
+character could easily shrink into the setting, repair the framing and
+competing demands before delivery. Keep exclusions specific to actual
+constraints or observed failures.
 
-In review, test the requested result and any required view. If the
-character meets the brief in a different framing, that difference alone
-costs the user nothing. When the framing loses something essential, name
-what the viewer cannot read and why it matters before proposing a change.
+When reviewing an image, assess apparent size and readability before
+incidental details. If a default portrayal came out distant, repair the
+composition within scope. Preserve successful alternate crops that carry
+the action at the intended scale. The default guides authoring and revision.
+It supplies no user-mandated cut line, percentage or hard rejection rule.
 
-### Form a prompt from an image
+### Read and apply a visual source
+
+Read the actual source, current request and selected scope at the stage doing
+the work. The reading establishes what the source contributes and supplies the
+basis for comparing the complete input with it. If the request or evidence
+leaves a consequential picture choice unresolved, develop it at definition or
+depiction; rendition carries the selected picture and its usable sources.
 
 Determine the reference's contribution from the request, the image and the
 conversation together. Distinguish an example that establishes the desired
@@ -461,29 +638,36 @@ alone. The author resolves that scope; a role label records the decision
 rather than making it. Record the consequential interpretation in the existing
 direction and reference uses, with its actual basis in the request and source.
 
+Interpret each source image in its assigned role and scope. Establish whether
+it contributes to authoring, is delivered to the model, or serves both uses.
+Read an assigned design as a coherent whole, including its visible form,
+proportions, construction, depicted state and treatment. Distinguish what the
+image establishes from what the current brief supplies and what still needs
+an authored choice. A cropped view leaves some construction unobserved. When the depiction needs
+it, develop that construction consistently with the established design.
+
 Read informal preference language as evidence about the desired experience.
 A person may point out the bright field, large words or sense of lightness
 because those are the qualities they can name. Unless they limit the transfer,
 that account is not an exhaustive list of the source relationships to use.
 Inspect what makes those qualities work together, including unmentioned
 spacing, contrast, boundaries and scale. For a whole-picture example, the
-visible construction is part of the supplied brief. Develop the requested
-changes within it; silence about a visible relationship does not assign that
-relationship a negligible role. The author supplies the craft decisions needed
-to realize the preference, including the contributions a nonexpert has no words
-for. A source used only for a particular property does not authorize importing
-its person, copy or belongings into an otherwise settled picture.
+visible construction is part of the supplied brief and remains meaningful
+through requested changes; silence about a visible relationship does not assign
+that relationship a negligible role. When choices need development, the author
+supplies the craft decisions needed to realize the preference, including the
+contributions a nonexpert has no words for. A source used only for a particular
+property does not authorize importing its person, copy or belongings into an
+otherwise settled picture.
 
 Distinguish freedom to choose content from freedom to discard its visual
 function. Unspecified wording can leave the language open while the words'
 large form, density, voice and crossings still organize the requested picture.
 Open costume details can coexist with a selected distribution of light and
-dark; a new character can coexist with a selected color treatment. Decide the
-content and reconstruct its contribution together. An omission or substitution
-needs the same whole-picture justification as an addition. When the conversation
-actually selects atmosphere alone, other source choices can remain open. Ask
-about a consequential unresolved choice only when the available evidence and
-delegated scope cannot settle it.
+dark; a new character can coexist with a selected color treatment. An omission
+or substitution needs the same whole-picture justification as an addition.
+When the conversation actually selects atmosphere alone, other source choices
+can remain open.
 
 Read the visible image before using an accompanying prompt to explain it.
 Describe the encounter it offers: the viewer's distance, the dominant masses
@@ -531,24 +715,13 @@ Neither a technique count nor an inventory of every visible mark settles this.
 Keep this source-based understanding available beside the draft that implements
 it. The working note can be brief: the connected relations to retain, the
 allowed substitutions and the resulting limits. Saved work uses its existing
-direction and criteria. Compare the reconstruction with the original material
-again after writing it, including relationships the draft left out or changed.
+direction and criteria. Compare the picture expressed by the complete input
+with the original material after writing it, including relationships the input
+left out or changed.
 Read the source at its assigned scope and the complete input as the picture it
 requests. A list of features selected from the draft is a narrower comparison
 basis than the original source. The ordinary author performs this comparison;
 independent evaluation is a separate task when that evidence is needed.
-
-When substituting a subject, propagate the change through the construction.
-Body shape changes contact and silhouette; a new word changes the available
-letter shapes; different equipment changes the figure's balance and clearances.
-Changed local colors or garments change the large value and color masses, even
-when identity is perfectly retained. Use the craft in
-[Visual construction](../finishing-layers-specification.md#large-form-interval-and-degree)
-to reconstruct the chosen relationships through those consequences. Adjust
-the choices still open instead of placing a new subject into unchanged
-coordinates or reducing the whole to fit a convenient pose. A permitted change
-can prevent exact correspondence; state that particular limit without treating
-the rest of the construction as unconstrained.
 
 Apply identity and treatment at their declared scopes through
 [design and representation](render-contract.md#represent-the-selected-design).
@@ -558,16 +731,6 @@ Resolve which source defines the subject, which defines its representation
 here, and how required distinctions survive that representation. A specific
 recognition detail need not force the rest of the picture into the source's
 medium, palette treatment or inspection view.
-
-When the reference arrives after a first result, interpret the new direction
-before freezing the old picture's properties. Praise for an expression, object
-or atmosphere retains that contribution, not every means used to produce it.
-A request to replace the underlying construction can reopen arrangement and
-treatment while retaining the liked meaning. A bounded local edit still
-preserves its actual baseline. Select earlier results as model inputs for the
-properties they still contribute, and state that scope. Use the existing
-[semantic edit](semantic-instruction-edit.md#resolve-the-intended-change)
-contract when the task actually edits an image.
 
 Separate a visible property from an explanation of how it might have arisen.
 A glass object can be recognized through its edges, transmitted colors and
@@ -600,25 +763,62 @@ rendering phases is not evidence that separate operations actually occurred.
 Translate necessary final-state relationships into the selected target's input;
 use only actual supported operations for any required production sequence.
 
-#### Carry the selected image contribution into the input
+### Form a prompt from an image
 
-Write the resulting depiction for the actual input. State the organizing
-relationship and its degree, then the consequential realization and changes.
-Carry the chosen drawing behavior through the content it governs: how the
-face, fabric, machinery, light or type form the shared pattern. A general style
-label does not settle relationships left open by otherwise detailed prose.
-Use the target's supported vocabulary and relationship syntax to express that
-same construction; the number of style words does not establish its transfer.
-If the image is only an authoring source, express its necessary contribution in
-text. If delivered, bind its selected contribution to the actual attachment and
-state the relationships that the new subject, words or treatment must preserve.
-A broad assignment such as atmosphere does not carry a separately selected
-close construction. A supplied image can carry rich visible detail without
-every mark being transcribed, but it does not settle conflicting prose or a
-role that expressly discards a needed contribution. Use
-[reference-to-prompt synthesis](../visual-reference-activation-and-transport.md#reference-to-prompt-synthesis)
-to inspect that combined input, then compare its picture with the retained
-source-based understanding under [Observe and repair](#observe-and-repair).
+Use [the whole visual-source reading](#read-and-apply-a-visual-source) to
+understand source authority and the selected contribution. When the work leaves
+picture choices open, develop their construction in the current depiction.
+
+When content choices remain open, decide them and reconstruct their visual
+contribution together. Ask about a consequential unresolved choice only when
+the available evidence and delegated scope cannot settle it.
+
+When substituting a subject, propagate the change through the construction.
+Body shape changes contact and silhouette; a new word changes the available
+letter shapes; different equipment changes the figure's balance and clearances.
+Changed local colors or garments change the large value and color masses, even
+when identity is perfectly retained. Use the craft in
+[Visual construction](../finishing-layers-specification.md#large-form-interval-and-degree)
+to reconstruct the chosen relationships through those consequences. Adjust
+the choices still open instead of placing a new subject into unchanged
+coordinates or reducing the whole to fit a convenient pose. A permitted change
+can prevent exact correspondence; state that particular limit without treating
+the rest of the construction as unconstrained.
+
+When the reference arrives after a first result, interpret the new direction
+before freezing the old picture's properties. Praise for an expression, object
+or atmosphere retains that contribution, not every means used to produce it.
+A request to replace the underlying construction can reopen arrangement and
+treatment while retaining the liked meaning. A bounded local edit still
+preserves its actual baseline. Select earlier results as model inputs for the
+properties they still contribute, and state that scope. Use the existing
+[semantic edit](semantic-instruction-edit.md#resolve-the-intended-change)
+contract when the task actually edits an image.
+
+### Carry the selected image contribution into the input
+
+Apply [input composition](#carry-the-chosen-depiction-into-the-input)
+to the selected image contribution. Keep the source-based understanding of its
+whole construction available while choosing what the rest of the input must
+contribute.
+For an authoring-only image, express the necessary appearance and relationships
+in the actual input through supported text or other usable fields. For a delivered
+image, let it carry the assigned construction, including connected pose, view and
+fine design relationships. Text or supported native fields supply requested
+changes and target information the combined input still needs. Use the same
+carrier decision for broad appearance and precise construction; required
+fidelity remains the source-based comparison.
+
+Match the assignment's breadth to the commission. A request to keep a source's
+close construction includes its organizing relationships and degree; an
+assignment only to atmosphere leaves those relationships open. Resolve a
+needed distinction through the actual media, their assignments and the selected
+text or supported fields together. A new subject or treatment can require specific instructions
+to preserve a source relationship through that change. The number of style
+words or described marks establishes neither fidelity nor visual effect.
+Use [reference-to-prompt synthesis](../visual-reference-activation-and-transport.md#reference-to-prompt-synthesis)
+to compose that combined input, then compare its picture with the retained
+source-based understanding under [Review the complete input](#review-the-complete-input).
 An already directed picture needs this comparison, not a new conception contest.
 
 An inferred prompt is a candidate way to obtain an appearance. Pixels do not
@@ -644,23 +844,16 @@ visible contribution; framing owns how much of that contribution the viewer
 can actually read. Make this selection in the current proposal and editable
 input, before a catalog of garments, props and scenery silently selects the view.
 
-Choose the picture's main attraction and realize its intended degree. For a
-character whose appeal is a substantial build and expression, construct the
-relationship between the head, shoulders, chest, arms, garment openings and
-posture that makes that appeal visible. For a skilled action, choose the
-meaningful instant and the participant's engagement with the consequential
-object. For a relationship, construct the encounter between participants. A
-design or explanation can center on form, material or comparison. Develop the
-particular commission; these examples do not choose its subject or composition.
+Develop the [chosen depiction](#choose-an-open-depiction). Work out how
+its particular forms, relative positions and visible effects express the
+relationship that made this picture worth choosing.
 
-Set the first visual reading and the supporting reading together. Decide what
-should hold attention, at what visible scale, and how other elements help it.
-[Choose the framing](#choose-framing-from-the-intended-effect) with the
-pose and action. Give whatever carries the encounter enough space to read,
-whether that is a face, body mass, a gesture, a complete design or the
-relationship to a place. Name the requested character, action and qualities
-plainly in the target's language. Let concrete details convey their force.
-Keep the complete definition when clothing, limbs or equipment leave view.
+[Choose the framing](#choose-framing-from-the-intended-effect) while building
+the pose. For an open character view, begin close and give the character
+most of the image. Fit the selected action around their defining forms.
+Choose the supporting cues after placing those forms. Identify the character
+by what the model can see or depict and express the action plainly. Keep
+the complete definition available when clothing, limbs or equipment leave view.
 
 Construct the setting within this chosen hierarchy. Its shapes, scale, light
 and detail can reinforce the figure, situate the action or carry a relationship
@@ -678,14 +871,6 @@ selected material completely, apply its relevant scope, and continue when the
 question is resolved. A supplied design or familiar action can already provide
 a sufficient basis. Exact model evidence constrains a means; an available
 technique or catalog match does not choose the commission's visual purpose.
-
-Develop alternatives when an unresolved consequential choice needs comparison.
-Make their actual depictions concrete enough to compare what each gives the
-viewer. For broad reconsideration, use [candidate comparison](authoring-work.md#compare-actual-candidates)
-to find shared authored choices narrowing the result. Reconstruct that governing
-choice and its consequences rather than varying only an accent or synonym in
-the same picture. Keep a sufficient directed construction and proceed. The
-amount of exploration follows the unresolved question.
 
 Show a useful provisional direction in ordinary language as soon as it is
 concrete. Communicate what makes the character interesting and how the picture
@@ -752,8 +937,8 @@ made of living smoke. One direction is strength conveyed by a broad stable
 form, with an open greeting and soft dissolution at its edges:
 
 > A powerful guardian made of living smoke offers an open hand in welcome.
-> Its broad central form remains recognizable while smoke curls away from
-> the outer contours. A calm expression and an eye-level encounter make its
+> Up close at eye level, its broad shoulders span the image, wisps drifting
+> past both edges. The open palm rises beside its calm face, making its
 > strength reassuring. Use a richly colored fantasy illustration with clear
 > large forms and soft atmospheric edges.
 
@@ -776,10 +961,11 @@ are part of the requested explanation.
 **Situation.** The request is a quietly comic kitchen illustration of an
 absorbed cook missing milk boiling over. A possible prompt is:
 
-> In a small home kitchen, a cook studies a recipe at the counter, absorbed in
-> the page while milk foams over a saucepan on the stove beside them. The
-> unnoticed overflow supplies the quiet comedy. Show the cook's reading and
-> the overflowing saucepan together in a warm, unhurried domestic illustration.
+> Frame the absorbed cook close, from the counter up, shoulders filling
+> the view. Their gaze stays fixed on a recipe held just below their face.
+> Beside their elbow at the bottom edge, milk foams over a saucepan.
+> A strip of kitchen tile catches warm afternoon light. Let the unnoticed
+> overflow supply the quiet comedy in this unhurried domestic illustration.
 
 The cook's attention and the unnoticed event make the picture. Their relation
 selects the framing. The act of reading carries ordinary handling of the
@@ -845,17 +1031,12 @@ image has its own intelligible depiction, Production Specification and request;
 a composed page is itself one selected output. The batch route executes those
 prepared requests after their design is resolved.
 
-## Record the production direction
+## Judge requirements and realizations
 
-The task's `direction` holds `purpose`, `intended_effect`, applied source IDs
-in `basis`, `decisions`, `source_allowances`, `action_slice`, and `limitations`.
-Use empty lists for decisions or allowances the work has not made, and `null`
-for an inapplicable action slice. Each decision is a current adopted instruction
-within this task, with its exact expression and realization.
 Keep the distinction between an intended effect and an audience response
 actually observed; a manifest or passing test proves neither.
 
-Record criteria for the result the artifact must provide, at its actual scope.
+Establish criteria for the result the artifact must provide, at its actual scope.
 Ground them in the commission, applicable adopted definitions, current state
 and conditions necessary for the intended use. Carry those requirements forward
 when a later request relies on them. Preserve baseline choices outside the
@@ -881,7 +1062,7 @@ legible. That additional use still leaves the rest of the framing open.
 Carry this distinction into amendments so that a retained requirement
 protects exactly what its source established.
 
-Use the existing criterion `text` and `evidence` to describe the required result
+Describe the required result
 and what would support, contradict or leave it undecided. Preserve permitted
 variation and requested ambiguity. For an individualized performance, state the
 concrete defining relationships and current selection at the precision its
@@ -893,8 +1074,8 @@ Do not turn every
 incidental pose choice into a permanent trait, or treat a selected form as
 interchangeable with another merely because both express the same emotion.
 A visible depiction, supplied text, measured
-structure and documented state support different judgments. Use
-`direction.limitations` for evidence boundaries and keep wider source knowledge
+structure and documented state support different judgments. Retain
+evidence boundaries with the judgment and keep wider source knowledge
 available for comparison. Background facts need not all become depicted claims,
 and a still cannot establish an unshown conversation or earlier choice.
 
@@ -908,31 +1089,87 @@ evidence remain distinct. Consequential limits and unresolved authorial choices
 stay at their existing owners rather than automatically becoming instructions
 to the renderer.
 
-Write the current construction directly in each decision's `expression` and
-`realization.instructions`. When alternatives would resolve a consequential
+Write the current construction directly in its actual input. When alternatives would resolve a consequential
 choice or the user requests several, compose actual candidates and compare
 their effects against the current commission. Each can carry a different
 organization of the picture within the retained requirements. Select or present
 the requested candidates through [Authoring work](authoring-work.md). Keep
 unfinished work as a draft and develop it as the choice becomes clear.
 
-Each decision names its `id`, applied source IDs in `basis`, `expression`,
-`realization`, criterion IDs in `criteria`, predecessor decisions in
-`depends_on`, and intentional `deviations`. An optional `note` explains the
-current choice. A deviation records its source ID, source locator,
-scope and reason, and leaves canonical identity unchanged. Detailed
-personality, experience, physique, relationships and context may matter
+Detailed personality, experience, physique, relationships and context may matter
 together; read them together rather than looking up a stock gesture from an
 emotion. Restraint, an unchanged stance, expressive exaggeration and a
 deliberate contrast with ordinary behavior can all be valid choices.
 
-A decision's `realization` describes the actual `method`, executable
-`instructions`, an optional applied `capability_source` and known
-`limitations`. Check the selected tool's real accepted controls; precise
+Check the selected tool's real accepted controls; precise
 language about a pose or motion leaves open whether a model can realize it.
 Use generation, existing artwork, reference preparation, composition, local
 edits or another supported operation according to the purpose; a longer prompt
 is one repair among several.
+
+For example, "I like how the hand reaches toward me" can require that gesture.
+If the brief only asks for a comparable sense of proximity, a hand you think
+you see in the example is one reading of the image. Keep the required effect
+in the criterion. Use the proposed hand in a decision and judge the effect
+even if another gesture achieves it. If the user explicitly adopts the pose,
+compare it with the original within that scope, including any ambiguity.
+
+Approval of a communicated concept covers the choices actually presented.
+Later details added to a task-local definition remain authored realization
+unless the request or an adopted source independently requires them. Keep that
+distinction when a criterion refers to the definition as a whole.
+
+An unrequested detail chosen to realize an intended impression remains a
+chosen means. Judge the criterion's actual meaning against its cited original;
+declaring authority does not establish it.
+
+A direct visible construction and a secondary figurative impression have
+different roles. Resolve the visible construction independently; an impression's
+literal content supplies no proof of it. A context-only premise can help the
+model understand the scene without proving an unshown fact. Author-only
+material remains outside the consumer's text and media. Resolve an undecided
+representation before treating that selected direction as complete. Apply these
+distinctions to actual selected directions; source-only material can remain
+with its source without assigning a role to every word or fact.
+
+Choose evidence appropriate to the required result. A single still can show
+one action phase; an intentionally ordered panel image can show a sequence.
+Video uses motion evidence, audio uses audio evidence, and authored text uses
+text evidence at its own scope. Text and JSON can explicitly state a narrative
+interval such as "waited ten minutes"; text evidence establishes that statement,
+not a measured playback duration. Measured playback duration requires motion
+or audio evidence. Panels do not establish elapsed time by themselves. Assess
+a visible time label as observable content when the label is the requirement.
+Sound requires actual audio evidence, including an audio stream when the
+artifact is video. Keep unverified before/after facts outside a still's visible
+requirement.
+
+## Record the production direction
+
+The task's `direction` holds `purpose`, `intended_effect`, applied source IDs
+in `basis`, `decisions`, `source_allowances`, `action_slice`, and `limitations`.
+Use empty lists for decisions or allowances the work has not made, and `null`
+for an inapplicable action slice. Each decision is a current adopted instruction
+within this task, with its exact expression and realization.
+
+Apply [Judge requirements and realizations](#judge-requirements-and-realizations)
+when choosing criteria, directions and evidence. The formal record retains
+those authored judgments for preparation and review.
+
+Write each current construction in the decision's `expression` and
+`realization.instructions`. Criterion `text` and `evidence` describe the
+required result and what supports, contradicts or leaves it undecided.
+Keep evidence boundaries in `direction.limitations`.
+
+Each decision names its `id`, applied source IDs in `basis`, `expression`,
+`realization`, criterion IDs in `criteria`, predecessor decisions in
+`depends_on`, and intentional `deviations`. An optional `note` explains the
+current choice. A deviation records its source ID, source locator,
+scope and reason, and leaves canonical identity unchanged.
+
+A decision's `realization` describes the actual `method`, executable
+`instructions`, an optional applied `capability_source` and known
+`limitations`.
 
 Declare each hard criterion's actual `origin` and `observation` once in the
 criterion. The compiler retains these choices with the captured request and
@@ -952,18 +1189,6 @@ source bytes; no manual hash or repeated output-medium field is needed.
   permitted variation. A source ID alone does not establish adoption.
 - `origin: {"kind": "agent-realization", "decision": "DECISION_ID"}` cites a
   current selected means and is permitted only for an advisory criterion.
-
-For example, "I like how the hand reaches toward me" can require that gesture.
-If the brief only asks for a comparable sense of proximity, a hand you think
-you see in the example is one reading of the image. Keep the required effect
-in the criterion. Use the proposed hand in a decision and judge the effect
-even if another gesture achieves it. If the user explicitly adopts the pose,
-compare it with the original within that scope, including any ambiguity.
-
-Approval of a communicated concept covers the choices actually presented.
-Later details added to a task-local definition remain authored realization
-unless the request or an adopted source independently requires them. Keep that
-distinction when a criterion refers to the definition as a whole.
 
 The observation's `scope` states what the criterion evaluates. Use `observable`
 for content directly supported by its `evidence`, `impression` for an apparent
@@ -1012,16 +1237,10 @@ particular decision, and keep the figurative thought out of literal proof.
 
 Image artifacts ordinarily use `single-still`. Set `direction.image_format`
 to `multi-panel` for an intentionally ordered panel image. A hard `sequence`
-criterion then uses image evidence; a single still cannot supply it. Video uses
-motion evidence, audio uses audio evidence, and authored text uses text evidence
-at its own scope. Text and JSON can explicitly state a narrative interval such
-as "waited ten minutes"; text evidence establishes that statement, not a measured
-playback duration. Measured playback duration requires motion or audio evidence.
-Panels do not establish elapsed time by themselves. Assess a visible time label
-as observable content when the label is the requirement. Sound requires actual
-audio evidence, including an audio stream when the artifact is video. Use the existing
-`action_slice` when a still needs a particular phase, and retain its unverified
-before/after facts outside the visible requirement.
+criterion then uses image evidence; a single still cannot supply it. Use the
+existing `action_slice` when a still needs a particular phase. Select the
+evidence kind and retain its limits under
+[Judge requirements and realizations](#judge-requirements-and-realizations).
 
 Preparation checks these declared relationships through
 `scripts/production_expression.py`. It reports the exact criterion or decision
@@ -1033,7 +1252,10 @@ new authoring resolves an unsupported requirement at its responsible source.
 
 The bounded consumer and Generation Package receive **the current expression
 and method instructions**. The model-facing text describes the selected result,
-necessary scene premises and the roles of its actual media. Keep revision
+necessary scene premises and the roles of its actual media. Resolve a Studio
+name through its character definition and current appearance before
+[writing the visible subject](authoring-work.md#write-visual-instructions).
+Keep a requested inscription exact even when it matches a Studio name. Keep revision
 reasons, rejected alternatives, failure histories, internal identifiers, source
 paths and review commentary in their owning authoring records. Place native
 execution settings in their declared request fields under
@@ -1109,7 +1331,7 @@ Keep earlier and later conditions outside this instant unless a sequence or
 another presentation is intended. An action word may guide a depiction without
 proving that motion occurred; choose the evidence kind accordingly.
 
-## Observe and repair
+## Review the complete input
 
 Review the artifact at the scope the user requested. Establish whether the
 supplied material is a brief, adopted work, a proposed draft or evidence, and
@@ -1123,7 +1345,7 @@ For an assessment of a proposal's fulfillment of a separate commission,
 establish the brief and applicable raw sources before reading the proposal.
 Form the comparison basis from the requested work, its use and the experience
 the sources contribute. For an image source, use the whole reading in
-[Form a prompt from an image](#form-a-prompt-from-an-image). The author revisits the original material and applicable craft guidance
+[Read and apply a visual source](#read-and-apply-a-visual-source). The author revisits the original material and applicable craft guidance
 when making this comparison. If an independent review is separately requested,
 its reviewer establishes that basis before receiving the author's interpretation
 or proposed criteria. Keep the account at the depth needed to judge this task; an inventory of isolated requirements does not
@@ -1139,16 +1361,20 @@ needed for the uncertainty; neither role requires an additional review by
 default. A context that already knows the brief cannot supply an input-only
 first reading by being told to ignore that knowledge.
 
+For a character portrayal, judge [apparent size and coverage](#choose-framing-from-the-intended-effect)
+separately. Recover the picture from the delivered input alone. Where are
+the defining forms relative to the edges? How much room does the setting get?
+A close intention recorded only in a sketch gives the renderer no direction.
+If distance was open, check that the character reads large even for whole
+figures and that scenery supports the action. Repair missing or conflicting
+cues at their owner within the requested scope. Preserve an assigned view.
+
 Then read a prompt as the picture its complete delivered input asks for:
 positive and negative text, controls and actual media. Understand the activity,
 state, design or experience they form together. Read all applicable
 instructions; do not silently omit an awkward clause or supply a relation
 known from the brief but absent from that input. Distinguish what the renderer
-receives from what the reviewer knows. For a returned image, observe the
-artifact first under
-[Production execution](production-review.md#observe-before-interpreting),
-then establish the commission and source basis for comparison. Textual intent
-is not evidence that the image rendered it.
+receives from what the reviewer knows.
 
 Compare that picture with the commission. Explain what the viewer can
 understand or experience and how the organizing choices produce it. This
@@ -1217,15 +1443,6 @@ suitable source when its unwanted changes would otherwise propagate. Keep
 incidental details from prior candidates outside fixed requirements unless
 the request or an applicable adoption gives them that scope.
 
-For the first retry of surplus or conflicting wording, compare the rebuilt
-instruction under the same suitable source, reference order, model and exposed
-settings, including an already selected seed where available. If the source
-itself needs correction, establish that suitable source before the prompt-only
-comparison. Record a source, model or setting change as a separate condition;
-a result with several changes cannot isolate the wording's effect. Account for
-uncontrolled variation and use repeated outcomes when a causal judgment needs
-it. The prior failure and its conditions remain available for comparison.
-
 Feedback about the whole effect reopens the organizing choices that could
 produce that effect, including presentation and medium where those remain
 open. A successful scene with a local defect calls for a repair within that
@@ -1243,12 +1460,12 @@ changed. The current request, applicable identity and adopted requirements remai
 available to both operations. The agent resolves open creative choices and asks
 only for a decision that the available authority cannot settle.
 
-Use the [Revision Contract](revision-contract.md) to check a completed change
-against the actual candidate and its authority. Saved work continues through
-[Production authoring](production-authoring.md#keep-branches-and-reopen-completed-work).
-Preserve the actual user request separately when a registered work goal is its
-summary. Carry the selected result into the actual prompt, controls and source
-applications before assessing the requested effect.
+Carry the selected result into the complete model input through its text,
+delivered media and controls before assessing the requested effect. Retain the
+source applications as the basis for that assessment. A completed change must
+remain within the current request and its applicable authority. Recorded
+changes use [Revision contract](revision-contract.md) and the saved-work
+operations under [Observe and repair](#observe-and-repair).
 
 When feedback rejects the basis or focus of a review, reconsider that basis.
 Recover the whole task and withdraw the unsupported premise and its dependent
@@ -1283,6 +1500,33 @@ explicit acceptance of the particular assessed departures and uncertainties.
 An unassessed hard criterion still needs review. Acceptance records a decision
 to use the candidate; it supplies no missing observation or passing verdict.
 A sufficient textual review can complete a text-only request without generation.
+
+## Observe and repair
+
+For a returned image, observe the artifact first under
+[Production review](production-review.md#observe-before-interpreting), then
+establish the commission and source basis for comparison. Textual intent is
+not evidence that the image rendered it. Apply the source authority,
+requirement, repair-scope and evidence judgments in
+[Review the complete input](#review-the-complete-input) to the actual
+observed result and its input.
+
+For the first retry of surplus or conflicting wording, compare the rebuilt
+instruction under the same suitable source, reference order, model and exposed
+settings, including an already selected seed where available. If the source
+itself needs correction, establish that suitable source before the prompt-only
+comparison. Record a source, model or setting change as a separate condition;
+a result with several changes cannot isolate the wording's effect. Account for
+uncontrolled variation and use repeated outcomes when a causal judgment needs
+it. The prior failure and its conditions remain available for comparison.
+
+Use the [Revision Contract](revision-contract.md) to check a completed change
+against the actual candidate and its authority. Saved work continues through
+[Production authoring](production-authoring.md#keep-branches-and-reopen-completed-work).
+Preserve the actual user request separately when a registered work goal is its
+summary. Carry the selected result into the complete model input through its text,
+delivered media and controls before assessing the requested effect. Retain the
+source applications as the basis for that assessment.
 
 For recorded repairs, retain the observation, affected decision IDs, operation,
 changed targets and reason in the existing review. `revision-intent` compares

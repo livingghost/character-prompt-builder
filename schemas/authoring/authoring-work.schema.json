@@ -4,85 +4,340 @@
   "description": "One acquired basis and one editable actual candidate. Cross-field checks resolve source selections and verify acquisition digests.",
   "type": "object",
   "properties": {
-    "basis": { "$ref": "#/$defs/basis" },
+    "basis": {
+      "$ref": "#/$defs/basis"
+    },
     "content": {
       "type": "object",
-      "description": "The actual current candidate. Its delivery owner validates the selected content contract."
+      "description": "The actual current candidate. Its delivery owner validates the selected content contract.",
+      "properties": {
+        "model_input": {
+          "$ref": "#/$defs/model_input"
+        }
+      }
     }
   },
-  "required": ["basis", "content"],
+  "required": [
+    "basis",
+    "content"
+  ],
   "additionalProperties": false,
   "$defs": {
-    "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "name": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
     "source": {
       "type": "object",
       "properties": {
-        "format": { "enum": ["text", "json", "binary"] },
-        "encoding": { "enum": ["utf-8", "base64"] },
-        "data": { "type": "string" },
-        "sha256": { "$ref": "#/$defs/hash" },
-        "origin": { "type": "object", "description": "Acquired provenance such as the source path, role, locator and source authority." }
+        "format": {
+          "enum": [
+            "text",
+            "json",
+            "binary"
+          ]
+        },
+        "encoding": {
+          "enum": [
+            "utf-8",
+            "base64"
+          ]
+        },
+        "data": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "origin": {
+          "type": "object",
+          "description": "Acquired provenance such as the source path, role, locator and source authority."
+        }
       },
-      "required": ["format", "encoding", "data", "sha256", "origin"],
+      "required": [
+        "format",
+        "encoding",
+        "data",
+        "sha256",
+        "origin"
+      ],
       "additionalProperties": false
     },
     "application": {
       "type": "object",
       "properties": {
-        "source": { "$ref": "#/$defs/name" },
-        "pointer": { "type": "string", "description": "RFC 6901 pointer into acquired JSON. Text and binary sources use the empty root pointer." }
+        "source": {
+          "$ref": "#/$defs/name"
+        },
+        "pointer": {
+          "type": "string",
+          "description": "RFC 6901 pointer into acquired JSON. Text and binary sources use the empty root pointer."
+        },
+        "scope": {
+          "$ref": "#/$defs/name",
+          "description": "Authored region, subject and contribution for this one selected source use."
+        }
       },
-      "required": ["source", "pointer"],
+      "required": [
+        "source",
+        "pointer"
+      ],
       "additionalProperties": false
     },
     "change_scope": {
       "type": "object",
       "description": "The author's retained and changed owners for one amendment. Exact editable differences can require additional knowledge; this declaration grants no source authority or execution permission.",
-      "required": ["retain", "change"],
+      "required": [
+        "retain",
+        "change"
+      ],
       "additionalProperties": false,
       "properties": {
-        "retain": {"type": "array", "uniqueItems": true, "items": {"enum": ["identity", "source-authority", "depiction", "rendition", "finish", "target", "execution", "controls", "references", "recording"]}},
-        "change": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["definition", "source-authority", "depiction", "depiction.view", "references", "rendition", "rendition.prompt", "controls", "controls.parameters", "controls.render-intent", "target", "execution", "recording", "recording.slot"]}}
+        "retain": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "identity",
+              "source-authority",
+              "depiction",
+              "rendition",
+              "finish",
+              "target",
+              "execution",
+              "controls",
+              "references",
+              "recording"
+            ]
+          }
+        },
+        "change": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "definition",
+              "source-authority",
+              "depiction",
+              "depiction.view",
+              "references",
+              "rendition",
+              "rendition.prompt",
+              "controls",
+              "controls.parameters",
+              "controls.render-intent",
+              "target",
+              "execution",
+              "recording",
+              "recording.slot"
+            ]
+          }
+        }
       }
+    },
+    "depiction": {
+      "type": "object",
+      "description": "An optional comparison of proposed pictures for composition or an explicit depiction amendment. A selection remains an editable author choice and supplies no source authority.",
+      "properties": {
+        "proposals": {
+          "type": "object",
+          "description": "A short description of each actual picture under consideration, keyed by its local ID.",
+          "minProperties": 2,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "selected": {
+          "description": "The ID chosen for rendition, or null while comparison is open.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "proposals",
+        "selected"
+      ],
+      "additionalProperties": false
     },
     "basis": {
       "type": "object",
       "properties": {
-        "operation": { "enum": ["compose", "amend"] },
-        "focus": { "enum": ["character", "supporting-setting"] },
-        "change_scope": { "$ref": "#/$defs/change_scope" },
-        "request": { "type": ["string", "null"] },
-        "request_sha256": { "anyOf": [{ "$ref": "#/$defs/hash" }, { "type": "null" }] },
+        "operation": {
+          "enum": [
+            "compose",
+            "amend"
+          ]
+        },
+        "focus": {
+          "enum": [
+            "character",
+            "supporting-setting"
+          ]
+        },
+        "change_scope": {
+          "$ref": "#/$defs/change_scope"
+        },
+        "depiction": {
+          "$ref": "#/$defs/depiction"
+        },
+        "request": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sources": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/name" },
-          "additionalProperties": { "$ref": "#/$defs/source" }
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/source"
+          }
         },
         "applications": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/name" },
-          "additionalProperties": { "$ref": "#/$defs/application" }
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/application"
+          }
         },
         "subjects": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/name" },
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
           "additionalProperties": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
-            "items": { "$ref": "#/$defs/name" }
+            "items": {
+              "$ref": "#/$defs/name"
+            }
           }
         },
         "requirements": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "$ref": "#/$defs/name" }
+          "items": {
+            "$ref": "#/$defs/name"
+          }
         },
-        "baseline": { "type": ["object", "null"] },
-        "baseline_sha256": { "anyOf": [{ "$ref": "#/$defs/hash" }, { "type": "null" }] }
+        "baseline": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "baseline_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       },
-      "required": ["operation", "focus", "request", "request_sha256", "sources", "applications", "subjects", "requirements", "baseline", "baseline_sha256"],
+      "required": [
+        "operation",
+        "focus",
+        "request",
+        "request_sha256",
+        "sources",
+        "applications",
+        "subjects",
+        "requirements",
+        "baseline",
+        "baseline_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "model_input": {
+      "type": "object",
+      "description": "Selected actual image inputs and native controls, assembled before text and rederived from this candidate for delivery.",
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "object"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "$ref": "#/$defs/name"
+              },
+              "id": {
+                "$ref": "#/$defs/name",
+                "description": "Stable physical image-use ID; defaults to source. Repeated delivery of one source uses distinct IDs."
+              },
+              "applications": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "description": "Ordered scoped source uses assigned to this physical attachment."
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "render_intent": {
+          "type": "object",
+          "description": "Existing render-intent contract, including an adopted treatment, rating or explicit resolution request when applicable."
+        }
+      },
       "additionalProperties": false
     }
   }

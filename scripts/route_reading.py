@@ -602,7 +602,8 @@ def _knowledge_requirements(manifest: dict) -> dict[str, bool]:
     for decisions that the current stage or retained amendment does not make.
     Definition establishes source meaning and dictionary-backed terminology;
     depiction constructs the picture; the writing guide serves its rendition
-    and final request inspection. An
+    and final request inspection. Conversation also makes the selected guide
+    available during depiction for target-dependent construction choices. An
     explicitly selected model still supplies its complete guidance card.
     """
     scope = manifest.get('authoring_scope') or {}
@@ -610,6 +611,9 @@ def _knowledge_requirements(manifest: dict) -> dict[str, bool]:
     conditions = set(scope.get('conditions') or [])
     if not scope or 'unknown-sources' in conditions:
         return {'writing': True, 'model': True}
+    if scope.get('delivery') == 'conversation':
+        return {'writing': 'target-change' in conditions or scope.get('stage') in {'depiction', 'rendition'},
+                'model': True}
     if scope.get('change_scope') is None:
         return {'writing': 'target-change' in conditions or scope.get('stage') in {'rendition', 'prepare'},
                 'model': True}
@@ -621,7 +625,17 @@ def _knowledge_requirements(manifest: dict) -> dict[str, bool]:
                      or profiles != {'amend-recording'}}
 
 
-def _capture_resources(manifest: dict, bodies: list, dialect: Any, resource_reader) -> None:
+def _target_features(features: list[str] | None, *, model=None, model_file=None,
+                     model_record=None, dialect=None) -> list[str]:
+    """A selected target always brings its writing owner, even for a null family."""
+    selected = list(features or [])
+    if any(value is not None for value in (model, model_file, model_record, dialect)):
+        selected.append('prompt-dialect')
+    return list(dict.fromkeys(selected))
+
+
+def _capture_resources(manifest: dict, bodies: list, dialect: Any, resource_reader, *,
+                       explicit_target: bool = False) -> None:
     manifest['resources'] = {}
     if 'prompt-dialect' not in manifest['features']:
         if dialect is not None:
@@ -630,7 +644,7 @@ def _capture_resources(manifest: dict, bodies: list, dialect: Any, resource_read
     # A saved-request operation interprets its captured input. With no new
     # family selected, do not reacquire every family's authoring material.
     # An explicit family/model inspection still delivers its requested guide.
-    if manifest.get('operation') in SAVED_INPUT_OPERATIONS and dialect is None:
+    if manifest.get('operation') in SAVED_INPUT_OPERATIONS and dialect is None and not explicit_target:
         return
     if not _knowledge_requirements(manifest)['writing']:
         return
@@ -768,7 +782,8 @@ def require_model_reading(record: dict, *, dialect: Any = _NO_MODEL, resource_re
     manifest = {'features': record['features'], 'operation': record.get('operation'),
                 'authoring_scope': record.get('authoring_scope')}
     bodies = []
-    _capture_resources(manifest, bodies, bound_dialect(record), resource_reader)
+    _capture_resources(manifest, bodies, bound_dialect(record), resource_reader,
+                       explicit_target=record.get('model') is not None or dialect is not _NO_MODEL)
     changes = source_changes(record, manifest, required_only=True, include_model=False)
     if changes:
         raise ReadingSourcesChanged(changes,
@@ -1174,6 +1189,8 @@ def capture(route: str, features: list[str] | None = None, *, execution: str, ro
             document_reader: DocumentReader | None = None, runtime: dict | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
     read_once = _read_once(root, read_source)
     documents = document_reader or DocumentReader(read_once)
+    features = _target_features(features, model=model, model_file=model_file,
+                                model_record=model_record, dialect=dialect)
     resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
                                         root=root, read_source=read_once, scope=scope, source_kind=source_kind,
                                         authoring_scope=authoring_scope, document_reader=documents)
@@ -1184,7 +1201,7 @@ def capture(route: str, features: list[str] | None = None, *, execution: str, ro
 def _capture_resolved(resolved: dict, documents: DocumentReader, *, dialect=None,
                       resource_reader=None, model: str | None = None, model_record: dict | None = None,
                       model_file: Path | None = None, service: str | None = None,
-                      runtime: dict | None = None) -> tuple[dict, list[tuple[dict, bytes]]]:
+                      runtime: dict | None = None, explicit_target: bool = False) -> tuple[dict, list[tuple[dict, bytes]]]:
     """Materialize the scope already resolved against this owned source read."""
     if runtime is not None and (model is not None or 'prompt-dialect' in resolved['features']):
         _restore_runtime(runtime)
@@ -1215,10 +1232,11 @@ def _capture_resolved(resolved: dict, documents: DocumentReader, *, dialect=None
                 **({'authoring_scope': resolved['authoring_scope']} if 'authoring_scope' in resolved else {}),
                 'documents': resolved['reads'], 'model': None}
     knowledge = _knowledge_requirements(manifest)
+    explicit_target = explicit_target or model_record is not None or dialect is not None
     if resource_reader is None and knowledge['writing'] and 'prompt-dialect' in resolved['features'] and not (
-            resolved['operation'] in SAVED_INPUT_OPERATIONS and dialect is None):
+            resolved['operation'] in SAVED_INPUT_OPERATIONS and dialect is None and not explicit_target):
         resource_reader = _live_resource_reader()
-    _capture_resources(manifest, bodies, dialect, resource_reader)
+    _capture_resources(manifest, bodies, dialect, resource_reader, explicit_target=explicit_target)
     if model_record is not None and knowledge['model']:
         metadata, raw = _model_material(model_record, service)
         manifest['model'] = metadata
@@ -1387,6 +1405,8 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
     row = _find_row(record, ledgers if ledgers is not None else ledger_candidates(studio=studio, package_root=package_root),
                     issuance=issuance)
     selected_features = features if features is not None else record['features']
+    if model_record is not None or dialect is not _NO_MODEL:
+        selected_features = list(dict.fromkeys([*selected_features, 'prompt-dialect']))
     read_source = _read_once(root, read_source)
     documents = DocumentReader(read_source)
     selected_operation = operation or record['operation']
@@ -1401,7 +1421,7 @@ def require_route_reading(record: Any, *, root: Path = ROOT, ledgers: list[Path]
                                         document_reader=documents)
     current, bodies = _capture_resolved(expected, documents,
         dialect=bound_dialect(record) if 'prompt-dialect' in expected['features'] else None,
-        resource_reader=resource_reader)
+        resource_reader=resource_reader, explicit_target=record['model'] is not None or dialect is not _NO_MODEL)
     changes = source_changes(record, current, required_only=True, include_model=False)
     if changes:
         missing_features = any(change['kind'] == 'feature' for change in changes)
@@ -1864,7 +1884,7 @@ def _originals(snapshot: dict) -> list[tuple[dict, bytes]]:
     model_file = snapshot['model_file']
     model = manifest['model'] or {}
     current, bodies = capture(manifest['route'], manifest['features'], root=Path(snapshot['root']),
-        dialect=bound_dialect(manifest), operation=manifest['operation'], execution=manifest['execution'],
+        dialect=snapshot.get('dialect') or bound_dialect(manifest), operation=manifest['operation'], execution=manifest['execution'],
         scope=manifest['scope'], source_kind=manifest['source_kind'], authoring_scope=manifest.get('authoring_scope'),
         model=model.get('id') if model_file is None else None,
         model_file=Path(model_file) if model_file else None, service=model.get('service'), runtime=snapshot['runtime'])
@@ -1952,7 +1972,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
               reading_context: str | None = None, host_page_bytes: int | None = None,
               publish_record: bool = False, navigation: bool = False,
               snapshot_id: str | None = None, section: str | None = None,
-              index_source: str | None = None) -> dict:
+              index_source: str | None = None, unresolved_target: dict | None = None) -> dict:
     """Index or deliver exact section bodies; only complete coverage issues a record."""
     explicit_page_size = page_bytes is not None or host_page_bytes is not None
     page_bytes, page_sizing = page_budget(page_bytes, host_page_bytes, text=isinstance(stream, TextReadingOutput))
@@ -1976,7 +1996,8 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
             raise ValueError('a route is required to start reading')
         read_source = _read_once(root)
         documents = DocumentReader(read_source)
-        resolved = execution_routes.resolve(route, features, operation=operation, execution=execution,
+        target_features = _target_features(features, model=model, model_file=model_file, dialect=dialect)
+        resolved = execution_routes.resolve(route, target_features, operation=operation, execution=execution,
                                             root=root, read_source=read_source, scope=scope, source_kind=source_kind,
                                             authoring_scope=authoring_scope, document_reader=documents)
         manifest, acquired = _capture_resolved(resolved, documents, dialect=dialect, model=model,
@@ -1989,10 +2010,12 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         import production_authoring_state
         task_id = production_authoring_state.active_task_id(authoring_studio)
         snapshot = {'manifest': manifest, 'root': str(root.absolute()), 'runtime': runtime,
+                    **({'unresolved_target': copy.deepcopy(unresolved_target)} if unresolved_target is not None else {}),
                     **({'choices': choices_path} if choices_path is not None else {}),
                     **({'bind_choices': True, 'choices_sha256': _hex(choices_sha256, 64, 'choices content')}
                        if bind_choices else {}),
                     'task_id': task_id, 'model_file': str(model_file.absolute()) if model_file is not None else None,
+                    **({'dialect': dialect} if dialect is not None and model is None and model_file is None else {}),
                     'nonce': secrets.token_hex(16), 'bodies': bodies, 'required_bodies': required,
                     **({'reading_context': reading_context, 'automatic_readings': len(automatic_keys)}
                        if reading_context is not None else {}),
@@ -2008,7 +2031,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         if (route is not None or features or dialect is not None or operation is not None or execution is not None
                 or scope is not None or source_kind is not None or authoring_scope is not None or choices_path is not None
                 or model is not None or service is not None or model_file is not None or known_reading_keys
-                or bind_choices or choices_sha256 is not None):
+                or bind_choices or choices_sha256 is not None or unresolved_target is not None):
             raise ValueError('a snapshot fixes its route, operation, execution, destination, source kind, features, model scope and known readings')
         if cursor is not None:
             folder, snapshot, previous = _cursor(ledger, cursor)
@@ -2097,6 +2120,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
     # Only knowledge retained before this response creates a context dependency;
     # newly emitted source text is available in this response itself.
     result = {'ok': True, 'snapshot': sid, 'cursor': sid + ':' + page_id,
+              **({'unresolved_target': snapshot['unresolved_target']} if 'unresolved_target' in snapshot else {}),
               'mode': 'index' if navigation else 'section' if selected is not None else 'all',
               'body': body, 'delivered': ranges, 'metadata': metadata,
               'section': ({key: selected[key] for key in ('selector', 'document_id', 'section_id', 'heading') if key in selected}
@@ -2237,6 +2261,24 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--root', type=Path, help='Studio root for the reading ledger')
     parser.add_argument('--choices', help='Studio-relative input choices; derive the current stage, route, execution, features and target. '
                         'Use explicit pack-runtime selectors when supplied, otherwise inherit the registered draft runtime.')
+    from production_reading_scope import CONDITIONS, CONVERSATION_STAGES, SOURCE_FORMATS
+    parser.add_argument('--delivery', choices=['conversation'],
+                        help='Inspect conversational authoring knowledge independently; --work derives actual input facts')
+    parser.add_argument('--work', type=Path,
+                        help='Acquire conversational sources, target and control facts from the actual authoring work; select its current --stage')
+    parser.add_argument('--stage', choices=CONVERSATION_STAGES,
+                        help='Current conversational authoring stage')
+    parser.add_argument('--composition', choices=['compose', 'amend'],
+                        help='Conversational operation (default: compose)')
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument('--source-format', action='append', choices=sorted(SOURCE_FORMATS),
+                         help='Explicit supplied source format; repeat for different formats. Omit when unknown.')
+    sources.add_argument('--no-sources', action='store_true',
+                         help='Declare that no additional source material was supplied')
+    parser.add_argument('--condition', action='append', choices=sorted(CONDITIONS), default=[],
+                        help='Repeat applicable facts. For specified substitutions in an existing prompt, '
+                             'use --condition literal-amendment with --work and --stage rendition. '
+                             'Additional source or control decisions retain broader reading.')
     parser.add_argument('--bind-choices', action='store_true',
         help='With --choices, bind the issued key to that exact unchanged draft after complete delivery; '
              'generated authoring actions select this automatically. Changed authored content is never overwritten.')
@@ -2347,32 +2389,56 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
     arguments = (['--reading-context', snapshot['reading_context']] if snapshot.get('reading_context') else
                  [word for key in keys for word in ('--known-reading', key)])
     manifest = snapshot['manifest']
+    authoring_scope = manifest.get('authoring_scope')
+    conversation = (authoring_scope or {}).get('delivery') == 'conversation'
     base = python_argv(ROOT / 'scripts/execution_routes.py', 'read', manifest['route'],
                        '--reading-ledger', str(ledger.absolute()), '--page-bytes', str(page_bytes),
                        '--execution', manifest['execution'])
     if studio is not None:
         base.extend(('--root', str(studio.absolute())))
     for feature in manifest['features']:
+        # Unknown source evidence selects this owner conservatively. Repeating
+        # it as an explicit feature would instead assert supplied model media.
+        if (conversation and feature == 'reference-delivery'
+                and 'unknown-sources' in authoring_scope['conditions']
+                and 'references' not in authoring_scope['conditions']):
+            continue
         base.extend(('--feature', feature))
     if snapshot['model_file'] is not None:
         base.extend(('--model-file', snapshot['model_file']))
     elif manifest['model'] is not None:
         base.extend(('--model', manifest['model']['id']))
-    elif bound_dialect(manifest) is not None:
-        base.extend(('--dialect', bound_dialect(manifest)))
+    elif snapshot.get('dialect') or bound_dialect(manifest) is not None:
+        base.extend(('--dialect', snapshot.get('dialect') or bound_dialect(manifest)))
     if manifest['model'] is not None and manifest['model']['service'] is not None:
         base.extend(('--service', manifest['model']['service']))
     runtime = _runtime_context(snapshot['runtime'])
     runtime_args = runtime.command_arguments() if runtime is not None else []
     base.extend(runtime_args)
-    operations, curations = {}, []
+    operations, curations, conversation_stages = {}, [], {}
     curation = manifest['operation'] in {'adopt', 'withdraw'}
-    authoring_scope = manifest.get('authoring_scope')
     # A later draft owns the next operation's actual scope. Offer current
     # inspection plus reusable knowledge keys, rather than manufacture one
     # command for every possible next operation and destination.
     for operation in (manifest['operation'],):
         if authoring_scope is not None:
+            if conversation:
+                from production_reading_scope import CONVERSATION_STAGES
+                selectors = ['--delivery', 'conversation', '--composition', authoring_scope['composition']]
+                if authoring_scope['source_formats']:
+                    for source_format in authoring_scope['source_formats']:
+                        selectors.extend(('--source-format', source_format))
+                else:
+                    selectors.append('--no-sources')
+                for stage in CONVERSATION_STAGES:
+                    conditions = [word for condition in authoring_scope['conditions']
+                                  if stage == 'rendition' or condition != 'literal-amendment'
+                                  for word in ('--condition', condition)]
+                    argv = [*base, '--operation', operation, *selectors, *conditions, '--stage', stage, *arguments]
+                    conversation_stages[stage] = {'argv': argv, 'command': 'read',
+                        'reason': 'Read this conversational stage, reusing complete material still known in this context.'}
+                operations[operation] = conversation_stages[authoring_scope['stage']]
+                continue
             if operation != manifest['operation'] or snapshot.get('choices') is None:
                 continue
             argv = python_argv(ROOT / 'scripts/execution_routes.py', 'read',
@@ -2410,9 +2476,12 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
     return {'same_context_required': True, 'known_reading_keys': keys,
             'arguments': arguments, 'operations': operations, 'curation_scopes': curations,
             **({'authoring_stage': authoring_scope['stage'],
-                'authoring_guidance': 'Select the next stage with stage-inputs and the current --reading-context ID, '
+                **({'authoring_stages': conversation_stages} if conversation else {}),
+                'authoring_guidance': ('Use authoring_stages for the actual next conversational stage and source facts; '
+                    'update its selectors if those facts change. ' if conversation else
+                    'Select the next stage with stage-inputs and the current --reading-context ID, '
                     'then follow its reading action. For an independently assembled low-level read, use these reuse '
-                    'arguments while the earlier complete material remains in this context.'}
+                    'arguments while the earlier complete material remains in this context.')}
                if authoring_scope is not None else {}),
             'curation_guidance': "Use the actual next draft's reading_action and append these reuse arguments; "
                 'its operation, destination and source kind determine the required sections.',
@@ -2461,6 +2530,71 @@ def _choice_selection(args: argparse.Namespace) -> tuple[dict | None, str | None
     return selected, args.choices
 
 
+def _conversation_selection(args: argparse.Namespace) -> dict | None:
+    """Construct the ordinary authoring scope from explicit standalone facts."""
+    work_path = getattr(args, 'work', None)
+    if 'literal-amendment' in args.condition and args.route not in {None, 'prompt-only'}:
+        raise ValueError('literal-amendment applies to the prompt-only route')
+    if work_path is not None:
+        if args.choices is not None or args.source_format is not None or args.no_sources or args.composition is not None:
+            raise ValueError('--work owns the current source and compose/amend facts; select its stage and additional features')
+        if args.stage is None:
+            raise ValueError('--work requires the current --stage definition, depiction or rendition')
+        from authoring_work import resolve_work
+        from production_reading_scope import from_work
+        work = json.loads(work_path.read_text(encoding='utf-8'))
+        content = resolve_work(work, complete=False)['content']
+        if 'literal-amendment' in args.condition:
+            baseline = work['basis']['baseline']
+            if not isinstance(baseline, dict) or not isinstance(baseline.get('prompt'), str):
+                raise ValueError('literal-amendment requires an amended baseline with an existing prompt')
+        selected = from_work(work, stage=args.stage)
+        if args.condition:
+            from production_reading_scope import conversation
+            selected = conversation(stage=selected['stage'], composition=selected['composition'],
+                source_formats=selected['source_formats'], no_sources=not selected['source_formats'],
+                conditions=sorted(set(selected['conditions']) | set(args.condition)),
+                reference_delivery='reference-delivery' in args.feature)
+        target = {'model': content.get('model'), 'service': content.get('model_input', {}).get('service')}
+        acquired = content.get('model_record')
+        if acquired is not None:
+            if target['model'] is not None:
+                raise ValueError('work selects model or model_record, not both')
+            encoded = json.dumps(acquired, ensure_ascii=False, sort_keys=True).encode('utf-8')
+            model_path = work_path.parent / 'reading-models' / (hashlib.sha256(encoded).hexdigest() + '.json')
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            model_path.write_bytes(encoded + b'\n')
+            target['model_file'] = model_path.resolve()
+        for field in ('model', 'model_file', 'service'):
+            supplied, expected = getattr(args, field), target.get(field)
+            if supplied is not None and supplied != expected:
+                raise ValueError('--' + field.replace('_', '-') + ' differs from --work; edit its target')
+            setattr(args, field, expected)
+        args.delivery = 'conversation'
+        args.route = args.route or 'prompt-only'
+        args.operation = args.operation or 'author'
+        args.execution = args.execution or 'authored'
+        return selected
+    selectors = (args.delivery is not None or args.stage is not None or args.composition is not None
+                 or args.source_format is not None or args.no_sources or bool(args.condition))
+    if selectors and args.choices is not None:
+        raise ValueError('--choices owns its authoring scope; do not combine it with --delivery, --stage, '
+                         '--composition, --source-format, --no-sources or --condition')
+    if args.delivery is None:
+        if selectors:
+            raise ValueError('standalone stage, composition and source selectors require --delivery conversation')
+        return None
+    if args.stage is None:
+        raise ValueError('--delivery conversation requires --stage definition, depiction or rendition')
+    from production_reading_scope import conversation
+    selected = conversation(stage=args.stage, composition=args.composition or 'compose',
+        source_formats=args.source_format, no_sources=args.no_sources,
+        conditions=args.condition, reference_delivery='reference-delivery' in args.feature)
+    args.operation = args.operation or 'author'
+    args.execution = args.execution or 'authored'
+    return selected
+
+
 def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, stream=None) -> dict:
     """Start with navigation unless the caller selects exact source delivery."""
     options = resolve_context_options(args)
@@ -2471,8 +2605,10 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
     continuation = args.cursor is not None or args.replay is not None or args.restart is not None or args.snapshot_id is not None
     if continuation and (args.route is not None or args.feature or args.model is not None or args.model_file is not None or args.dialect is not None
                          or args.operation is not None or args.execution is not None or args.scope is not None or args.source_kind is not None
-                         or args.service is not None or args.known_reading or args.choices is not None or args.bind_choices):
-        raise _invocation_conflict(args, 'a cursor or snapshot fixes its route, operation, execution, destination, source kind, features, model scope and known readings; execute its complete reading action')
+                         or args.service is not None or args.known_reading or args.choices is not None or args.bind_choices
+                         or args.delivery is not None or args.stage is not None or args.composition is not None
+                         or args.source_format is not None or args.no_sources or args.condition or args.work is not None):
+        raise _invocation_conflict(args, 'a cursor or snapshot fixes its route, operation, authoring scope, execution, destination, source kind, features, model scope and known readings; execute its complete reading action')
     if args.section is not None and args.snapshot_id is None:
         raise ValueError('--section requires --snapshot ID from the source index; begin with read ROUTE and its actual task selections')
     if args.index_source is not None and args.snapshot_id is None:
@@ -2484,10 +2620,21 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
     # A cursor or snapshot is a complete retained selection, including the
     # pack runtime. Avoid consulting a different cwd's defaults before that
     # selection is restored. A new read still resolves its actual selectors.
+    standalone_scope = _conversation_selection(args) if not continuation else None
     runtime = None if continuation else _configure_runtime(args, parser)
     if not continuation:
         _restore_runtime(runtime)
+        if args.work is not None and args.model is not None:
+            from catalog_retrieval.runtime import load_pack_catalog
+            from authoring_input import matching_catalog_models
+            if not matching_catalog_models(args.model, load_pack_catalog()):
+                args.unresolved_target = {
+                    'model': args.model, 'service': args.service,
+                    'message': 'The requested target has no acquired model record; this reading supplies the applicable general guidance.',
+                    'required_action': 'Acquire the exact target evidence when its native mapping is needed; retain the requested name in the current work.'}
+                args.model = args.service = None
     authoring_scope, choices_path = _choice_selection(args) if not continuation else (None, None)
+    authoring_scope = standalone_scope if standalone_scope is not None else authoring_scope
     if not continuation and args.execution is None:
         raise ValueError('a new reading requires --execution authored, external or dispatcher from the task')
     ledger = ledger_candidates(studio=args.root, ledger=args.reading_ledger)[0]
@@ -2535,11 +2682,12 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
                 operation=manifest['operation'], execution=manifest['execution'],
                 scope=manifest['scope'], source_kind=manifest['source_kind'],
                 authoring_scope=manifest.get('authoring_scope'),
-                dialect=bound_dialect(manifest), model_file=Path(snapshot['model_file']) if snapshot['model_file'] else None,
+                dialect=snapshot.get('dialect') or bound_dialect(manifest), model_file=Path(snapshot['model_file']) if snapshot['model_file'] else None,
                 model=(manifest['model'] or {}).get('id') if snapshot['model_file'] is None else None,
                 service=(manifest['model'] or {}).get('service'), page_bytes=page_bytes,
                 reading_context=options['reading_context'], host_page_bytes=options['host_page_bytes'],
                 ledger=ledger, studio=studio, runtime=runtime, publish_record=True,
+                unresolved_target=snapshot.get('unresolved_target'),
                 navigation=not args.all)
     else:
         result = read_page(route=args.route, features=args.feature, cursor=cursor, root=ROOT,
@@ -2551,6 +2699,7 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
                            authoring_scope=authoring_scope, choices_path=choices_path,
                            bind_choices=args.bind_choices, choices_sha256=getattr(args, 'choices_sha256', None),
                            model_file=model_file, known_reading_keys=args.known_reading, publish_record=True,
+                           unresolved_target=getattr(args, 'unresolved_target', None),
                            reading_context=options['reading_context'], host_page_bytes=options['host_page_bytes'],
                            snapshot_id=args.snapshot_id, section=args.section, index_source=args.index_source,
                            navigation=cursor is None and not args.all and args.section is None)

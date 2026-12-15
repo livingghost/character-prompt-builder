@@ -283,7 +283,7 @@ One interface never inherits another interface's capabilities implicitly.
 
 ### Prompt input
 
-Use the selected model record's `prompt_input.mode` for the rendition. A tag-based choice uses searched tags throughout, including for action, subject relationships and reference uses. A descriptive choice can use natural-language or the selected structured caption from the first generation.
+Use the selected model record's `prompt_input.mode` for the rendition. A tag-based choice uses text-to-image. Express visible appearance, action and relationships through searched wording and select the native generation controls. A descriptive choice can use natural-language or the selected structured caption from the first generation.
 
 Model records retain their `prompt_input` declaration as evidence and an
 authoring workflow. Model cards and selected route reads present the derived
@@ -625,7 +625,7 @@ After resolving the selected target and rendering intent, compile a local plan w
 ```bash
 python scripts/render_contract.py compile --model MODEL_ID --service SERVICE_ID \
   --intent render-intent.json --parameters parameters.json --prompt-file prompt.txt \
-  --reference-count 0 --out render-contract.json --text
+  --out render-contract.json --text
 ```
 
 Place resolution, output format, image count, quality and other native

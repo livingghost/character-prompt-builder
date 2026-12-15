@@ -162,7 +162,7 @@ The final model-facing prompt adopts one resolved magnitude-specific camera reco
 ## 8. Return the spatial answer to the depiction
 
 Use the resolved relationship and its consequences in the construction owned by
-[Production direction](runtime/production-direction.md#observe-and-repair).
+[Production direction](runtime/production-direction.md#review-the-complete-input).
 A possible arrangement answers a feasibility question. Its effect on the
 requested act, visual hierarchy or readable design determines whether it is a
 useful realization. Keep exact geometry where the requirement depends on it;

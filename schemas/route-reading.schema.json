@@ -164,7 +164,7 @@
       "description": "The retained artifact owner; independent of destination scope. Null outside curation."
     },
     "authoring_scope": {
-      "description": "The selected editable stage and structural source conditions. Omitted for whole-operation readings.",
+      "description": "The selected editable or conversational authoring stage and structural source conditions. Omitted for whole-operation readings.",
       "oneOf": [
         {
           "type": "null"
@@ -242,11 +242,35 @@
                   "render-intent",
                   "production-spec",
                   "plot",
-                  "comparison-baseline"
+                  "comparison-baseline",
+                  "literal-amendment"
                 ]
               }
+            },
+            "delivery": {
+              "const": "conversation"
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "delivery"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "stage": {
+                    "enum": [
+                      "definition",
+                      "depiction",
+                      "rendition"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
         }
       ]
     }
@@ -336,6 +360,36 @@
               "save",
               "prepare"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "authoring_scope"
+        ],
+        "properties": {
+          "authoring_scope": {
+            "type": "object",
+            "required": [
+              "delivery"
+            ],
+            "properties": {
+              "delivery": {
+                "const": "conversation"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "const": "author"
+          },
+          "execution": {
+            "const": "authored"
           }
         }
       }

@@ -80,9 +80,11 @@
               "additionalProperties": false,
               "required": [
                 "use_cases",
-                "mode",
-                "reference_count"
+                "mode"
               ],
+              "if": {"properties": {"mode": {"const": "text-to-image"}}},
+              "then": {"properties": {"reference_count": {"const": 0}}},
+              "else": {"required": ["reference_count"]},
               "properties": {
                 "use_cases": {
                   "type": "array",
@@ -149,9 +151,11 @@
               "additionalProperties": false,
               "required": [
                 "use_cases",
-                "mode",
-                "reference_count"
+                "mode"
               ],
+              "if": {"properties": {"mode": {"const": "text-to-image"}}},
+              "then": {"properties": {"reference_count": {"const": 0}}},
+              "else": {"required": ["reference_count"]},
               "properties": {
                 "use_cases": {
                   "type": "array",
@@ -209,9 +213,11 @@
               "additionalProperties": false,
               "required": [
                 "use_cases",
-                "mode",
-                "reference_count"
+                "mode"
               ],
+              "if": {"properties": {"mode": {"const": "text-to-image"}}},
+              "then": {"properties": {"reference_count": {"const": 0}}},
+              "else": {"required": ["reference_count"]},
               "properties": {
                 "use_cases": {
                   "type": "array",
@@ -462,7 +468,6 @@
         "delivery",
         "documents",
         "generation",
-        "references",
         "upscale",
         "source_files"
       ],

@@ -14,7 +14,7 @@ from typing import Any
 import execution_contract as c
 import request_contract as rc
 import prompt_weighting
-from model_prompt_input import resolve_prompt_input
+from model_prompt_input import resolve_prompt_input, uses_tag_input
 from model_contract import require_prompt_recommendations
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,17 +35,19 @@ def _structure(plan: Any) -> None:
     contract = resolve_prompt_input(model)
     if (model['catalog_status'] == 'defined') != (model['catalog_model'] is not None):
         raise ValueError('defined models name their catalog record; missing models record null')
-    ids = [row['id'] for row in plan['references']]
+    references = plan.get('references', [])
+    ids = [row['id'] for row in references]
     if len(set(ids)) != len(ids):
         raise ValueError('duplicate reference id')
     from reference_delivery import validate_authority_scope, validate_subject_uses
-    for row in plan['references']:
+    for row in references:
         validate_authority_scope({'controls': row['use_for'], 'must_not_control': row['do_not_transfer']})
         validate_subject_uses(row.get('subject_uses', []))
     external = plan['external_request']
     if external is None:
         return
-    if [row['reference'] for row in external['reference_fields']] != ids:
+    fields = external.get('reference_fields', [])
+    if [row['reference'] for row in fields] != ids:
         raise ValueError('external reference fields must cover every selected reference in order')
     if contract['mode'] != 'tag-based' and 'vocabulary_record' in external:
         raise ValueError('a vocabulary record belongs to a tag-based external input')
@@ -60,8 +62,8 @@ def _structure(plan: Any) -> None:
         if any(rc.overlaps(path, other) for other in paths[:index]):
             raise ValueError('external request fields overlap')
     media = []
-    refs = {row['id']: row for row in plan['references']}
-    for row in external['reference_fields']:
+    refs = {row['id']: row for row in references}
+    for row in fields:
         path = row['field']
         for other in paths:
             if rc.overlaps(path, other):
@@ -95,6 +97,8 @@ def _attachment_positions(fields: list[dict]) -> dict[tuple, int]:
 
 
 def _reference_bindings(plan: dict, external: dict, *, prepared: dict | None = None) -> list[dict]:
+    if 'references' not in plan:
+        return []
     positions = _attachment_positions(external['reference_fields'])
     prepared = prepared if prepared is not None else plan.get('prepared_reference_set')
     if prepared is not None:
@@ -668,13 +672,18 @@ def validate(plan: dict, base: Path, *, read=None, task: dict | None = None,
     model_record, offering = _model_contract(result['model'])
     from production_evidence import inspect
     image_metadata = {}
-    for row in result['references']:
+    for row in result.get('references', []):
         raw = file(row['file'], row.get('sha256'))
         image_metadata[row['id']] = {**inspect(raw, 'image'), 'size': len(raw)}
         row['sha256'] = c.digest(raw)
     # Recheck shared attachment identity using the measured bytes, including
     # plans that supply hashes before the files have been read.
     _structure(result)
+    # Internal delivery and replay readers consume a uniform ordered binding.
+    # The plan hash below remains the hash of the author's actual input.
+    if 'references' not in result:
+        result['references'] = []
+        result['external_request']['reference_fields'] = []
     if result.get('prepared_references') is not None:
         from generation_references import resolve_prepared_reference_paths
         raw = file(result['prepared_references'])
@@ -807,6 +816,11 @@ def validate_binding(binding: Any) -> None:
     request_sha256 = external.pop('request_sha256', None) if external is not None else None
     validation = external.pop('schema_validation', None) if external is not None else None
     prompt_check = external.pop('prompt_check', None) if external is not None else None
+    if uses_tag_input(plan['model']) and external is not None:
+        if plan.get('references') != [] or external.get('reference_fields') != []:
+            raise ValueError('external binding differs from its text generation plan')
+        del plan['references']
+        plan['external_request'] = {key: value for key, value in external.items() if key != 'reference_fields'}
     _structure(plan)
     _bound_reference_evidence(binding)
     if external is not None:

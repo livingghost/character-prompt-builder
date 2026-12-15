@@ -100,8 +100,8 @@ def setup_plan(root):
     return plan
 
 
-def setup_text_only_plan(root):
-    """An exact synthetic image request with no source image or media field."""
+def setup_text_only_plan(root, *, dialect=None):
+    """An exact synthetic generation request with a text prompt."""
     root.mkdir(parents=True, exist_ok=True)
     target = {'service': 'synthetic-host', 'model_identifier': 'vendor:example-generator@1', 'operation': 'generate'}
     prompt = 'A blue glass vase stands on a square table.'
@@ -115,14 +115,20 @@ def setup_text_only_plan(root):
     write(root, 'prompt.txt', prompt.encode('utf-8'))
     plan = {'artifact_type': 'image-input-plan',
         'model': {'requested': 'Example Generator 1', 'catalog_status': 'missing', 'catalog_model': None,
-            'prompt_input': prompt_input('descriptive'),
             'target': target, 'evidence': {'path': 'model-evidence.json',
                 'sha256': c.sha256_file(root / 'model-evidence.json'), 'locator': 'whole synthetic target'}},
-        'references': [], 'external_request': {'file': 'request.json',
+        'external_request': {'file': 'request.json',
             'sha256': c.sha256_file(root / 'request.json'), 'model_field': ['model'], 'operation_field': ['operation'],
-            'prompt_field': ['prompt'], 'count_field': ['count'], 'count': 1, 'reference_fields': [],
+            'prompt_field': ['prompt'], 'count_field': ['count'], 'count': 1,
             'schema': {'path': 'request-schema.json', 'sha256': c.sha256_file(root / 'request-schema.json'),
                        'pointer': []}}}
+    if dialect is None:
+        plan['model']['prompt_input'] = prompt_input('descriptive')
+        plan['references'] = []
+        plan['external_request']['reference_fields'] = []
+    else:
+        plan['model'].update(prompt_dialect=dialect, prompt_input=prompt_input(
+            'tag-based', vocabularies=('fixture-vocabulary',), forms=('tags', 'natural-language')))
     write(root, 'image-input.json', plan)
     return plan
 
@@ -966,7 +972,7 @@ class ExternalPromptInputTests(unittest.TestCase):
             'categories': [{'id': 'depiction', 'name': 'Depiction',
                             'description': 'Materials and markings used by this fixture.',
                             'entries': [{'term': term} for term in
-                                        ('ribbed glass', 'striped fabric', 'raised tentacles', 'lettering', 'watermark')]
+                                        ('ribbed glass', 'striped fabric', 'lettering', 'watermark')]
                                        + [{'term': 'oil paint', 'prompt_role': 'rendering-treatment'}]}]})
         write(pack, 'resources/dialects.json', {
             'format': 'character-prompt-builder-prompt-dialects',
@@ -1009,10 +1015,8 @@ class ExternalPromptInputTests(unittest.TestCase):
     def tag_plan(self, *, text='ribbed glass, striped fabric', negative='lettering',
                  model_id=None, syntax='literal'):
         from prompt_vocabulary_selection import search_selection
+        self.plan = setup_text_only_plan(self.root, dialect='fixture-external')
         model = self.plan['model']
-        model['prompt_input'] = prompt_input('tag-based', vocabularies=('fixture-vocabulary',),
-                                             forms=('tags', 'natural-language'))
-        model['prompt_dialect'] = 'fixture-external'
         external = self.plan['external_request']
         external.update(negative_field=['negative_text'],
                         prompt_syntax={'default': syntax, 'control': None})
@@ -1041,10 +1045,13 @@ class ExternalPromptInputTests(unittest.TestCase):
         with patch('prompt_vocabulary_selection.search_selection', wraps=search_selection) as search:
             bound = inputs.validate(self.plan, self.root, read=read)
         self.assertEqual(search.call_count, 1)
+        self.assertEqual(search.call_args.kwargs['prompt'], 'ribbed glass, striped fabric')
         self.assertEqual(read_paths.count('retrieval.json'), 1)
         check = bound['external_request']['prompt_check']
         self.assertEqual(check['state'], 'vocabulary-checked')
         self.assertEqual(check['vocabulary'], receipt['vocabulary'])
+        for name in ('request.json', 'retrieval.json', 'request-schema.json'):
+            (self.root / name).unlink()
         with patch('catalog_retrieval.runtime.load_pack_catalog', side_effect=AssertionError('mutable source')):
             inputs.validate_binding(bound)
 
@@ -1082,10 +1089,8 @@ class ExternalPromptInputTests(unittest.TestCase):
         refused = production_target.project(conflict, task, self.root, InputEvidence(self.root), 'built')
         self.assertEqual(refused['unresolved'][0]['cause'], 'conflicting-vocabulary-selection')
 
-    def test_reference_scope_expands_before_tag_grammar_vocabulary_and_immutable_replay(self):
-        from prompt_vocabulary_selection import search_selection, resolve_authored
+    def test_descriptive_reference_scope_is_bound_to_the_exact_replayed_request(self):
         from reference_contract import authority_for
-        record, receipt = self.tag_plan(text='ribbed glass, striped fabric')
         write(self.root, 'sample.png', png((30, 60, 90)))
         self.plan['references'] = [{'id': 'gesture', 'role': 'pose', 'file': 'sample.png',
             'use_for': authority_for('adopted-reference', 'pose-camera',
@@ -1099,22 +1104,17 @@ class ExternalPromptInputTests(unittest.TestCase):
         schema['properties']['images'] = {'type': 'array', 'items': {'type': 'string'}}
         write(self.root, 'request-schema.json', schema)
         external['schema']['sha256'] = c.sha256_file(self.root / 'request-schema.json')
-        source = 'reference_{{reference:gesture:attachment_number}}, {{reference:gesture:controls}}, striped fabric'
-        actual = 'reference_1, raised tentacles, striped fabric'
+        source = ('Use Image {{reference:gesture:attachment_number}} for {{reference:gesture:controls}}. '
+                  'Keep the striped fabric.')
+        actual = 'Use Image 1 for raised tentacles. Keep the striped fabric.'
         request = c.load(self.root / 'request.json')
         request.update(prompt=source, images=['sample.png'])
         self.request(request)
-        receipt['vocabulary'] = search_selection(prompt=actual, negative='lettering', model_record=record, syntax='literal')
-        receipt['vocabulary'] = resolve_authored(receipt['vocabulary'], 'reference_1',
-            'This native-style locator points to the one supplied synthetic image.')
-        self.receipt(receipt)
-        with patch('prompt_vocabulary_selection.search_selection', wraps=search_selection) as search:
-            bound = inputs.validate(self.plan, self.root)
-        self.assertEqual(search.call_args.kwargs['prompt'], actual)
+        bound = inputs.validate(self.plan, self.root)
         self.assertEqual(bound['external_request']['request']['prompt'], actual)
         self.assertEqual(bound['external_request']['reference_text']['channels']['prompt']['source_text'], source)
         self.assertEqual(bound['external_request']['request_sha256'], c.content_id(bound['external_request']['request']))
-        for name in ('request.json', 'sample.png', 'retrieval.json', 'request-schema.json'):
+        for name in ('request.json', 'sample.png', 'request-schema.json'):
             (self.root / name).unlink()
         with patch('catalog_retrieval.runtime.load_pack_catalog', side_effect=AssertionError('mutable source')):
             inputs.validate_binding(bound)
@@ -1384,6 +1384,8 @@ class ExternalPromptInputTests(unittest.TestCase):
             changed['model']['prompt_input'] = prompt_input('descriptive')
             changed['model'].pop('prompt_dialect')
             changed['external_request'].pop('vocabulary_record')
+            changed['references'] = []
+            changed['external_request']['reference_fields'] = []
             with self.assertRaisesRegex(ValueError, 'contract differs'):
                 inputs.validate(changed, self.root)
             changed = copy.deepcopy(self.plan)
@@ -1411,6 +1413,8 @@ class ExternalPromptInputTests(unittest.TestCase):
             changed['model']['prompt_input'] = prompt_input('descriptive')
             changed['model'].pop('prompt_dialect')
             changed['external_request'].pop('vocabulary_record')
+            changed['references'] = []
+            changed['external_request']['reference_fields'] = []
             with self.assertRaisesRegex(ValueError, 'contract differs'):
                 inputs.validate(changed, self.root)
 
@@ -1440,9 +1444,9 @@ class ExternalPromptInputTests(unittest.TestCase):
     def test_catalog_grammar_uses_the_applied_render_mode(self):
         from render_contract_fixtures import profile
         from render_contract_lib import operation_intent
-        self.tag_plan(model_id='synthetic-tag-external', syntax='compel')
-        self.plan['model'].update(catalog_status='defined', catalog_model='synthetic-tag-external')
-        record = synthetic_external_record(self.plan, 'synthetic-tag-external')
+        self.plan['model'].update(catalog_status='defined', catalog_model='synthetic-external')
+        self.plan['external_request']['prompt_syntax'] = {'default': 'compel', 'control': None}
+        record = synthetic_external_record(self.plan, 'synthetic-external')
         interface = profile()
         interface['modes']['text-to-image']['prompt_syntax'] = {'default': 'compel', 'control': None}
         record['offerings'][0]['execution_profile'] = interface

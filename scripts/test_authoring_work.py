@@ -62,6 +62,68 @@ class AuthoringWorkTests(unittest.TestCase):
         self.assertEqual(resolved['changes'][0]['operation'], 'add')
         self.assertTrue(any(row['pointer'] == '/reference_use' for row in resolved['comparison_changes']))
 
+    def test_input_selection_is_only_a_projection_and_keeps_amendment_content(self):
+        baseline = {'prompt': 'Existing exact wording.\r\n', 'negative': 'Existing negative.\n',
+                    'documents': {'definition': 'Retained.'}, 'model_record': {'id': 'old-target'},
+                    'model_input': {'service': 'old-service', 'count': 2}}
+        candidate = work.begin_work(operation='amend', baseline=baseline, **basis_values())
+        draft = work.input_selection(candidate)
+        self.assertEqual(set(draft), {'artifact_type', 'state', 'base_sha256', 'selection'})
+        self.assertEqual(draft['selection'], {'model_record': baseline['model_record'],
+                                               'model_input': baseline['model_input']})
+        draft['selection']['model_record']['id'] = 'new-target'
+        draft['selection']['model_input']['service'] = 'new-service'
+        updated = work.apply_input_selection(candidate, draft)
+        self.assertEqual(candidate['content'], baseline)
+        self.assertEqual(updated['basis']['baseline'], baseline)
+        for key in ('prompt', 'negative', 'documents'):
+            self.assertEqual(updated['content'][key], baseline[key])
+        self.assertEqual(updated['content']['model_record']['id'], 'new-target')
+        self.assertEqual(updated['content']['model_input']['service'], 'new-service')
+        self.assertEqual(work.apply_input_selection(updated, draft), updated)
+
+    def test_input_selection_stale_interface_is_rejected_but_other_edits_survive(self):
+        candidate = work.begin_work(operation='compose', **basis_values(), content={
+            'model_record': {'id': 'partial-target'}, 'model_input': {'count': 1},
+            'prompt': 'Original.', 'documents': {'definition': 'Original.'}})
+        draft = work.input_selection(candidate)
+        draft['selection']['model_input']['count'] = 2
+        unrelated = copy.deepcopy(candidate)
+        unrelated['content']['prompt'] = 'A later wording edit.\r\n'
+        unrelated['content']['documents']['definition'] = 'A later definition edit.'
+        unrelated['basis'] = work.revise_basis(unrelated['basis'], request='A later exact request.')
+        applied = work.apply_input_selection(unrelated, draft)
+        self.assertEqual(applied['content']['prompt'], unrelated['content']['prompt'])
+        self.assertEqual(applied['content']['documents'], unrelated['content']['documents'])
+        self.assertEqual(applied['basis'], unrelated['basis'])
+        self.assertEqual(applied['content']['model_input']['count'], 2)
+        for change in ({'model_record': {'id': 'newer-target'}},
+                       {'model_input': {'count': 3}}, {'weighting': 'literal'}):
+            with self.subTest(change=change):
+                concurrent = copy.deepcopy(candidate)
+                concurrent['content'].update(change)
+                before = copy.deepcopy(concurrent)
+                with self.assertRaises(work.AuthoringWorkError) as error:
+                    work.apply_input_selection(concurrent, draft)
+                self.assertEqual(error.exception.report['errors'][0]['path'], '/base_sha256')
+                self.assertIn('Refresh', error.exception.report['errors'][0]['required_action'])
+                self.assertEqual(concurrent, before)
+
+    def test_input_selection_rejects_extra_owners_and_invalid_bindings(self):
+        candidate = work.begin_work(operation='compose', **basis_values(), content={'prompt': 'Keep.'})
+        for value in ({'prompt': 'Overwrite.'}, {'negative': 'Overwrite.'},
+                      {'documents': {}}, {'model_input': {'images': [{'source': 'missing'}]}}):
+            with self.subTest(value=value):
+                draft = work.input_selection(candidate)
+                draft['selection'] = value
+                with self.assertRaises(ValueError):
+                    work.apply_input_selection(candidate, draft)
+                self.assertEqual(candidate['content'], {'prompt': 'Keep.'})
+        draft = work.input_selection(candidate)
+        draft['selection'] = {'model_record': {'id': 'partial-target'}, 'model': 'another-target'}
+        with self.assertRaisesRegex(ValueError, 'not both'):
+            work.apply_input_selection(candidate, draft)
+
     def test_amend_owns_actual_baseline_and_exact_literal_edit(self):
         original = 'The observer steadies its rim.\r\nIts sensing ring follows the opening.\n'
         baseline = {'prompt': original, 'negative': 'An independently selected constraint.\n',
@@ -217,6 +279,17 @@ class AuthoringWorkTests(unittest.TestCase):
                 candidate['basis']['applications']['definition'] = {'source': 'empty', 'pointer': ''}
                 candidate['basis']['subjects']['subject'] = ['definition']
                 self.assertFalse(work.validate_work(candidate, complete=True, require_subject=True)['ok'])
+
+    def test_application_scope_stays_authored_and_appears_in_comparison(self):
+        candidate = work.begin_work(operation='compose', **basis_values())
+        candidate['basis']['applications']['identity']['scope'] = 'Upper panel, shell observer identity.'
+        self.assertTrue(work.validate_work(candidate)['ok'])
+        self.assertEqual(work.resolve_work(candidate, complete=False)['context']['applications']['identity']['scope'],
+                         'Upper panel, shell observer identity.')
+        view = work.compare_works([candidate])['candidates'][0]['view']
+        self.assertEqual(view['subjects']['observer'][0]['scope'], 'Upper panel, shell observer identity.')
+        candidate['basis']['applications']['identity']['scope'] = '  '
+        self.assertFalse(work.validate_work(candidate)['ok'])
 
     def test_exact_text_span_checks_ambiguity_including_overlaps(self):
         candidate = work.begin_work(operation='amend', baseline={'prompt': 'aaaa'}, **basis_values())
@@ -376,6 +449,113 @@ class AuthoringWorkCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def test_turn_revises_several_subjects_from_one_unchanged_original(self):
+        path = self.root / 'text.json'
+        brief = self.put('brief.txt', 'Swap the colors of the two kites.')
+        initial = 'Left kite in amber. Right kite in indigo.  '
+        self.command('turn', path, '--request', brief, '--baseline-prompt', initial)
+        report = self.command('turn', path, '--data', json.dumps(
+            {'replace': [['amber', 'indigo'], ['indigo', 'amber']]}), '--complete')
+        self.assertEqual(report['prompt'].strip(), 'Left kite in indigo. Right kite in amber.')
+        self.assertNotIn('framing_review', report)
+        before = path.read_bytes()
+        self.assertEqual(json.loads(before)['basis']['baseline']['prompt'], initial)
+        for edits in [[['Left', 'New'], ['Left kite', 'Bird']], [['Left', 'New'], ['stale', 'kite']]]:
+            self.command('turn', path, '--data', json.dumps({'replace': edits}), '--complete', code=2)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_turn_returns_the_selected_picture_with_each_checked_rendition(self):
+        path = self.root / 'work.json'
+        brief = self.put('commission.txt', 'A ceramic marionette.')
+        depictions = {'a': 'Broad porcelain cheeks extend to the edges.',
+                      'b': 'A marionette towers over a tiny stage.'}
+        data = {'depiction': {'proposals': depictions, 'selected': 'a'},
+                'prompt': 'Close on the glossy face of the ceramic marionette.',
+                'variants': {'first': {}, 'second': {'replace': [['glossy', 'painted']]}}}
+        result = self.command('turn', path, '--request', brief, '--data', json.dumps(data), '--complete')
+        draft = self.command('turn', path)['writing_context']['framing']
+        self.assertEqual(set(draft), {'scale', 'coverage', 'setting'})
+        for case in result['cases']:
+            self.assertEqual({k: case['framing_review'][k] for k in draft}, draft)
+            self.assertEqual(case['framing_review']['selected_depiction'], depictions['a'])
+            self.assertNotIn(depictions['b'], json.dumps(case))
+            self.assertNotIn(depictions['a'], case['prompt'])
+        self.assertEqual(json.loads(path.read_bytes())['content'], {'prompt': data['prompt']})
+        self.command('context', path, '--choose', 'b')
+        view = self.command('turn', path, '--complete')
+        self.assertEqual(view['framing_review']['selected_depiction'], depictions['b'])
+        self.assertEqual(view['prompt'], data['prompt'])
+        self.command('context', path, '--focus', 'supporting-setting')
+        self.assertNotIn('framing_review', self.command('turn', path, '--complete'))
+        self.assertNotIn('framing', self.command('turn', path)['writing_context'])
+
+    def test_turn_branches_from_the_requested_owner(self):
+        path = self.root / 'source.json'
+        brief = self.put('brief.txt', 'Design a mechanical observer.')
+        data = {'definition': {'observer': 'A rotating brass shell.'},
+                'depiction': {'proposals': {'a': 'Reflected in glass.', 'b': 'In a nest of cables.'},
+                              'selected': 'b'}, 'prompt': 'A brass shell among cables.'}
+        self.command('turn', path, '--request', brief, '--data', json.dumps(data))
+        before = path.read_bytes()
+        for stage in ('request', 'depiction', 'rendition'):
+            new = self.root / (stage + '.json')
+            self.command('turn', new, '--from-work', path, '--restart', stage)
+            branch = json.loads(new.read_bytes())
+            self.assertNotIn('prompt', branch['content'])
+            self.assertEqual(branch['basis']['request'], brief.read_text(encoding='utf-8'))
+            self.assertEqual('observer' in branch['basis']['subjects'], stage != 'request')
+            self.assertEqual('observer' in branch['basis']['sources'], stage != 'request')
+            self.assertEqual('depiction' in branch['basis'], stage == 'rendition')
+        self.command('turn', path, '--from-work', new, code=2)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_turn_checks_variants_without_changing_their_common_text(self):
+        path = self.root / 'common.json'
+        brief = self.put('brief.txt', 'Compare materials.')
+        self.command('turn', path, '--request', brief, '--data', '{"prompt":"A paper star."}')
+        before = path.read_bytes()
+        data = {'variants': {'same': {}, 'folded': {'replace': [['paper', 'metal']]}},
+                'settings': {'first': {}, 'second': {}}}
+        report = self.command('turn', path, '--data', json.dumps(data), '--complete')
+        self.assertEqual([(row['variant'], row['setting'], row['prompt']) for row in report['cases']],
+            [(label, setting, text) for label, text in [('same', 'A paper star.'), ('folded', 'A metal star.')]
+             for setting in ('first', 'second')])
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_choose_on_the_work_before_writing_or_revising_a_prompt(self):
+        brief = self.put('request.txt', 'Design an observatory.')
+        target = self.root / 'work.json'
+        opened = self.command('begin', '--operation', 'compose', '--request', brief, '--out', target)
+        self.assertIn('depiction', opened['selection_task'])
+        options = ('--proposal', 'mirrors=A pair of mirrors share a beam.',
+                   '--proposal', 'dome=The dome opens along a spiral seam.')
+        proposed = self.command('context', target, *options)
+        self.assertIsNone(proposed['depiction']['selected'])
+        self.assertEqual(set(proposed['depiction']['proposals']), {'mirrors', 'dome'})
+        before = target.read_bytes()
+        self.command('context', target, '--choose', 'unknown', code=1)
+        self.assertEqual(target.read_bytes(), before)
+        self.command('context', target, '--choose', 'dome')
+        state = json.loads(target.read_bytes())
+        self.assertEqual(work.selected_depiction(state['basis']), 'The dome opens along a spiral seam.')
+        self.assertEqual(state['content'], {})
+        self.assertEqual(state['basis']['request'], brief.read_text(encoding='utf-8'))
+        self.command('context', target, '--request', self.put('updated.txt', 'Design a portable observatory.'))
+        changed = json.loads(target.read_bytes())['basis']
+        self.assertIsNone(work.selected_depiction(changed))
+        self.assertEqual(changed['depiction']['proposals'], state['basis']['depiction']['proposals'])
+        self.command('context', target, '--clear-depiction')
+        self.assertNotIn('depiction', json.loads(target.read_bytes())['basis'])
+
+    def test_edit_retains_its_baseline_without_opening_new_proposals(self):
+        baseline = self.put('source.json', '{"prompt":"A square dial."}')
+        target = self.root / 'amend.json'
+        self.command('begin', '--operation', 'amend', '--baseline', baseline, '--out', target)
+        before = target.read_bytes()
+        self.command('context', target, '--proposal', 'one=A circle.', '--proposal', 'two=A triangle.', code=1)
+        self.assertEqual(target.read_bytes(), before)
+        self.assertEqual(json.loads(before)['content'], json.loads(baseline.read_bytes()))
+
     def test_compose_with_comparison_baseline_shows_revision_guidance(self):
         baseline = self.put('baseline.json', '{"prompt":"The observer rests on the ledge."}')
         fresh = self.command('begin', '--operation', 'compose', '--out', self.root / 'fresh.json')
@@ -384,6 +564,31 @@ class AuthoringWorkCliTests(unittest.TestCase):
         self.assertNotIn('authoring_guidance', fresh)
         self.assertEqual(retained['authoring_guidance']['document_path'],
                          'references/runtime/authoring-work.md#write-the-revised-image')
+
+    def test_cli_application_scopes_preserve_other_selections_and_exact_text(self):
+        definition = self.put('definition.txt', 'A constructed observer.\n')
+        target = self.root / 'work.json'
+        self.command('begin', '--operation', 'compose', '--source', f'brief={definition}',
+                     '--application', 'first=brief#', '--application', 'second=brief#',
+                     '--application-scope', 'first= Upper left: the observer’s joint. ',
+                     '--application-scope', 'second=Right: the second observer’s blue shell.',
+                     '--subject', 'observer=first', '--requirement', 'second', '--out', target)
+        before = json.loads(target.read_bytes())
+        self.assertEqual(before['basis']['applications']['first']['scope'],
+                         ' Upper left: the observer’s joint. ')
+        self.command('context', target, '--application', 'first=brief#',
+                     '--application-scope', 'first=Lower left: the observer’s hinge.\n')
+        after = json.loads(target.read_bytes())
+        self.assertEqual(after['basis']['applications']['first']['scope'],
+                         'Lower left: the observer’s hinge.\n')
+        self.assertEqual(after['basis']['applications']['second'], before['basis']['applications']['second'])
+        self.assertEqual(after['basis']['subjects'], before['basis']['subjects'])
+        self.assertEqual(after['basis']['requirements'], before['basis']['requirements'])
+        self.assertEqual(after['content'], before['content'])
+        saved = target.read_bytes()
+        self.command('context', target, '--application-scope', 'absent=anything', code=2)
+        self.command('context', target, '--application-scope', 'first=  ', code=2)
+        self.assertEqual(target.read_bytes(), saved)
 
     def test_cli_import_edit_and_export_use_one_owned_actual_content(self):
         request = self.put('request.txt', 'Show the observer reaching into the opening.\n')
@@ -504,7 +709,6 @@ class AuthoringWorkCliTests(unittest.TestCase):
         import execution_contract as c
         import pack_manager as packs
         import production_case_fixtures as fixture
-        from model_prompt_input_fixtures import prompt_input
 
         folder = self.root / 'tag-runtime'
         pack = fixture.create_pack(folder / 'pack')
@@ -526,8 +730,8 @@ class AuthoringWorkCliTests(unittest.TestCase):
             'dialects': [{'id': 'shell-tags', 'name': 'Shell tags', 'description': 'Synthetic tag input.',
                          'vocabularies': ['shell-parts'], 'tag_separator': ', ', 'block_order': ['subject', 'assembly']}]})
         models = c.load(pack / 'records/models.json')
-        model = models['records'][0]
-        model.update(prompt_input=prompt_input('tag-based', vocabularies=('shell-parts',)), prompt_dialect='shell-tags')
+        model = fixture.synthetic_model(dialect='shell-tags', vocabularies=('shell-parts',))
+        models['records'][0] = model
         fixture.write(pack / 'records/models.json', models)
         packs.write_lock(pack)
         packs.save_state(folder / 'state.json', {'pack_roots': [], 'enabled_packs': [fixture.PACK_ID]})

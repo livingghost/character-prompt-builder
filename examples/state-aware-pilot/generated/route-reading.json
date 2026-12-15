@@ -5,43 +5,88 @@
       "sections": [
         {
           "section_id": "authoring-work",
-          "sha256": "eaad8beb6273569a5496e56fd65a8ee8722395ce7f19285a1bb6bdb98379e12f",
-          "size": 478
+          "sha256": "42047d7c817d02b99391fed2ede99795376481c8f0d72ca01aa370d125ced775",
+          "size": 407
         },
         {
           "section_id": "contents",
-          "sha256": "b30b28b8e4873f3444bef73308a0e804f683bde19900c9dff6539956501587f9",
-          "size": 446
+          "sha256": "ae8f26488da98362d7a350c8a69ced88011ef115a9108972addbbc2adc70c17f",
+          "size": 984
+        },
+        {
+          "section_id": "author-in-conversation",
+          "sha256": "70fb50c793d8a8d6989704a9e64c370a411fd417129ba1d4a2ea118e042f61f5",
+          "size": 5691
         },
         {
           "section_id": "begin-from-the-current-request",
-          "sha256": "3ffdf8d750ca7b30d26d5e3c11a3150ce68a1ecea3be5dd46cb668b06b02f04c",
-          "size": 1911
+          "sha256": "4acb9bdf7e6f5dd83f2e3c914973275c7ee56bae759cc2b4f7137d7f977e43e7",
+          "size": 1226
+        },
+        {
+          "section_id": "assemble-the-model-input",
+          "sha256": "baeb7060fe7dbbd381787eb5f7b721372cb0c727a70249e6c5df858663d44d2e",
+          "size": 5757
+        },
+        {
+          "section_id": "complete-the-received-input",
+          "sha256": "40e31e6b3cee5e9fe5330dc382d499f5ba18ff36ff3480085ab497653e76697c",
+          "size": 5217
+        },
+        {
+          "section_id": "write-visual-instructions",
+          "sha256": "4f418fba158a754af1bf5160a78a8660dc5efbcbd786adf84dd932a2bcb71cfb",
+          "size": 6170
         },
         {
           "section_id": "apply-sources-to-this-candidate",
-          "sha256": "85e338d5940548585dc4859d579755cf054cbe705ff45c21ababda1c88c6d8a0",
-          "size": 3909
+          "sha256": "ffc9096f2689384c156f7d6c39b3a5088b8eb700efd45925cd7ad24e16abf86d",
+          "size": 1720
         },
         {
           "section_id": "compose-or-amend-actual-content",
-          "sha256": "d9eba7ca4b276797d9081c252ab560c7b4f6df3587b1a8488e15bce452bd1d64",
-          "size": 3770
+          "sha256": "74ccc8e109cc0d983c922483091fe36c8253898f99a1df25ed5968ce711137c2",
+          "size": 1718
         },
         {
           "section_id": "write-the-revised-image",
-          "sha256": "21abb531c090a936bdb10a10a864e99fad0acf9df3ca0b1a953bf92934072247",
-          "size": 2768
+          "sha256": "b8b975d066489e8160450c327e3a59e87fb05abcac8066709ca41dcde40303e8",
+          "size": 4351
         },
         {
           "section_id": "compare-actual-candidates",
-          "sha256": "e082c9e0ccfc91ef1d658b5608e9ea547d677901a6d0baf3555e93d0adf29a18",
-          "size": 3426
+          "sha256": "71abc574b7e8f4fb57a895edd3590a93305f627495771faf2b0c068381dc3cca",
+          "size": 2315
         },
         {
           "section_id": "inspect-and-deliver",
-          "sha256": "3a09dc5e8204e20fab6da41e22a63a7cd739ac7d18d49ce0174a23d05cc50351",
-          "size": 1542
+          "sha256": "1f5842391d73d53595a101daffbf7a37d4b85830c97056196b65fc5fb18a4934",
+          "size": 1465
+        },
+        {
+          "section_id": "begin-a-recorded-candidate",
+          "sha256": "99f41dcf09ce1cb2dc5fa3f4c1f00f9944a4dcf190bf3c7b3e3c504a9e0cca4b",
+          "size": 1170
+        },
+        {
+          "section_id": "record-source-applications",
+          "sha256": "8abd23b0d1767335e4b6a3c8233a37cdf58fdb0553cac66874bb50d37ebefc4f",
+          "size": 3443
+        },
+        {
+          "section_id": "edit-recorded-content",
+          "sha256": "44fe3df8c0022bac184fde0d3f5612ba85cd3f28b763d6b18d620fd10edb8e35",
+          "size": 2957
+        },
+        {
+          "section_id": "compare-recorded-candidates",
+          "sha256": "8ca304b080c65d9bb47a768c3576ffde7ea38511b70956aeb58540808de47970",
+          "size": 1793
+        },
+        {
+          "section_id": "inspect-and-export-recorded-content",
+          "sha256": "5297b64a451ee83c006990be40784cb90002dbc8084da5eff6bbf6323445f99e",
+          "size": 1351
         },
         {
           "section_id": "save-or-execute-the-same-work",
@@ -95,68 +140,83 @@
       "sections": [
         {
           "section_id": "production-direction",
-          "sha256": "31f1124e53e323e38189a9610804152277c51393feba0320d829fdc7cd5bfb9b",
-          "size": 1680
+          "sha256": "e3ea28e881978a1b1753bf2822683c39fba539584cb88c8de233ad8ec37a6b80",
+          "size": 1827
         },
         {
           "section_id": "contents",
-          "sha256": "ad0ce10bd2b9c64780c822e6a237f73f55c2e90083c10dd2adf7067bbf01a3f5",
-          "size": 654
-        },
-        {
-          "section_id": "establish-the-character-for-this-use",
-          "sha256": "9cf272b09162b46951315a25f180b7dcd911c0f07c92fb7de8e600353a2f51e6",
-          "size": 6020
-        },
-        {
-          "section_id": "translate-established-facts-into-the-current-appearance",
-          "sha256": "4dd35cea3acf73240e83efe4b4be8184fa72dfb00ae6185520451819e940d3ac",
-          "size": 4317
-        },
-        {
-          "section_id": "choose-the-expression",
-          "sha256": "8a6a851a6cd1adda1db6332735281f0da4009b08d2142cb3e4e7e7bcfefb0c67",
-          "size": 12096
+          "sha256": "eb6452f5ac8fbb6632c0581cff25adb9e93fbd5fe6ef97a5f2a60463263235cd",
+          "size": 1116
         },
         {
           "section_id": "carry-the-chosen-depiction-into-the-input",
-          "sha256": "832b58e715084f915cab31dd1d6377258948970be77573c616ff4f4ad5868af0",
-          "size": 1150
+          "sha256": "3098ce949591e68be19ac76599c7ec462c0bfa8ac33859f70953fb3e077113b2",
+          "size": 7138
+        },
+        {
+          "section_id": "establish-the-character-for-this-use",
+          "sha256": "3d55fe5ce1aab781bdccacb2b9d91c5851562ecac2cf16597269dc4b8aad0cb1",
+          "size": 6412
+        },
+        {
+          "section_id": "translate-established-facts-into-the-current-appearance",
+          "sha256": "fdf70b27f036918bd2fc107635bec4b505fcf1c1d363c228db321a700de0b332",
+          "size": 4346
+        },
+        {
+          "section_id": "choose-an-open-depiction",
+          "sha256": "8f0a24a2a346072a9aaef7a4830fd909623e8ab087d945d810180ef9ec22ad82",
+          "size": 2919
+        },
+        {
+          "section_id": "choose-the-expression",
+          "sha256": "0994c4476b2b2ec07a6e7e8d84db94e81ca817648c35db0ff4a28cf88a1fcce2",
+          "size": 12118
         },
         {
           "section_id": "choose-framing-from-the-intended-effect",
-          "sha256": "17bfa4cb338bbbae969e3158d027e22ac67f4f1bac746624bc8745df6c48c6d6",
-          "size": 2875
+          "sha256": "8cb38168d5bdc470c6f95dcfcbdf111e0e725f8a9221913cedc2ef6098f3e1ae",
+          "size": 4492
+        },
+        {
+          "section_id": "read-and-apply-a-visual-source",
+          "sha256": "65c079bf39244af4bec8dcc3300d996c147d785d66d753f093e62cfb3bc0948d",
+          "size": 9626
         },
         {
           "section_id": "form-a-prompt-from-an-image",
-          "sha256": "58b936a12fd59114e8da7919575180a2363a8a08d33eaacb2047b4ca88c23159",
-          "size": 10268
+          "sha256": "e57fdfd9dc27615c7a43efa300225082e8266e94877f9afbf72e32175fb6550c",
+          "size": 1940
         },
         {
           "section_id": "carry-the-selected-image-contribution-into-the-input",
-          "sha256": "f4509f8489531995fdaf062557d487830dbddcfb85b25051b7f7f9a16cbf2f3e",
-          "size": 1849
+          "sha256": "68fb2a9e245089aa63b9c796aece714dd41fd752676812ac11a7b0b89688a7a1",
+          "size": 2111
         },
         {
           "section_id": "form-a-prompt-from-an-idea",
-          "sha256": "8a4d47f286ce1c02eae053406508802c18f0408d9e7db0516a7ae7eebac6c526",
-          "size": 6717
+          "sha256": "ddd2c45a5575f336fdcc03f9cef3dc8116efa9b00c391fd9141396feb1fbcc37",
+          "size": 5606
         },
         {
           "section_id": "worked-depictions",
-          "sha256": "7e9af75bb7c51ae6b2fd72cc163b96e4600b8f63fe345b69a2fba64bd1926ab2",
-          "size": 7090
+          "sha256": "f77e1ae3c3589cafb06529058c3ae4c2ec36cb04eecbe22c44b729abf483ac24",
+          "size": 7145
+        },
+        {
+          "section_id": "judge-requirements-and-realizations",
+          "sha256": "a0bb1e0395a11d3361567086a9267ca38c70256047f695536c99db31933e99eb",
+          "size": 7105
         },
         {
           "section_id": "record-the-production-direction",
-          "sha256": "ac212a59e0813bd64c579e7c4b62f5f5a00f3b38b6eb9974ea5ddfdec69050a5",
-          "size": 11676
+          "sha256": "c9e2c19c504111bcfe7f13fc3df68b7665316c1a1bb76c920dfc7aa999140a3c",
+          "size": 6067
         },
         {
           "section_id": "keep-authoring-context-out-of-consumer-instructions",
-          "sha256": "d0d851ea78d851ef0c84b923b34a00b9d19e118e00079945fff924c2082f29e8",
-          "size": 711
+          "sha256": "c084a9d4bff4f65b87c281185cfa652770b0b99ee8db226e1716f2304be51e42",
+          "size": 943
         },
         {
           "section_id": "preserve-accepted-variation-at-its-declared-scope",
@@ -185,8 +245,8 @@
         },
         {
           "section_id": "discover-input-structures",
-          "sha256": "83a11412990b2af0bb860326a3cce15e34320339d63b55660352925b5e139960",
-          "size": 5271
+          "sha256": "df59fbac5b9893f17f2e408ad61069e8744386817c314587a36e88c1cef2d824",
+          "size": 5622
         },
         {
           "section_id": "select-a-production-specification",
@@ -240,13 +300,13 @@
         },
         {
           "section_id": "read-an-input-summary",
-          "sha256": "283af1c29d450c97976123ff6faa0a93956877882e8657ffc02e00069115a929",
-          "size": 1382
+          "sha256": "5a748c7ec4422eb0a40d7089f66992a56373e0a308a270459ff64180eb8955fd",
+          "size": 1617
         },
         {
           "section_id": "select-and-read-the-current-knowledge",
-          "sha256": "3750178b1e009d5c2691a185552081bd0d9f6454d5584c30f00666224f16b5a7",
-          "size": 3770
+          "sha256": "4d3af591857aa58aa6396ff3cb10adbee88d87162d8d599b1dc98c6d00dc1883",
+          "size": 3808
         },
         {
           "section_id": "read-the-required-source-bodies",
@@ -305,8 +365,8 @@
         },
         {
           "section_id": "create-or-reopen-editable-work",
-          "sha256": "236e3cc2ff90076953d81929e414bab10c5fb91e1203b4ee792f2f0cf18808b7",
-          "size": 2947
+          "sha256": "cc2699cdd9063500c7820f0a6413b0fcae2c49d564b7954cf50e4431938f6851",
+          "size": 3405
         },
         {
           "section_id": "prepare-an-enlargement",
@@ -505,8 +565,8 @@
       "sections": [
         {
           "section_id": "state-aware-series-runtime",
-          "sha256": "5104183b1ba5c8eb54c0fde87e36b713590f5715dcf3678197aac5c39fd8433b",
-          "size": 997
+          "sha256": "4ef7999413e0b48e79b21439047d4c1feff1fdc38309f8bf51ca93cc76af58bf",
+          "size": 968
         },
         {
           "section_id": "contents",
@@ -535,8 +595,8 @@
         },
         {
           "section_id": "rendered-reference-identity-transfer",
-          "sha256": "607f62dbfae0d8edc0ad932f68f205f581c5293632300dbfbd56f4b225466f68",
-          "size": 3499
+          "sha256": "a0865a2cbbfa94497e1f5adf50e1d29f5e351c130e9ffcb8a10d7689a00bfd2d",
+          "size": 2512
         },
         {
           "section_id": "reference-selection-and-materialization",
@@ -700,8 +760,8 @@
         },
         {
           "section_id": "interface-rendition",
-          "sha256": "1e7b15129c2b6ec21a0eff2544d324017b4ef3c841a74bed1eaad0dede1dc339",
-          "size": 4317
+          "sha256": "bac2c3bea5375fe29f886a67189659f9f5c83eea0c8ac7897ee564549ed52ecb",
+          "size": 4614
         },
         {
           "section_id": "choose-terms-for-their-intended-visual-sense",
@@ -710,18 +770,18 @@
         },
         {
           "section_id": "carry-the-construction-into-supported-means",
-          "sha256": "bff83f9bfc82b8f3c92facae212b941d088dc7c7369605aeee39cb852dcb7df3",
-          "size": 11140
+          "sha256": "a7f4591a0ed94d6121803a308091232e493a6c774cc521eb1e7cdfcb6e8273a2",
+          "size": 12024
         },
         {
           "section_id": "describe-the-intended-result-first",
-          "sha256": "804e86a227c991aa64c3beb88978bc32989e539901c54563fea2d2c1d006598c",
-          "size": 5901
+          "sha256": "3b078d1b484519ba2938c08237e45d40697126232f7575206ded3251714bec25",
+          "size": 6722
         },
         {
           "section_id": "weighting-and-prompt-pressure",
-          "sha256": "395a7b1bd47c1df2fe5827f3916060fa38ce5be901b7a632562c9e50ef395a54",
-          "size": 5059
+          "sha256": "284288fc0e08335efc21a44c0084d02eb9133a2b49a9e8b842946641bb4f9a3b",
+          "size": 5180
         },
         {
           "section_id": "controlled-comparison",
@@ -730,13 +790,13 @@
         },
         {
           "section_id": "full-body-pose-face-style-risk",
-          "sha256": "bc3cb191edd222ac86dba02562906a5ca41aa1ab42374bff96044bcba0feb65d",
-          "size": 1630
+          "sha256": "d336245b196989a64c26267c20e4a688dddeee6dd56e736bab387af7f2e5f5d6",
+          "size": 1869
         },
         {
           "section_id": "read-the-rendition-back-before-it-is-sent",
-          "sha256": "1aaa3c04124467f6a698b73c812be0fdde691c73edea34ba734c3fd6a6ddeb82",
-          "size": 4101
+          "sha256": "215cd8aec5a75e98c73cc302f714d69e4f7309504fc176cfc9f8428c48c6274a",
+          "size": 4375
         },
         {
           "section_id": "failure-policy",
@@ -810,18 +870,23 @@
       "sections": [
         {
           "section_id": "exact-reference-delivery",
-          "sha256": "4ca4a8fcedc867624d58b4d6f3d9d46543e0e037e7a23935ccec67b90e3d1afe",
-          "size": 394
+          "sha256": "1cf25e3902578f14eb718e42f068de2f8bb05273f5fcfed37557d9692bafccaf",
+          "size": 448
         },
         {
           "section_id": "selection-and-authority",
-          "sha256": "76e0406e1d067340bf784ba80fe265904f9be7aeae15d1e8efd7cbcf4f242c3a",
-          "size": 2985
+          "sha256": "3bb60a411ed3f878a9939b32d0f23bab5b284c05b07ff230483fa87105fe118c",
+          "size": 2286
         },
         {
           "section_id": "resolve-the-attributes-needed-by-this-image",
-          "sha256": "6d88b664ff145d140ec5a287d6cbbadcc44fb54813f9db0b8d0cda258982893f",
-          "size": 5772
+          "sha256": "814040809db0a4c8a67896171d461eee13a72255966f1da2d9e9e5ccd0d60dc4",
+          "size": 2500
+        },
+        {
+          "section_id": "record-selected-reference-uses",
+          "sha256": "49b3adc60b7adf54848cd65be2a7c347405be3bd603afba945a25d1db9cf20ea",
+          "size": 5102
         },
         {
           "section_id": "reference-identities-and-coverage",
@@ -830,8 +895,13 @@
         },
         {
           "section_id": "author-the-consumed-reference-direction",
-          "sha256": "44c558753a5be896034df4fbc922d75bed61f8793555a58d1946e60ccfeff40d",
-          "size": 3921
+          "sha256": "64bfb543b9e6a23dbea246ec360863ac40b45f0c18dff973b70ebcf59c7c202b",
+          "size": 1813
+        },
+        {
+          "section_id": "bind-reference-wording-to-prepared-media",
+          "sha256": "e3e3c20d48490b1e0b57e6dcb8b120d4429e5204e8c26aa352fcb6aca24013a8",
+          "size": 3939
         },
         {
           "section_id": "bind-the-actual-transport",
@@ -885,8 +955,8 @@
         },
         {
           "section_id": "prompt-input",
-          "sha256": "540a9e9ff5d5e0b49b3fb3303462c435456a3b9934aa6645910cba00f2ea3313",
-          "size": 6608
+          "sha256": "3050db1be48340dc2dec62a2635bb9705c32907f578272c05d0a3258ceacafc3",
+          "size": 6654
         },
         {
           "section_id": "apply-the-authors-model-selection-preferences",
@@ -900,8 +970,8 @@
         },
         {
           "section_id": "resolve-and-inspect-the-exact-input",
-          "sha256": "d65146a7f0406b44e4a6cb091c4c05cc5f3733b81d0da17d2ecef2bdf6e5c5ad",
-          "size": 2904
+          "sha256": "15d51cb42194fbc86174ed44f7a00c81520fd4fb23bea2e6e2d6844bde5e2048",
+          "size": 2884
         },
         {
           "section_id": "preserve-an-image-during-enlargement",
@@ -1022,9 +1092,9 @@
   ],
   "model": {
     "id": "gpt-image-2.5-flare",
-    "record_sha256": "fe474de0d6b8af8b7fdbfb839858e63cc6071146158e30f94f9307e166121de9",
+    "record_sha256": "676a39657ad80608238b1a4b3a9a2cb44336e6cbbc1193d62697b743e2d39e67",
     "service": null,
-    "guidance_sha256": "cade59320e0578d05e42ccf2f9087b9651202c01b5ae31280def82536eb1422a"
+    "guidance_sha256": "39a2c42fd93e02fcdeeab8c4b96c2628b9b547bc5bef8d6d4854d661a9e6f94c"
   },
   "operation": "prepare",
   "resources": {
@@ -1032,19 +1102,19 @@
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-writing-guide/guide.json",
-      "sha256": "34fa81b4598fecc8ba89c63aebcdff7e0a547811426c498ca94d7c2f8865c4a5",
+      "sha256": "aff3373461a0891dd7e60f6298c6916ebb4a2aeb24b7ee04729aa0cac322007f",
       "dialect": null
     },
     "prompt-dialects": {
       "status": "present",
       "source_pack": "01a0043b-2250-720d-87b7-f1e6fd7ed230",
       "path": "resources/prompt-dialects/dialects.json",
-      "sha256": "689859be3758644c09f2dd2a1cc61162dbe69f749663d6a1dd6eec707ca13bdb",
+      "sha256": "090cb808e6cd8d360438abb8f03df1e440f579fb9f8f6320003effd2cf0d4314",
       "dialect": null
     }
   },
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "196d7a228c694431bedc0b5dd56effeb"
+  "reading_key": "94bb6901fa89666e3d4c361f06c8e72a"
 }

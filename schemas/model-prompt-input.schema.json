@@ -93,6 +93,18 @@
         "statement": {"$ref": "#/$defs/text"}
       }
     },
+    "text-generation-profile": {
+      "properties": {
+        "modes": {
+          "type": "object",
+          "required": ["text-to-image"],
+          "properties": {
+            "text-to-image": {"properties": {"media": {"const": "none"}}}
+          },
+          "additionalProperties": false
+        }
+      }
+    },
     "model-record": {
       "type": "object",
       "required": ["prompt_input"],
@@ -110,7 +122,30 @@
           }
         }
       },
-      "then": {"required": ["prompt_dialect"]},
+      "then": {
+        "required": ["prompt_dialect"],
+        "propertyNames": {
+          "not": {"enum": ["input_image_count", "max_reference_images", "reference_input_media_types"]}
+        },
+        "properties": {
+          "operation_kind": {"const": "generation"},
+          "execution_profile": {"$ref": "#/$defs/text-generation-profile"},
+          "offerings": {
+            "items": {
+              "not": {"required": ["reference_instruction_transport"]},
+              "properties": {
+                "execution_profile": {"$ref": "#/$defs/text-generation-profile"},
+                "request_keys": {
+                  "propertyNames": {"not": {"enum": ["seed image", "input image", "mask image", "reference images"]}}
+                },
+                "constraints": {
+                  "propertyNames": {"not": {"enum": ["seed_image", "input_image", "mask_image", "reference_images", "reference_bytes", "input_reference_order"]}}
+                }
+              }
+            }
+          }
+        }
+      },
       "else": {"not": {"required": ["prompt_dialect"]}}
     }
   }

@@ -23,7 +23,7 @@ view. Decide which required features those materials actually show. A clear
 portrait may establish a face while leaving a garment's back unobserved.
 
 Record the coverage decision in `task.direction.decisions`: applied sources,
-current expression, selected method, limitations and relevant criteria. Keep
+selected portrayal and method, limitations and relevant criteria. Keep
 unresolved coverage in its limitations. When a consequential choice needs
 comparison, compose actual candidates through [Authoring work](authoring-work.md)
 and use the construction that serves the current request.
@@ -71,7 +71,9 @@ multiple views of one subject. Let the model use the views relevant to the
 requested depiction within the sheet's assigned scopes. Name a specific panel
 when it resolves a material ambiguity or carries a required detail.
 
-Select the target outfit and performance separately from those source views.
+Apply the outfit and performance selected for the target at their own scopes.
+The [input composition owner](production-direction.md#carry-the-chosen-depiction-into-the-input)
+resolves what this portrayal chooses and what remains open.
 Supplement a sheet with individual images when readability or input limits
 require it. Equal image bytes with different source or adoption evidence retain
 their distinct provenance.
@@ -99,10 +101,11 @@ reference path without inventing event history.
 
 ## Direct the new scene
 
-Apply the [Character Identity Contract](../character-identity-contract.md).
-Preserve adopted stable traits and release source-only expression, gaze,
-body orientation, pose, wardrobe and relationships unless explicitly retained.
-Describe the complete target scene before specifying local changes or exclusions.
+Apply the [identity transfer owner](../character-identity-contract.md#rendered-reference-transfer-boundary).
+Establish the new scene from its current commission, adopted design and retained
+state. Choose the source contribution to that scene, then use
+[input composition](production-direction.md#carry-the-chosen-depiction-into-the-input)
+to decide what its text and supplied images need to communicate.
 
 Use Production Specification `subjects[]` for identity, performance, wardrobe,
 body geometry and contacts. Use its scene and camera fields for placement.

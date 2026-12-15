@@ -352,6 +352,23 @@ def _source_rows(root: Path, authored: dict, task: dict, *, basis: dict | None,
     return identity, references
 
 
+def _application_scopes(task: dict) -> tuple[dict, dict]:
+    """Compare authored uses at their source authority or reference owner."""
+    authority, references = {}, {}
+    for source in task.get('sources', []):
+        if source.get('disposition') != 'applied':
+            continue
+        selected = [{key: copy.deepcopy(row[key]) for key in
+                     ('id', 'pointer', 'subjects', 'requirement', 'scope') if key in row}
+                    for row in source.get('applications', []) if 'scope' in row]
+        if not selected:
+            continue
+        owner = authority if (source.get('identity') or source.get('role') == 'definition'
+                              or source.get('definition_owner') is not None) else references
+        owner[source['id']] = sorted(selected, key=lambda row: row['id'])
+    return authority, references
+
+
 def _identity_sources(root: Path, choices: dict, task: dict, *, basis: dict | None,
                       read_source=None, retained=False) -> list[dict]:
     """Use the identity owner's common form for direct and derived sources."""
@@ -531,11 +548,21 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     render, render_mode, resolution, rating = _render_owners(render)
     identity = _identity_sources(root, identity_choices, task, basis=basis,
         read_source=read_source, retained=retained)
-    definitions_from_sources = [row for row in source_rows if not row.get('identity')]
+    definitions_from_sources = [copy.deepcopy(row) for row in source_rows if not row.get('identity')]
+    for row in definitions_from_sources:
+        for application in row.get('applications', []):
+            application.pop('scope', None)
+    application_authority, application_references = _application_scopes(task)
+    source_authority = {row['id']: {key: row[key] for key in ('subject_ids', 'selectors', 'authority') if key in row}
+                        for row in identity}
+    for ident, applications in application_authority.items():
+        source_authority.setdefault(ident, {})['application_scopes'] = applications
     external = choices.get('external') or {}
     external_owners = _external_owners(root, external, read_source=read_source, retained=retained)
     references = _references(root, authored.get('references'), external, read_source=read_source, retained=retained)
     references['sources'] = source_references
+    if application_references:
+        references['application_scopes'] = application_references
     references['external_transport'] = external_owners['transport']
     references['uploads'] = _uploads(root, task.get('upload_sources') or [], authored,
                                      read_source=read_source, retained=retained)
@@ -603,8 +630,7 @@ def _snapshot(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     return {
         'definition': {'subjects': definitions, 'sources': identity, 'definitions': definitions_from_sources,
                        'continuity': generation.get('continuity'), 'visual': choices.get('visual')},
-        'source-authority': {row['id']: {key: row[key] for key in ('subject_ids', 'selectors', 'authority') if key in row}
-                             for row in identity},
+        'source-authority': source_authority,
         'depiction': {'task': task_value, 'specification': specification, 'documents': docs,
                      'semantic_edit': semantic, 'brief': generation.get('brief')},
         'rendition': rendition,

@@ -189,7 +189,7 @@ def guidance_card(record: Mapping, offering: Mapping | None, *, operation: str |
 
 
 def assess(record: Mapping, offering: Mapping | None, *, use_cases: list[str], mode: str,
-           reference_count: int, operation: str | None = None,
+           reference_count: int = 0, operation: str | None = None,
            preferences: dict | None = None, witness: dict | None = None) -> dict:
     """Compare declared use cases and input conditions; the agent evaluates meaning."""
     from model_contract import model_reference_limit
@@ -214,14 +214,20 @@ def assess(record: Mapping, offering: Mapping | None, *, use_cases: list[str], m
         rows.append({'use_case': use_case, 'recommendation': recommendation,
                      'author_preference': preference, 'offering_guidance': facts, 'author_preferences': choices})
     profile = (offering or record).get('execution_profile')
-    inputs = {'status': 'unknown', 'mode': mode, 'reference_count': reference_count,
-              'reference_limit': None, 'issues': []}
+    inputs = {'status': 'unknown', 'mode': mode, 'issues': []}
+    if mode != 'text-to-image':
+        inputs.update(reference_count=reference_count, reference_limit=None)
     if profile is not None:
-        validate_profile(profile)
+        validate_profile(profile, record=record)
         selected = profile['modes'].get(mode)
         if selected is None:
             inputs['status'] = 'unsupported'
             inputs['issues'].append('The selected interface does not expose this execution mode.')
+        elif selected['media'] == 'none':
+            inputs['status'] = 'compatible'
+            if reference_count:
+                inputs['status'] = 'unsupported'
+                inputs['issues'].append('The supplied inputs differ from the selected text generation mode.')
         else:
             media = selected['media']
             limits = (offering or {}).get('constraints', {}).get('reference_images')
@@ -229,8 +235,6 @@ def assess(record: Mapping, offering: Mapping | None, *, use_cases: list[str], m
                        else limits.get('max') if isinstance(limits, Mapping) else None)
             if media in {'seed-image', 'input-image'}:
                 maximum = 1
-            if media == 'none':
-                maximum = 0
             if type(maximum) is not int or maximum < 0:
                 maximum = None
             inputs['reference_limit'] = maximum

@@ -14,6 +14,7 @@ from typing import Any
 
 import execution_contract as c
 import image_input
+from model_prompt_input import uses_tag_input
 import request_contract as rc
 from production_diagnostics import choice_required
 
@@ -27,8 +28,10 @@ UPLOADED_TRANSPORT_OPTIONAL = frozenset({'field', 'uploaded_file'})
 REQUEST_GUIDE = {'document_path': 'references/runtime/production-external-inputs.md#edit-the-request-and-media-choices'}
 
 
-def template() -> dict:
+def template(*, tags: bool = False) -> dict:
     """Leave the model, native interface and real evidence explicitly unselected."""
+    if tags:
+        return {'image_input': None, 'request': None, 'source_files': {}}
     return {'image_input': None, 'request': None, 'media_slots': [],
             'source_files': {}, 'source_uploads': [], 'reference_delivery': None}
 
@@ -120,7 +123,9 @@ def derive_host_choices(selection: dict | None, target, out_dir: str, files: dic
     result = copy.deepcopy(selection)
     plan = result.get('image_input')
     if plan is None:
-        plan = {'artifact_type': 'image-input-plan', 'references': [], 'external_request': None}
+        plan = {'artifact_type': 'image-input-plan', 'external_request': None}
+        if not uses_tag_input(target.model):
+            plan['references'] = []
         result['image_input'] = plan
     if not isinstance(plan, dict):
         return result
@@ -404,7 +409,8 @@ def unresolved(selection: Any) -> list[dict]:
     if isinstance(selection.get('image_input'), str):
         c.exact(selection, {'image_input'}, 'external input file selection')
         return []
-    c.exact(selection, set(FIELDS), 'external input choices')
+    if set(selection) != {'request', 'image_input', 'source_files'}:
+        c.exact(selection, set(FIELDS), 'external input choices')
     result = []
 
     def required(value, field, message, required_action):
@@ -427,7 +433,7 @@ def unresolved(selection: Any) -> list[dict]:
                  'Set external.image_input.external_request to the request field paths of the saved request: '
                  'prompt_field, model_field or model_identity, operation_field, count_field, negative_field for '
                  'tag input, the expected count and an optional acquired schema.')
-        for index, row in enumerate(plan.get('references', []) if selection['reference_delivery'] is None else []):
+        for index, row in enumerate(plan.get('references', []) if selection.get('reference_delivery') is None else []):
             transport = row.get('transport')
             field = f'image_input.references.{index}.transport'
             required(transport, field, f'external.{field} is null, so reference {index} has no delivery transport.',
@@ -618,8 +624,8 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
     external.pop('recommendation_exclusions', None)
     external.pop('authoring_policy', None)
     external.pop('render_intent', None)
-    fields = external.pop('reference_fields')
-    references = selected['references']
+    fields = external.pop('reference_fields', [])
+    references = selected.get('references', [])
     if not isinstance(fields, list) or [row['reference'] for row in fields] != [row['id'] for row in references]:
         raise ValueError('external reference fields must cover every selected reference in order')
     slots, source_files, source_uploads = [], {}, []
@@ -692,6 +698,8 @@ def draft(plan: dict, request: Any, *, prepared: dict | None = None,
         external.pop(key, None)
     if reference_delivery is not None:
         selected['references'] = [{'id': row['id'], 'transport': row['transport']} for row in references]
+    if uses_tag_input(selected.get('model')) and not (slots or reference_delivery or source_uploads):
+        return {'image_input': selected, 'request': native, 'source_files': source_files}
     return {'image_input': selected, 'request': native, 'media_slots': slots,
             'source_files': source_files, 'source_uploads': source_uploads,
             'reference_delivery': reference_delivery}
@@ -1034,7 +1042,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
     for path, digest in pins.items():
         c.text(path, 'recorded external source path')
         c.sha(digest)
-    previous_uploads = selection['source_uploads']
+    previous_uploads = selection.get('source_uploads', [])
     if not isinstance(previous_uploads, list):
         raise ValueError('external source_uploads must contain the recorded carrier bindings')
     for item in previous_uploads:
@@ -1069,9 +1077,9 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         validation_root = root
         files = dict(derived_files)
         carriers = []
-        canonical = selection['reference_delivery'] is not None
+        canonical = selection.get('reference_delivery') is not None
         transports = {}
-        for reference in plan['references']:
+        for reference in plan.get('references', []):
             identifier = c.text(reference['id'], 'external reference id')
             if identifier in transports:
                 raise ValueError('duplicate external reference transport id: ' + identifier)
@@ -1094,7 +1102,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         else:
             from production_evidence import inspect
             from PIL import Image
-            for reference in plan['references']:
+            for reference in plan.get('references', []):
                 raw = measured(reference, 'file')
                 image_format = inspect(raw, 'image')['format']
                 media_type = 'image/svg+xml' if image_format == 'SVG' else Image.MIME.get(image_format, 'application/octet-stream')
@@ -1131,7 +1139,7 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
                     matches[identity] = selected
             return copy.deepcopy(next(iter(matches.values()))) if len(matches) == 1 else None
 
-        for reference in plan['references']:
+        for reference in plan.get('references', []):
             measured(reference, 'file')
             identifier = reference['id']
             carrier = carrier_map[identifier]
@@ -1191,8 +1199,14 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
                 'unresolved': pending, 'carriers': carriers, 'request': None, 'model': plan['model'],
                 'references': plan['references'], 'changes': [], 'prompt_check': None,
                 'schema_validation': None, 'dialect': plan['model'].get('prompt_dialect')}
-        request, changes = _media(request, rows, copy.deepcopy(selection['media_slots']), external)
-        external['reference_fields'] = rows
+        model_record, offering = image_input._model_contract(plan['model'])
+        changes = []
+        if uses_tag_input(model_record):
+            if rows or selection.get('media_slots') or canonical:
+                raise ValueError('select the native text and controls for this generation request')
+        else:
+            request, changes = _media(request, rows, copy.deepcopy(selection.get('media_slots', [])), external)
+            external['reference_fields'] = rows
 
         def bind(path, value, owner):
             if path is None:
@@ -1205,7 +1219,6 @@ def build(selection: dict, task: dict, reader, root: Path, out_dir: str,
         def read(path):
             return generated[path] if path in generated else reader.read(reader.select(path))
 
-        model_record, offering = image_input._model_contract(plan['model'])
         intent = image_input.external_render_intent(task, read)
         from model_authoring_policy import (binding as bind_authoring, bound_parameters,
                                             request_source as model_request_source, resolve)

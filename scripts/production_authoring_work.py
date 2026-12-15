@@ -184,12 +184,20 @@ def _retain_acquisition(sources: dict, ident: str, record: dict) -> None:
 def bind_task_subjects(basis: dict, choices: dict) -> dict:
     """Acquire task-local identity from the actual Production Specification owner."""
     specification = (choices.get('authoring') or {}).get('documents', {}).get('production_spec')
+    declared = (specification.get('subjects') if isinstance(specification, dict) else None)
+    owners = {}
+    if isinstance(declared, list):
+        owners = {subject['id']: subject for subject in declared if isinstance(subject, dict)
+                  and isinstance(subject.get('id'), str) and subject.get('identity')}
     sources = copy.deepcopy(basis['sources'])
     applications = copy.deepcopy(basis['applications'])
     subjects = copy.deepcopy(basis['subjects'])
+    retained = {}
     for ident, selected in list(subjects.items()):
         derived = [key for key in selected
                    if (sources[applications[key]['source']].get('origin') or {}).get('kind') == 'task-subject']
+        retained[ident] = [key for key in derived if
+            (sources[applications[key]['source']].get('origin') or {}).get('subject_id') in owners]
         if derived:
             subjects[ident] = [key for key in selected if key not in derived]
             if not subjects[ident]:
@@ -206,6 +214,18 @@ def bind_task_subjects(basis: dict, choices: dict) -> dict:
         current = subjects.get(ident, [])
         if current and any((sources[applications[key]['source']].get('origin') or {}).get('kind') != 'task-subject'
                            for key in current):
+            continue
+        previous = retained.get(ident, [])
+        if previous:
+            for key in previous:
+                selection = basis['applications'][key]
+                source = selection['source']
+                owner = sources[source]['origin']['subject_id']
+                acquired = authoring_work.acquire_source(c.encoded(owners[owner]), format='json',
+                    origin=sources[source]['origin'])
+                _retain_acquisition(sources, source, acquired)
+                applications[key] = copy.deepcopy(selection)
+            subjects[ident] = previous
             continue
         source = 'task-subject:' + ident
         acquired = authoring_work.acquire_source(c.encoded(subject), format='json',
@@ -244,7 +264,8 @@ def _applications(sources: dict, selected: set[str]) -> tuple[dict, dict, list[s
             key = item['id']
             if key in applications:
                 raise ValueError('source applications repeat the same id: ' + key)
-            applications[key] = {'source': ident, 'pointer': item['pointer']}
+            applications[key] = {'source': ident, 'pointer': item['pointer'],
+                                 **({'scope': item['scope']} if 'scope' in item else {})}
             for subject in item['subjects']:
                 subjects.setdefault(subject, []).append(key)
             if item['requirement']:
@@ -307,7 +328,7 @@ def begin(choices: dict, *, task: dict, operation: str, request: str | None,
           protected_criteria: set[str] = frozenset(), route: str | None = None,
           artifact: str | None = None, execution: str | None = None,
           features: list[str] | None = None, initial: bool = False,
-          focus: str | None = None) -> tuple[dict, dict, dict]:
+          focus: str | None = None, change_scope: dict | None = None) -> tuple[dict, dict, dict]:
     """Acquire one starting point; selected source uses are separate from the catalog."""
     previous = copy.deepcopy(choices)
     sources = copy.deepcopy((prior_basis or {}).get('sources', {}))
@@ -393,8 +414,17 @@ def begin(choices: dict, *, task: dict, operation: str, request: str | None,
         focus=focus or (prior_basis or {}).get('focus', 'character'))
     if operation == 'amend':
         work = authoring_work.replace_content(work, current)
-    work['basis'] = bind_task_subjects(work['basis'], work['content'])
-    return work['content'], work['basis'], current_task
+    basis = work['basis']
+    if change_scope is not None:
+        basis['change_scope'] = copy.deepcopy(change_scope)
+    if (prior_basis is not None and 'depiction' in prior_basis and requires_subject(current_task)
+            and authoring_work.depiction_in_scope(basis)):
+        # A changed commission reopens comparison. A local amendment keeps
+        # its actual input while the earlier comparison remains at its source.
+        basis['depiction'] = copy.deepcopy(prior_basis['depiction'])
+        if request != prior_basis['request']:
+            basis['depiction']['selected'] = None
+    return work['content'], bind_task_subjects(basis, work['content']), current_task
 
 
 def project(basis: dict, choices: dict, out_dir: str) -> tuple[dict, dict[str, bytes], dict | None]:
@@ -408,7 +438,8 @@ def project(basis: dict, choices: dict, out_dir: str) -> tuple[dict, dict[str, b
         subjects = sorted(subject for subject, applications in basis['subjects'].items() if ident in applications)
         row['subjects'].extend(subjects)
         row['applications'].append({'id': ident, 'pointer': application['pointer'], 'subjects': subjects,
-                                    'requirement': ident in basis['requirements']})
+                                    'requirement': ident in basis['requirements'],
+                                    **({'scope': application['scope']} if 'scope' in application else {})})
     rows, files, witnesses = [], {}, {}
     request = None
     request_source = None if basis['request'] is None else 'request:' + c.digest(basis['request'].encode('utf-8'))
@@ -756,7 +787,10 @@ def unresolved(basis: dict, choices: dict, *, require_subject: bool = False,
                 'message': 'The current subject ' + str(ident) + ' has no applied character definition.'})
     result = [{'field': 'authoring_work' + item['path'], 'code': 'AUTHORING_WORK_INCOMPLETE',
              'phase': 'authoring', 'message': item['message'],
-             'required_action': 'Complete the named current request or source application in work-basis.json.',
+             'required_action': item.get('required_action',
+                 'Complete the named current request or source application in work-basis.json.'),
+             **({'file': basis_path, 'pointer': item['path'].removeprefix('/basis')}
+                if item['path'].startswith('/basis/depiction') else {}),
              'guidance': {'document_path': 'references/runtime/authoring-work.md'}}
             for item in report['errors']]
     # Invalid applications already have their owning core diagnostics. Compare

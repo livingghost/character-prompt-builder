@@ -452,9 +452,9 @@ def identify_choices(choices: dict) -> bool:
 def text_guide(choices: dict) -> dict:
     """Expose actual selected wording and editable markers before compilation.
 
-    Attachment positions and board rectangles are transport results. This
-    source view names their slots without fabricating those values or requiring
-    incomplete drafts to resolve source bytes merely to read the editing guide.
+    Preparation assigns attachment numbers and keeps board rectangles in
+    internal bindings. Drafts expose usable prompt markers before source
+    bytes have been resolved.
     """
     from model_rendition import reference_wording_marker
     from reference_contract import authority_for, control_capabilities
@@ -501,24 +501,24 @@ def text_guide(choices: dict) -> dict:
                     controls = references.direct_reference_authority(row['role'], row.get('subject_uses', []))['controls']
                 except (KeyError, TypeError, ValueError):
                     pass
-            fields = ['attachment_number', 'controls']
-            if selected.get('transport_mode') == 'single-board':
-                fields.append('region')
             result.append({'owner': owner, 'reference_id': identifier,
-                'markers': {field: '{{reference:' + identifier + ':' + field + '}}' for field in fields},
+                'markers': {field: '{{reference:' + identifier + ':' + field + '}}'
+                            for field in ('attachment_number', 'controls')},
                 'wording_marker': reference_wording_marker(identifier),
                 'selected_controls': copy.deepcopy(controls),
                 'controls_text': ', '.join(controls) if isinstance(controls, list) else None,
                 'available_controls': available,
-                'derived_locations': ['attachment_number'] + (['region'] if 'region' in fields else [])})
+                'derived_locations': ['attachment_number']})
     return {'document_path': 'references/runtime/reference-delivery.md#author-the-consumed-reference-direction',
             'source_owner': 'Write the reference direction in the existing editable delivery prompt.',
             'slots': result,
             'preview': 'reference_delivery.py --prepared-set FILE --prompt-file SOURCE --out RESOLVED; '
                        'external plans use --image-input-plan FILE --studio STUDIO.',
-            'meaning': 'Replace WORDS in wording_marker with what to draw from that image in this frame. '
-                       'Use the controls marker for exact selected terms. Preparation resolves image positions '
-                       'and board regions and checks the delivered text.'}
+            'meaning': 'Write the visible contribution directly or replace WORDS in wording_marker with it. '
+                       'The controls marker inserts controls_text verbatim. Use it only when those words '
+                       'belong in the prompt. Resolve Studio names and notes into visible subjects and actions. '
+                       'Use the actual attachment order. For multiple uses of one image, identify each area '
+                       'by visible content or position within that image. Check the resolved text against the supplied images.'}
 
 
 def _input_references(choices: dict, prepared: dict, *, publication_dir: str,

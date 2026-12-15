@@ -234,7 +234,7 @@ outside the next edit's scope, return to the accepted original or the last
 suitable supplied baseline. An existing candidate can be the edit source when
 the request authorizes that use; supplying it does not adopt its defects or
 make it canonical. Retain rejected results as comparison evidence. Follow the
-[repair procedure](production-direction.md#observe-and-repair) to rebuild the
+[repair procedure](production-direction.md#review-the-complete-input) to rebuild the
 instruction and distinguish a source correction from a prompt-only comparison.
 
 ## Answer the draft and prepare
@@ -391,8 +391,7 @@ When the finish is fixed, include its preservation in the edit and instruction.
 A declared Production Specification is validated through the same owner used
 by dispatch. Subject assignments must resolve against that specification.
 
-Use the selected model's input contract. Tag-based input requires the actual
-dictionary search and wording selection. Descriptive input needs retrieval for
+Use the selected editing interface's input contract. Retrieve material for
 unresolved construction or wording questions. Record the investigations actually
 performed and their selected outcomes; their owning validators are available
 when an independent diagnostic is useful:

@@ -201,6 +201,8 @@ def build_reference_use_plan(
             raise ValueError(
                 f"target model {model_id!r} is an upscaler and cannot receive generation references"
             )
+        if not model_record.get("reference_input_media_types"):
+            raise ValueError(f"select a generation model with declared input media for {transport_mode}")
         declared_limit = model_reference_limit(model_record)
         if declared_limit is not None and transport_mode == "multi-image":
             effective_max_references = (

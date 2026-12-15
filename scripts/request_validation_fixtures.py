@@ -12,7 +12,7 @@ import request_contract as rc
 import request_validation as rv
 
 
-def fixture_validation(root: Path, model: str, *, reference_mode: str,
+def fixture_validation(root: Path, model: str, *, reference_mode: str | None = None,
                        service: str | None = None) -> dict:
     """Read the selected execution records and label the interface evidence synthetic."""
     from generation_references import resolve_model_record
@@ -36,12 +36,14 @@ def fixture_validation(root: Path, model: str, *, reference_mode: str,
         service_record = service_profile.load_service(offering['service'], Path(resource.path))
         import transport_contract
         transport = transport_contract.load(service_record['transport'])
+    if reference_mode is None and 'reference images' in (offering or {}).get('request_keys', {}):
+        reference_mode = 'authored-rendition'
     return interface_validation(root, target=target, record=record, offering=offering or {},
                                 service_record=service_record, transport=transport, reference_mode=reference_mode)
 
 
 def interface_validation(root: Path, *, target: dict, record: dict, offering: dict,
-                         service_record: dict, transport, reference_mode: str) -> dict:
+                         service_record: dict, transport, reference_mode: str | None) -> dict:
     """Declare an explicitly synthetic interface for an exact test execution context."""
     prefix = 'synthetic-validation/' + c.content_id({'target': target, 'reference_mode': reference_mode, 'record': record,
         'offering': offering, 'service': service_record, 'transport': c.digest(Path(transport.__file__).read_bytes())})[:16]
@@ -56,7 +58,6 @@ def interface_validation(root: Path, *, target: dict, record: dict, offering: di
             if destination.read_bytes() != raw:
                 raise ValueError('synthetic interface evidence changed: ' + path)
         return {'path': path, 'sha256': c.digest(raw)}
-    basis = {**save('basis.txt', 'Synthetic interface declaration. No provider was contacted.\n'), 'locator': 'whole'}
     # This fixture accepts an object; concrete model constraints remain checked
     # by the normal model validator. It establishes no live provider capability.
     schema = {'type': 'object'}
@@ -67,16 +68,19 @@ def interface_validation(root: Path, *, target: dict, record: dict, offering: di
         'status': {'document_status': 'schema-provided'}})
     contract = save('contract.json', {'artifact_type': 'model-schema-contract', 'target': target,
         'schema': schema, 'schema_sha256': c.content_id(schema), 'response_pointer': '/schema', 'local_overlay': None})
-    if reference_mode not in {'authored-rendition'}:
-        raise ValueError('the synthetic fixture needs an explicit supported reference mode')
-    dialect = record.get('prompt_dialect') or 'synthetic-prose'
-    reference = save('references.json', {'artifact_type': 'reference-render-contract', 'target': target,
-        'dialects': [dialect], 'mode': reference_mode,
-        'fields': [], 'basis': basis})
-    policy = {'artifact_type': 'execution-policy', 'target': target, 'text_dialect': dialect,
-        'reference_instruction_transport': {'mode': reference_mode, 'contract': reference},
-        'basis': basis}
-    policy_ref = save('policy.json', policy)
+    policy = policy_path = None
+    if reference_mode is not None:
+        basis = {**save('basis.txt', 'Synthetic interface declaration. No provider was contacted.\n'), 'locator': 'whole'}
+        if reference_mode not in {'authored-rendition'}:
+            raise ValueError('the synthetic fixture needs an explicit supported reference mode')
+        dialect = record.get('prompt_dialect') or 'synthetic-prose'
+        reference = save('references.json', {'artifact_type': 'reference-render-contract', 'target': target,
+            'dialects': [dialect], 'mode': reference_mode,
+            'fields': [], 'basis': basis})
+        policy = {'artifact_type': 'execution-policy', 'target': target, 'text_dialect': dialect,
+            'reference_instruction_transport': {'mode': reference_mode, 'contract': reference},
+            'basis': basis}
+        policy_path = save('policy.json', policy)['path']
     execution = rc.execution_hashes(service_record, offering, Path(transport.__file__), model=record, policy=policy)
     return rv.build_record({'mode': 'target-schema', 'contract': contract['path'], 'evidence': acquisition['path'],
-        'execution_policy': policy_ref['path']}, InputEvidence(root), expected_target=target, execution=execution)
+        'execution_policy': policy_path}, InputEvidence(root), expected_target=target, execution=execution)

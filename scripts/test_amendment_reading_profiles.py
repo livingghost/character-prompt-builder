@@ -341,10 +341,9 @@ class CompositionStageTests(unittest.TestCase):
                 if feature == 'sdxl':
                     selected = {row['section_id'] for row in prepared['section_owners'][path]}
                     self.assertTrue({'prompt-and-negative-rendition',
-                        'text-weights-and-conditioning-channels', 'reference-forwarding',
+                        'text-weights-and-conditioning-channels',
                         'provider-backed-recommendations', 'implementation-evidence'} <= selected)
                     self.assertNotIn('sampling-behavior', selected)
-                    self.assertNotIn('face-detailing-in-a-fixed-composition', selected)
                 else:
                     self.assert_complete(prepared, path)
 
