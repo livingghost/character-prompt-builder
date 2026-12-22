@@ -232,10 +232,11 @@ code{overflow-wrap:anywhere;font-size:.8em}section,details{padding:1rem;margin:1
 </style></head><body>''' + '\n'.join(body) + '</body></html>\n'
 
 
-def _verify_export(target: Path, files: dict[str, bytes]) -> None:
+def _verify_export(target: Path, files: dict[str, bytes], *, images=()) -> None:
     """Reuse only the complete exact file set, without repairing existing output."""
     conflict = 'candidate image export differs or is incomplete; choose a different --out directory under reviews/'
-    expected_dirs = {parent.as_posix() for name in files for parent in Path(name).parents
+    expected = set(files).union(image['path'] for image in images)
+    expected_dirs = {parent.as_posix() for name in expected for parent in Path(name).parents
                      if parent != Path('.')}
     if not target.is_dir() or target.is_symlink():
         raise ValueError(conflict)
@@ -250,10 +251,14 @@ def _verify_export(target: Path, files: dict[str, bytes]) -> None:
             found_files.add(relative)
         else:
             raise ValueError(conflict)
-    if found_files != set(files) or found_dirs != expected_dirs:
+    if found_files != expected or found_dirs != expected_dirs:
         raise ValueError(conflict)
     for name, raw in files.items():
         if c.read(c.local(target, name)) != raw:
+            raise ValueError(conflict)
+    for image in images:
+        path = c.local(target, image['path'])
+        if path.stat().st_size != image['size'] or c.sha256_file(path) != image['sha256']:
             raise ValueError(conflict)
 
 
@@ -291,18 +296,47 @@ def publish(root: Path, out: str, files: dict[str, bytes], *, prefix: str = 'rev
     return target
 
 
+def candidate_image_out(run: str, candidate: str) -> str:
+    """One run directory holds its candidate image and manifest directly."""
+    return f'reviews/candidate-images/{run}/{candidate}'
+
+
 def candidate_image_action(root: Path, run: str, candidate: str) -> dict:
     """Describe an explicit image export without creating any files."""
     from cli_invocation import python_argv
     root = c._root(root)
     c.sha(candidate)
-    out = f'reviews/candidate-images/{run}/{candidate}'
+    out = candidate_image_out(run, candidate)
     return {'command': 'artifact_review.py',
             'argv': python_argv(Path(__file__), '--studio', str(root), '--run', run,
                                 '--candidate', candidate, '--out', out),
             'requires_author_input': False,
             'reason': 'Export only this candidate as verified images with format-derived extensions. '
                       'An unchanged complete export can be reused; production records stay unchanged.'}
+
+
+def _image_entry(item: dict, presentation: dict) -> dict:
+    return {'path': item['sha256'] + presentation['suffix'], 'sha256': item['sha256'],
+            'size': item['size'], 'media_type': presentation['media_type'], 'media': presentation['media']}
+
+
+def candidate_image_view(root: Path, loaded, row: dict) -> list[dict]:
+    """Check a published display against its verified run, or create an absent export.
+
+    Capture measures the single image and records its exact file digest together.
+    Run acquisition checks those bytes. A complete view needs only a check of its
+    own membership, manifest and image bytes, without another decode or flush.
+    """
+    run, candidate = loaded.prepared['run'], row['sha256']
+    out = candidate_image_out(run, candidate)
+    target = c.local(studio_root(root), out, exists=False)
+    data = row['data']
+    if not target.exists() or len(data['files']) != 1:
+        return export_candidate_image(root, run, candidate, out, loaded=loaded)['images']
+    image = _image_entry(data['files'][0], media.measured_image_presentation(data['media']))
+    manifest = {'run': run, 'candidate': candidate, 'images': [image]}
+    _verify_export(target, {'images.json': c.encoded(manifest)}, images=[image])
+    return [{**image, 'path': str(target / image['path'])}]
 
 
 @read_context.operation
@@ -318,11 +352,9 @@ def export_candidate_image(root: Path, run: str, candidate: str, out: str, *, lo
         raw = loaded.evidence.read(item['sha256'])
         if len(raw) != item['size']:
             raise ValueError('candidate file size differs from its saved bytes')
-        presentation = media.image_presentation(raw)
-        name = 'files/' + item['sha256'] + presentation['suffix']
-        files[name] = raw
-        images.append({'path': name, 'sha256': item['sha256'], 'size': len(raw),
-                       'media_type': presentation['media_type'], 'media': presentation['media']})
+        image = _image_entry(item, media.image_presentation(raw))
+        files[image['path']] = raw
+        images.append(image)
     manifest = {'run': run, 'candidate': candidate, 'images': images}
     files['images.json'] = c.encoded(manifest)
     target = publish(root, out, files, reuse_identical=True)

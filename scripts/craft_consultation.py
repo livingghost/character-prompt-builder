@@ -200,7 +200,8 @@ def apply(root: Path, task_path: str, report_path: str, decisions_path: str,
     workflow.validate_task(task)
     if task.get('work_basis') is None:
         raise ValueError('craft application needs the task\'s acquired authoring work basis')
-    work_basis = reader.json(reader.select(task['work_basis']))
+    from authoring_work import expand_basis
+    work_basis = expand_basis(reader.json(reader.select(task['work_basis'])))
 
     def read_source(path):
         return reader.read(reader.select(path))

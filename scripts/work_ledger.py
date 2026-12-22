@@ -34,6 +34,8 @@ from __future__ import annotations
 import operation_context as _operation_context
 
 import argparse
+from contextlib import closing, contextmanager
+import sqlite3
 import json
 import sys
 from pathlib import Path
@@ -59,16 +61,46 @@ def work_dir(root: Path) -> Path:
     return root / WORK_DIR
 
 
-def ledger_lock(root: Path):
-    """Own task updates through their real append-only journal."""
-    from execution_contract import atomic, file_lock, local
-    path = local(root, WORK_DIR + '/' + LEDGER, exists=False)
-    if not path.exists():
+@contextmanager
+def task_update(root: Path):
+    """Coordinate work edits without creating a production run database.
+
+    A task and its plan share a single completion record. The append-only work
+    journal can restore an interrupted update, including the completion index.
+    No reader or operation holds the writer across authoring or dispatch.
+    """
+    from execution_contract import atomic, local
+    from production_diagnostics import ProductionError
+    path = local(root, WORK_DIR + '/progress.sqlite3', exists=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=2, isolation_level=None)) as db, db:
         try:
-            atomic(path, b'')
-        except FileExistsError:
-            pass
-    return file_lock(path)
+            db.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, 'sqlite_errorcode', 0) & 0xff not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                'Another operation is saving work in this Studio.', phase='work-plan',
+                required_action='Inspect the current task after the other save finishes. '
+                    'Continue from its recorded results without repeating an external request.') from exc
+        db.execute('CREATE TABLE IF NOT EXISTS completed_plans ('
+                   'task_id TEXT PRIMARY KEY, plan_id TEXT NOT NULL UNIQUE, results_sha256 TEXT NOT NULL)')
+        journal = local(root, WORK_DIR + '/' + LEDGER, exists=False)
+        if not journal.exists():
+            atomic(journal, b'')
+        yield db
+
+
+def _record_finish(db, finished: dict) -> None:
+    """A task may close once, on one exact set of plan results."""
+    proof = finished.get('plan_completion')
+    if proof is None:
+        return
+    key = (finished['task_id'], proof['plan_id'], proof['results_sha256'])
+    db.execute('INSERT OR IGNORE INTO completed_plans VALUES (?, ?, ?)', key)
+    if db.execute('SELECT 1 FROM completed_plans WHERE task_id=? AND plan_id=? AND results_sha256=?',
+                  key).fetchone() is None:
+        raise ValueError('Work completion already names different exact results.')
 
 
 def read_current(root: Path) -> dict[str, Any] | None:
@@ -185,11 +217,11 @@ def require_beginnable(root: Path, goal: str, steps: list[str]) -> None:
 @mutation
 def begin(root: Path, goal: str, steps: list[str], *, task_id: str | None = None) -> dict[str, Any]:
     """Open work. A caller that built inputs for an unopened task supplies that task's ID."""
-    with ledger_lock(root):
-        return _begin_locked(root, goal, steps, task_id)
+    with task_update(root):
+        return _begin(root, goal, steps, task_id)
 
 
-def _begin_locked(root: Path, goal: str, steps: list[str], task_id: str | None = None) -> dict[str, Any]:
+def _begin(root: Path, goal: str, steps: list[str], task_id: str | None = None) -> dict[str, Any]:
     require_beginnable(root, goal, steps)
     if task_id is not None and task_path(root, task_id).exists():
         raise ValueError('the task ID already belongs to saved work')
@@ -223,7 +255,7 @@ def record_prepared(root: Path, task_id: str, run: str) -> dict:
     Production publication is already durable. A changed task is reported to
     that caller instead of overwriting another task's current pointer.
     """
-    with ledger_lock(root):
+    with task_update(root):
         task = require_open(root)
         if task['task_id'] != task_id:
             raise ValueError('the open work task changed during Production preparation')
@@ -238,11 +270,11 @@ def record_prepared(root: Path, task_id: str, run: str) -> dict:
 
 @mutation
 def step_done(root: Path, number: int, note: str | None = None) -> dict[str, Any]:
-    with ledger_lock(root):
-        return _step_done_locked(root, number, note)
+    with task_update(root):
+        return _step_done(root, number, note)
 
 
-def _step_done_locked(root: Path, number: int, note: str | None = None) -> dict[str, Any]:
+def _step_done(root: Path, number: int, note: str | None = None) -> dict[str, Any]:
     task = require_open(root)
     steps = task.get("steps") or []
     found = next((step for step in steps if step.get("n") == number), None)
@@ -273,7 +305,7 @@ def _write_owned_task(root: Path, task: dict) -> None:
 def bind_plan(root: Path, task_id: str, plan: str, steps: dict[str, str]) -> dict:
     """Bind explicitly matched ledger steps to the plan's evidenced milestones."""
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         task = c.load(task_path(root, task_id))
         available = {str(row['n']) for row in task['steps']}
         if set(steps) - available or any(stage not in {'prepared', 'results', 'verified'} for stage in steps.values()):
@@ -292,7 +324,7 @@ def bind_plan(root: Path, task_id: str, plan: str, steps: dict[str, str]) -> dic
 def record_plan_stage(root: Path, task_id: str, stage: str, plan_id: str, evidence: dict) -> dict:
     """Record only steps explicitly bound to the verified production milestone."""
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         task = c.load(task_path(root, task_id))
         if stage not in {'prepared', 'results', 'verified'}:
             raise ValueError('Unknown production milestone.')
@@ -301,11 +333,33 @@ def record_plan_stage(root: Path, task_id: str, stage: str, plan_id: str, eviden
         plan = c.load(c.local(root, task['production_plan']))
         if plan['plan_id'] != plan_id or plan['task_id'] != task_id:
             raise ValueError('The plan belongs to another work task.')
-        for step in task['steps']:
-            if task.get('plan_steps', {}).get(str(step['n'])) != stage or step.get('done_at'):
-                continue
+        extended = bool(plan.get('added_items')) and stage in {'prepared', 'results'}
+        if extended and set(evidence) != set(plan['items']):
+            raise ValueError('The item list changed before this milestone. Inspect the saved plan and continue its items.')
+
+        def pending_step(step):
+            if task.get('plan_steps', {}).get(str(step['n'])) != stage:
+                return False
+            if not step.get('done_at'):
+                return True
+            # Earlier preparation still describes its own subset in the journal.
+            # Publish the expanded proof once every new item has reached this stage.
+            previous = step.get('production') or {}
+            return (extended and previous.get('plan_id') == plan_id and previous.get('stage') == stage
+                    and set(previous['evidence']) != set(evidence))
+
+        pending = [step for step in task['steps'] if pending_step(step)]
+        if not pending:
+            pointer = work_dir(root) / CURRENT
+            if task['work_state'] == 'active' and pointer.is_file():
+                saved = c.read(pointer)
+                if saved != c.encoded(task) and c.decode(saved)['task_id'] == task_id:
+                    c.atomic(pointer, c.encoded(task), replace=True)
+            return task
+        history = read_ledger(root)
+        for step in pending:
             proof = {'plan_id': plan_id, 'stage': stage, 'evidence': evidence}
-            recorded = [row for row in read_ledger(root) if row.get('event') == 'step'
+            recorded = [row for row in history if row.get('event') == 'step'
                 and row.get('task_id') == task_id and row.get('n') == step['n']
                 and row.get('production') == proof]
             stamp = recorded[0]['at'] if recorded else now()
@@ -317,19 +371,61 @@ def record_plan_stage(root: Path, task_id: str, stage: str, plan_id: str, eviden
         return task
 
 
+def plan_proof(plan: dict) -> dict:
+    """Bind a finished event to the evidence of every item in this plan."""
+    from execution_contract import content_id
+    results = {name: entry['evidence'] for name, entry in plan['items'].items()}
+    return {'plan_id': plan['plan_id'], 'results_sha256': content_id(results), 'verified': True}
+
+
+def finished_plan(root: Path, task: dict, plan: dict) -> dict | None:
+    """Find the one matching durable finish, including a partially published task."""
+    matches = [row for row in read_ledger(root) if row.get('event') == 'finished'
+               and row.get('task_id') == plan['task_id']]
+    proof = task.get('plan_completion')
+    if not proof and not any('plan_completion' in row for row in matches):
+        return None
+    expected = plan_proof(plan)
+    if (len(matches) != 1 or matches[0].get('plan_completion') != expected
+            or (proof is not None and proof != expected)
+            or task.get('task_id') != plan['task_id']
+            or any(entry['status'] != 'complete' for entry in plan['items'].values())):
+        raise ValueError('The saved plan results differ from the finished task. Inspect the named plan and its work journal.')
+    return matches[0]
+
+
+def restore_finished_task(root: Path, path: str, task_id: str, revision: str, expected: dict) -> None:
+    """Check the acquired revision before publishing the newly verified view."""
+    import execution_contract as c
+    with task_update(root) as db:
+        task = c.load(task_path(root, task_id))
+        plan = c.load(c.local(root, path))
+        if (task.get('production_plan') != path or c.content_id(plan) != revision
+                or finished_plan(root, task, plan) != expected):
+            raise ValueError('The recorded completion changed. Inspect the current plan before continuing.')
+        _record_finish(db, expected)
+        if task.get('work_state') != 'completed' or not task.get('plan_completion'):
+            _require_finishable_work(task)
+            _save_finished_task(root, task, expected)
+        else:
+            _clear_finished_pointer(root, task['task_id'])
+
+
 @mutation
-def finish_plan(root: Path, task_id: str, plan_id: str, results: dict, verification: dict, *,
+def finish_plan(root: Path, state: dict, expected: str, *,
                 run_finish: dict | None = None) -> dict:
     """Close the exact plan owner after its results and independently planned work."""
     import execution_contract as c
-    with ledger_lock(root):
+    task_id = state['task_id']
+    with task_update(root) as db:
         task = c.load(task_path(root, task_id))
-        if not verification.get('ok') or not results:
+        if not state['verification'].get('ok') or not state['items']:
             raise ValueError('Plan completion needs verified results and consistent Studio views.')
         plan = c.load(c.local(root, task['production_plan']))
-        if plan['plan_id'] != plan_id or plan['task_id'] != task_id:
-            raise ValueError('The plan belongs to another work task.')
-        proof = {'plan_id': plan_id, 'results_sha256': c.content_id(results), 'verified': True}
+        proof = plan_proof(state)
+        if (c.content_id(plan) != expected or plan['task_id'] != task_id or plan_proof(plan) != proof
+                or any(entry['status'] != 'complete' for entry in plan['items'].values())):
+            raise ValueError('The plan changed before completion. Inspect its latest results before continuing.')
         matching = [row for row in read_ledger(root) if row.get('event') == 'finished'
                     and row.get('task_id') == task_id]
         if matching:
@@ -348,17 +444,20 @@ def finish_plan(root: Path, task_id: str, plan_id: str, results: dict, verificat
             _require_finishable_work(task)
             finished = {'at': now(), 'task_id': task_id, 'event': 'finished', 'text': task['goal'],
                         'plan_completion': proof}
+            _record_finish(db, finished)
             append(root, finished)
+        if matching:
+            _record_finish(db, finished)
         return _save_finished_task(root, task, finished)
 
 
 @mutation
 def note(root: Path, text: str) -> dict[str, Any]:
-    with ledger_lock(root):
-        return _note_locked(root, text)
+    with task_update(root):
+        return _note(root, text)
 
 
-def _note_locked(root: Path, text: str) -> dict[str, Any]:
+def _note(root: Path, text: str) -> dict[str, Any]:
     task = require_open(root)
     if not text.strip():
         raise ValueError("a note needs text")
@@ -370,11 +469,11 @@ def _note_locked(root: Path, text: str) -> dict[str, Any]:
 
 @mutation
 def block(root: Path, question: str) -> dict[str, Any]:
-    with ledger_lock(root):
-        return _block_locked(root, question)
+    with task_update(root):
+        return _block(root, question)
 
 
-def _block_locked(root: Path, question: str) -> dict[str, Any]:
+def _block(root: Path, question: str) -> dict[str, Any]:
     task = require_open(root)
     if not question.strip():
         raise ValueError("say what the task is blocked on")
@@ -393,7 +492,7 @@ def respond(root: Path, question_id: str, answer: str, *, actor: str,
             evidence: str | None = None, candidates: list[str] | None = None) -> dict:
     """Record an actual answer, without inferring approval or changing artwork."""
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         task = require_open(root)
         question = next((q for q in task['questions'] if q['question_id'] == question_id), None)
         if question is None:
@@ -419,7 +518,7 @@ def respond(root: Path, question_id: str, answer: str, *, actor: str,
 def reopen(root: Path, from_step: int, *, reason: str, actor: str) -> dict:
     """Reopen this and later steps as a new work revision, retaining the old plan and runs."""
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         task = require_open(root)
         c.text(reason, 'reopen reason'); c.text(actor, 'reopening actor')
         if type(from_step) is not int or from_step not in {s['n'] for s in task['steps']}:
@@ -453,7 +552,7 @@ def reopen(root: Path, from_step: int, *, reason: str, actor: str) -> dict:
 @mutation
 def suspend(root: Path, *, reason: str) -> dict:
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         task = require_open(root)
         c.text(reason, 'suspension reason')
         task.update(work_state='suspended', suspended_at=now(), suspension_reason=reason.strip())
@@ -466,7 +565,7 @@ def suspend(root: Path, *, reason: str) -> dict:
 @mutation
 def resume_task(root: Path, task_id: str) -> dict:
     import execution_contract as c
-    with ledger_lock(root):
+    with task_update(root):
         current = read_current(root)
         if current is not None:
             if current['task_id'] == task_id: return current
@@ -508,7 +607,7 @@ def finish(root: Path, run: str, *, scope: str = 'production-result') -> dict[st
     leaves the sealed run available for later authorized execution. A suspended
     task can finish on its own evidence; another task's evidence never substitutes.
     """
-    with ledger_lock(root):
+    with task_update(root):
         return _finish_verified(root, run, scope=scope)
 
 
@@ -595,6 +694,21 @@ def _check_run_finish(task: dict, expected: dict, matching: list[dict]) -> None:
         raise ValueError('closed task completion journal conflicts with its saved completion')
 
 
+def _require_run_finishable(root: Path, task: dict) -> None:
+    """A single run may close only work that its own evidence can fulfill."""
+    _require_finishable_work(task)
+    path = task.get('production_plan')
+    if path:
+        from production_work_plan import _load
+        from production_diagnostics import ProductionError
+        _, plan, _ = _load(root, path)
+        if plan['task_id'] != task['task_id'] or len(plan['items']) != 1:
+            raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                'One run cannot complete this work plan. Use production_workflow.py advance --file ' + path + '.',
+                phase='work-finish', file=path, next_action=plan_action(root, task),
+                required_action='Continue the bound plan with advance --file to verify all commissioned results.')
+
+
 def finish_state(root: Path, run: str, *, scope: str = 'production-result', loaded=None) -> dict[str, Any]:
     """Expose actual remaining work and the same completion gate that finish enforces.
 
@@ -638,7 +752,7 @@ def finish_state(root: Path, run: str, *, scope: str = 'production-result', load
             completion_data(loaded.prepared, loaded.rows)
         else:
             raise ValueError('the selected production result has no verified completion')
-        _require_finishable_work(task)
+        _require_run_finishable(root, task)
         result['ready_to_finish'] = True
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result['diagnostics'].append(from_exception(exc, phase='work-finish',
@@ -661,7 +775,7 @@ def _finish_verified(root: Path, run: str, *, scope: str) -> dict[str, Any]:
         raise ValueError('the saved task differs from the run owner')
     if (scope == 'production-result' and loaded.prepared['task']['execution'] == 'authored'
             and not any(row['event'] == 'completion' for row in loaded.rows)):
-        _require_finishable_work(task)
+        _require_run_finishable(root, task)
         # The authored owner records the actual outcomes through its ordinary
         # completion event. Finishing work need not repeat that bookkeeping.
         complete(root, run)
@@ -671,7 +785,7 @@ def _finish_verified(root: Path, run: str, *, scope: str) -> dict[str, Any]:
     if task.get('work_state') == 'completed':
         _clear_finished_pointer(root, task_id)
         return task
-    _require_finishable_work(task)
+    _require_run_finishable(root, task)
     if not matching:
         finished = {"at": now(), "task_id": task_id, "event": "finished", "text": task["goal"],
                     **_finish_identity(run, scope, completion)}
@@ -683,11 +797,11 @@ def _finish_verified(root: Path, run: str, *, scope: str) -> dict[str, Any]:
 
 @mutation
 def abandon(root: Path, reason: str, *, actor: str | None = None) -> dict[str, Any]:
-    with ledger_lock(root):
-        return _abandon_locked(root, reason, actor)
+    with task_update(root):
+        return _abandon(root, reason, actor)
 
 
-def _abandon_locked(root: Path, reason: str, actor: str | None) -> dict[str, Any]:
+def _abandon(root: Path, reason: str, actor: str | None) -> dict[str, Any]:
     """Close the open task. A task with production runs is first abandoned in the Production record.
 
     The Production record keeps every execution as it is; only an evidenced result or a
@@ -898,7 +1012,8 @@ def main(argv: list[str] | None = None) -> int:
     resume_parser = commands.add_parser('resume-task', help='restore a suspended task with its questions and exact next step', parents=[after])
     resume_parser.add_argument('--task-id', required=True)
     finish_parser = commands.add_parser("finish", help="close the exact run's owning task at the explicitly selected completion scope", parents=[after])
-    finish_parser.add_argument('--run', required=True, help='The exact run whose own work task is being finished')
+    finish_parser.add_argument('--run', required=True, help='The exact run whose own work task is being finished. '
+        'For multiple items, use production_workflow.py advance --root STUDIO --file PLAN to finish the plan.')
     finish_parser.add_argument('--scope', choices=FINISH_SCOPES, default='production-result',
         help='production-result (default) requires actual result completion; prepared-input verifies a complete saved input and closes only its work task, without executing, authorizing or completing the production run')
     abandon_parser = commands.add_parser("abandon", help="close the open task without finishing it", parents=[after])

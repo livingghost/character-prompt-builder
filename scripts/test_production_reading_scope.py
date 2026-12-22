@@ -1734,7 +1734,8 @@ class StageCliTests(unittest.TestCase):
         former_page = next(row for row in unselected['readings'] if row['snapshot'] == indexed['snapshot'])
         restarted = former_page['next_actions'][0]['argv']
         self.assertIn('--restart', restarted)
-        self.assertIn('--fresh-context', restarted)
+        self.assertTrue(unselected['reading_context']['fresh'])
+        self.assertEqual(restarted[restarted.index('--reading-context') + 1], unselected['reading_context']['id'])
         self.assertNotIn(indexed['reading_context'], restarted)
         inspected = self.command('inspect-inputs', '--choices', path, '--reading-context', indexed['reading_context'])
         retained = next(row for row in inspected['readings'] if row['snapshot'] == indexed['snapshot'])

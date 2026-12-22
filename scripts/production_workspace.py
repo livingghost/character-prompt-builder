@@ -23,11 +23,9 @@ def _candidate(root: Path, loaded, candidate: str) -> dict:
     result = {'id': candidate, 'evidence_id': workflow.REVIEW_CANDIDATE_EVIDENCE,
               'files': files, 'media': row['data']['media']}
     if row['data']['media']['kind'] == 'image':
-        from artifact_review import candidate_image_action, export_candidate_image
+        from artifact_review import candidate_image_action, candidate_image_view
         result['image_export'] = candidate_image_action(root, loaded.prepared['run'], candidate)
-        out = f"reviews/candidate-images/{loaded.prepared['run']}/{candidate}"
-        display = export_candidate_image(root, loaded.prepared['run'], candidate, out, loaded=loaded)
-        result['image_view'] = display['images']
+        result['image_view'] = candidate_image_view(root, loaded, row)
     return result
 
 

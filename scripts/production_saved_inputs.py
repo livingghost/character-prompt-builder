@@ -257,7 +257,8 @@ class CapturedInputs:
             if c.digest(raw) != descriptor['sha256']:
                 raise ValueError('the saved unfinished choices differ from their retained descriptor')
             choices = c.decode(raw)
-        basis = c.decode(read(task['work_basis'])) if task.get('work_basis') else None
+        from authoring_work import expand_basis
+        basis = expand_basis(c.decode(read(task['work_basis']))) if task.get('work_basis') else None
         return production_identity.source_snapshot(task, read, choices=choices, basis=basis)
 
     def export(self, prefix: str, *, selected_paths=None) -> tuple[dict[str, bytes], dict[str, str]]:

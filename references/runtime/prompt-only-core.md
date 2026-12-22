@@ -42,6 +42,9 @@ depiction; a changed character identity can need definition. Continue the same
 candidate when another stage's decisions arise, retaining settled work.
 
 Follow each returned body and continuation through the completed reading.
+When `--work` offers `after_reading`, finish the current decisions and edits
+first. If the suggested stage applies, run its `argv` in this context.
+It reads the updated work with the same reading ID and page budget.
 Reuse complete unchanged sections within the same live context. A branch,
 text revision or numeric variation alone needs no repeat read. For changed
 scope use `--reading-context ID` with the current work so the reader supplies

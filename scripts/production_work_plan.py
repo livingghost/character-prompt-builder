@@ -10,6 +10,8 @@ from pathlib import Path
 
 import execution_contract as c
 import read_context
+from operation_context import stage as timed_stage
+from work_ledger import task_update
 from production_diagnostics import ProductionError, from_exception
 
 TYPE = 'production-work-plan'
@@ -77,7 +79,7 @@ def request_from_arguments(root: Path, args) -> dict | None:
         for name in (*request_names, *result_names, 'scope', 'candidate', 'goal')) or args.feature or change_scope is not None
     if not selected_options:
         return None
-    if args.file is not None:
+    if args.file is not None and getattr(args, 'add_item', None) is None:
         raise ValueError('Use --file for a saved plan or multi-item request, or select one source and --scope directly.')
     if len(source_options) != 1 or args.scope is None:
         raise ValueError('Select one of --run, --choices, --request-file or --batch together with --scope.')
@@ -110,9 +112,13 @@ def request_from_arguments(root: Path, args) -> dict | None:
     return request
 
 
-def action(root: Path, path: str, *, command: str = 'advance', reason: str = '') -> dict:
+def action(root: Path, path: str, *, command: str = 'advance', reason: str = '',
+           items=(), jobs: int = 1) -> dict:
     from cli_invocation import python_argv
-    return {'command': command, 'argv': python_argv(SCRIPT, command, '--root', str(root), '--file', path),
+    options = [part for name in items or () for part in ('--item', name)]
+    if jobs > 1 and command == 'advance':
+        options.extend(('--jobs', str(jobs)))
+    return {'command': command, 'argv': python_argv(SCRIPT, command, '--root', str(root), '--file', path, *options),
             'reason': reason or 'Continue this saved plan from its current evidence and completed answers.'}
 
 
@@ -172,6 +178,95 @@ def _save(path: Path, value: dict) -> None:
     c.atomic(path, c.encoded(value), replace=path.exists())
 
 
+class _PlanChanged(ProductionError):
+    def __init__(self, root: Path, file: Path, *, items=()):
+        path = _relative(root, file)
+        super().__init__('INPUT_CONSISTENCY_ERROR',
+            'Another update changed this plan. Its saved decisions are retained.',
+            phase='work-plan', file=path, next_action=action(root, path, command='plan', items=items),
+            required_action='Inspect the current plan and its pending decision before continuing. '
+                'Keep any published results and do not repeat a submission.')
+
+
+def _selection(state: dict, items) -> tuple[str, ...]:
+    if not items:
+        return ()
+    names = tuple(dict.fromkeys(items))
+    missing = [name for name in names if name not in state['items']]
+    if missing:
+        raise ValueError('Unknown plan item: ' + ', '.join(missing) + '. Select from: '
+                         + ', '.join(state['items']) + '.')
+    return names
+
+
+class _PlanUpdate:
+    """Compare the acquired revision inside each short Studio write transaction."""
+
+    def __init__(self, root: Path, path: str, *, items=None):
+        self.root = root
+        self.file, self.state, self.definition = _load(root, path)
+        self.expected = c.content_id(self.state)
+        self.focus(items)
+
+    def focus(self, items) -> None:
+        """Bind the item owners before editing a revision, including direct preparation."""
+        self.items = _selection(self.state, items)
+        self.protected = set(self.items)
+        for spec in self.definition['items']:
+            if spec['name'] in self.items:
+                self.protected.update(spec['after'])
+        self.base = self._owned(self.state) if self.items else None
+
+    def _owned(self, plan: dict) -> str:
+        # A change to a dependency, a shared answer or the plan itself is a conflict.
+        shared = {k: v for k, v in plan.items() if k not in {'items', 'continuation_observation', 'status'}}
+        shared['items'] = {k: v if k in self.protected else None for k, v in plan['items'].items()}
+        return c.content_id(shared)
+
+    def _include_siblings(self, saved: dict) -> None:
+        if (not self.items or saved['status'] not in {'active', 'blocked'}
+                or self.state['status'] not in {'active', 'blocked'} or self._owned(saved) != self.base):
+            raise _PlanChanged(self.root, self.file, items=self.items)
+        for name, entry in saved['items'].items():
+            if name not in self.protected:
+                self.state['items'][name] = entry
+        blocked = any(item['status'] == 'blocked' for item in self.state['items'].values())
+        self.state['status'] = 'blocked' if blocked else 'active'
+
+    def check(self) -> None:
+        saved = c.load(self.file)
+        if c.content_id(saved) != self.expected:
+            self._include_siblings(saved)
+
+    def save(self, *, extend=False) -> None:
+        raw = c.encoded(self.state)
+        version = c.digest(raw)
+        with task_update(self.root) as db:
+            if extend:
+                import production_plan_items
+                production_plan_items.require_owner(self.root, self.file, self.state)
+            saved = c.read(self.file)
+            current = c.digest(saved)
+            if current not in (version, self.expected):
+                current = c.content_id(c.decode(saved))
+            if current != version:
+                if current != self.expected:
+                    self._include_siblings(c.decode(saved))
+                    raw = c.encoded(self.state)
+                    version = c.digest(raw)
+                closed = db.execute('SELECT task_id, results_sha256 FROM completed_plans WHERE plan_id=?',
+                                    (self.state['plan_id'],)).fetchone()
+                if closed:
+                    from work_ledger import plan_proof
+                    if (self.state['status'] != 'complete'
+                            or closed != (self.state['task_id'], plan_proof(self.state)['results_sha256'])):
+                        raise _PlanChanged(self.root, self.file, items=self.items)
+                c.atomic(self.file, raw, replace=True)
+        self.expected = version
+        if self.items:
+            self.base = self._owned(self.state)
+
+
 def _runtime_selection() -> dict:
     from dataclasses import asdict
     from catalog_retrieval.runtime import selected_pack_settings
@@ -224,7 +319,8 @@ def _load(root: Path, path: str) -> tuple[Path, dict, dict]:
     definition = c.load(file.parent / 'definition.json')
     if c.content_id(definition) != state['definition_sha256']:
         raise ValueError('The saved plan definition changed. Create a new plan for a changed result or source.')
-    return file, state, definition
+    import production_plan_items
+    return file, state, production_plan_items.definition(state, definition)
 
 
 def _current_path(root: Path) -> str | None:
@@ -305,20 +401,20 @@ def continue_draft(root: Path, registration: dict) -> dict | None:
     if binding is None:
         return None
     path = binding['plan']
-    file, _, _ = _load(root, path)
-    with c.file_lock(file):
-        file, state, _ = _load(root, path)
-        if _task(root, binding['task_id']).get('production_plan') != path:
-            return None
-        if _continue_draft(root, state, registration):
-            _save(file, state)
-        selected = (Path(registration['details']['directory']) / 'choices.json').as_posix()
-        if any(state['items'][name]['source'].get('choices') == selected for name in binding['items']):
-            return {'plan': path, 'choices': selected, 'next_action': action(root, path)}
+    update = _PlanUpdate(root, path)
+    state = update.state
+    if _task(root, binding['task_id']).get('production_plan') != path:
+        return None
+    update.focus(binding['items'])
+    if _continue_draft(root, state, registration):
+        update.save()
+    selected = (Path(registration['details']['directory']) / 'choices.json').as_posix()
+    if any(state['items'][name]['source'].get('choices') == selected for name in binding['items']):
+        return {'plan': path, 'choices': selected, 'next_action': action(root, path, items=binding['items'])}
     return None
 
 
-def _recover_draft_continuations(root: Path, path: str, state: dict) -> None:
+def _recover_draft_continuations(root: Path, path: str, state: dict, *, items=()) -> None:
     """Recover the explicit binding if interruption followed draft publication."""
     import production_authoring_state
     folder = production_authoring_state._directory(root, state['task_id'])
@@ -337,7 +433,8 @@ def _recover_draft_continuations(root: Path, path: str, state: dict) -> None:
         details = record.get('details') or {}
         binding = details.get('plan_continuation') or {}
         if (binding.get('plan') == path and binding.get('plan_id') == state['plan_id']
-                and details.get('directory_published')):
+                and details.get('directory_published')
+                and (not items or set(binding['items']).issubset(items))):
             records.append(record)
     while records:
         ready = [record for record in records if any(
@@ -400,8 +497,8 @@ def _request_shape(request: dict) -> list[dict]:
         item.setdefault('name', 'item-' + str(number))
         item.setdefault('after', [])
         name = c.text(item['name'], 'item name')
-        if name in names or not all(char.isalnum() or char in '-_' for char in name):
-            raise ValueError('Item names must be unique letters, numbers, hyphens or underscores.')
+        from production_plan_items import require_name
+        require_name(name, names)
         names.add(name)
         source, result = item.get('source'), item.get('result')
         if not isinstance(source, dict) or not isinstance(result, dict):
@@ -507,7 +604,7 @@ def _result_applicability(root: Path, items: list[dict]) -> None:
 
 
 @read_context.operation
-def create(root: Path, request_file: str | None = None, *, request: dict | None = None) -> dict:
+def create(root: Path, request_file: str | None = None, *, request: dict | None = None, items=None) -> dict:
     import work_ledger
     from pack_manager import generate_uuid7
     root = c._root(root)
@@ -515,10 +612,14 @@ def create(root: Path, request_file: str | None = None, *, request: dict | None 
         raise ValueError('Select a request file or a directly constructed request.')
     if request_file is None and request is None:
         current = _current_path(root)
-        return refresh(root, current) if current else _request_template(root)
+        if not current and items:
+            raise ValueError('Select the saved plan with --file before selecting its items.')
+        return refresh(root, current, items=items) if current else _request_template(root)
     request = c.load(c.local(root, request_file)) if request is None else copy.deepcopy(request)
     if request.get('artifact_type') == TYPE:
-        return refresh(root, request_file)
+        return refresh(root, request_file, items=items)
+    if items:
+        raise ValueError('Use --item to inspect an existing plan. Declare new named items in a work request.')
     items = _request_shape(request)
     import production_curation
     for item in items:
@@ -599,13 +700,25 @@ def create(root: Path, request_file: str | None = None, *, request: dict | None 
     return inspect(root, _relative(root, path))
 
 
+def _open_answer(path: Path, choices: dict) -> Path:
+    """Reuse only an identical blank draft after an interrupted publication."""
+    raw = c.encoded(choices)
+    try:
+        c.atomic(path, raw)
+    except FileExistsError:
+        if c.read(path) != raw:
+            from pack_manager import generate_uuid7
+            path = path.with_name(path.stem + '-' + generate_uuid7() + '.json')
+            c.atomic(path, raw)
+    return path
+
+
 def _answer(root: Path, directory: Path, entry: dict, key: str, draft: dict) -> tuple[dict | None, dict]:
     from operation_context import current
     operation = current()
     record = entry['answers'].get(key)
     if record is None:
-        path = directory / (key + '.json')
-        _save(path, draft['choices'])
+        path = _open_answer(directory / (key + '.json'), draft['choices'])
         record = {'file': _relative(root, path), 'initial_sha256': c.content_id(draft['choices']),
                   'binding': copy.deepcopy(draft.get('binding')), 'context': {
                       name: copy.deepcopy(value) for name, value in draft.items() if name not in {'choices', 'binding'}}}
@@ -762,32 +875,36 @@ def reserve_preparation(root: Path, choices: str, identity: str | None = None) -
     path = _current_path(root)
     if path is None:
         return identity
-    file, _, _ = _load(root, path)
-    with c.file_lock(file):
-        file, state, _ = _load(root, path)
-        if state['status'] == 'complete':
-            return identity
-        selected = c.local(root, choices, exists=False).relative_to(root).as_posix()
-        matches = [entry for entry in state['items'].values()
-            if entry['source'].get('choices') == selected and entry.get('run') is None
-            and entry['status'] != 'complete']
-        if len(matches) > 1 and identity is not None:
-            matches = [entry for entry in matches if entry.get('reserved_run') == identity]
-        if len(matches) != 1:
-            return identity
-        entry = matches[0]
-        reserved = entry.get('reserved_run')
-        if reserved:
-            import production_operations as operations
-            if operations.run_dir(root, reserved, exists=False).exists():
-                # The plan already owns that publication. A new explicit
-                # preparation remains independent of its completed revision.
-                return identity
-        from pack_manager import generate_uuid7
-        identity = identity or reserved or generate_uuid7()
-        entry['reserved_run'] = identity
-        _save(file, state)
+    update = _PlanUpdate(root, path)
+    state = update.state
+    if state['status'] == 'complete':
         return identity
+    selected = c.local(root, choices, exists=False).relative_to(root).as_posix()
+    matches = [entry for entry in state['items'].values()
+        if entry['source'].get('choices') == selected and entry.get('run') is None
+        and entry['status'] != 'complete']
+    if len(matches) > 1 and identity is not None:
+        matches = [entry for entry in matches if entry.get('reserved_run') == identity]
+    if len(matches) != 1:
+        return identity
+    entry = matches[0]
+    update.focus([name for name, other in state['items'].items() if other is entry])
+    reserved = entry.get('reserved_run')
+    if reserved:
+        if reserved == identity:
+            return identity
+        import production_operations as operations
+        if operations.run_dir(root, reserved, exists=False).exists():
+            # The plan already owns that publication. A new explicit
+            # preparation remains independent of its completed revision.
+            return identity
+        if identity is not None:
+            raise _PlanChanged(root, update.file, items=update.items)
+    from pack_manager import generate_uuid7
+    identity = identity or reserved or generate_uuid7()
+    entry['reserved_run'] = identity
+    update.save()
+    return identity
 
 
 def record_preparation(root: Path, run: str) -> None:
@@ -795,21 +912,24 @@ def record_preparation(root: Path, run: str) -> None:
     path = _current_path(root)
     if path is None:
         return
-    file, _, _ = _load(root, path)
-    with c.file_lock(file):
-        file, state, _ = _load(root, path)
-        changed = False
-        for entry in state['items'].values():
-            if entry.get('reserved_run') != run or entry.get('run') is not None:
-                continue
-            proposal = {**entry, 'run': run}
-            _require_run_source(root, proposal, state['task_id'])
-            entry['run'] = run
-            entry.pop('publication_ready', None)
-            entry['evidence']['prepared'] = {'run': run}
-            changed = True
-        if changed:
-            _save(file, state)
+    update = _PlanUpdate(root, path)
+    state = update.state
+    changed = False
+    update.focus([name for name, entry in state['items'].items() if entry.get('reserved_run') == run])
+    for entry in state['items'].values():
+        if entry.get('reserved_run') != run or entry.get('run') is not None:
+            continue
+        if entry.get('publication_ready'):
+            # The advancing plan publishes its own reservation after prepare returns.
+            continue
+        proposal = {**entry, 'run': run}
+        _require_run_source(root, proposal, state['task_id'])
+        entry['run'] = run
+        entry.pop('publication_ready', None)
+        entry['evidence']['prepared'] = {'run': run}
+        changed = True
+    if changed:
+        update.save()
 
 
 def _bind_candidate_set(entry: dict, result: dict) -> None:
@@ -832,17 +952,19 @@ def record_candidate_set(root: Path, choices: str, result: dict) -> None:
     path = _current_path(root)
     if path is None:
         return
-    file, _, _ = _load(root, path)
-    with c.file_lock(file):
-        file, state, _ = _load(root, path)
-        changed = False
-        for entry in state['items'].values():
-            if entry['source'].get('choices') != choices or entry.get('reserved_run') != result['run']:
-                continue
-            _bind_candidate_set(entry, result)
-            changed = True
-        if changed:
-            _save(file, state)
+    update = _PlanUpdate(root, path)
+    state = update.state
+    changed = False
+    update.focus([name for name, entry in state['items'].items() if entry.get('reserved_run') == result['run']])
+    for entry in state['items'].values():
+        if entry['source'].get('choices') != choices or entry.get('reserved_run') != result['run']:
+            continue
+        if entry.get('publication_ready'):
+            continue
+        _bind_candidate_set(entry, result)
+        changed = True
+    if changed:
+        update.save()
 
 
 def _recover_prepared(root: Path, entry: dict, task_id: str) -> None:
@@ -1027,7 +1149,8 @@ def _result_counts(root: Path, run: str, loaded) -> dict | None:
 
 
 def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
-         plan_answers: tuple[Path, dict] | None = None, collect_candidates: bool = False) -> bool:
+         plan_answers: tuple[Path, dict] | None = None, collect_candidates: bool = False,
+         queue: dict | None = None, outcomes: dict | None = None) -> bool:
     import production_operations as operations
     import production_execution as execution
     run, prepared, rows = entry['run'], loaded.prepared, loaded.rows
@@ -1065,6 +1188,23 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
 
     candidates = [row for row in rows if row['event'] == 'candidate']
     started = bool(events.intersection({'dispatch-claim', 'external-claim'}))
+    if outcomes is not None:
+        # This pass only observes the attempted call. Even a missing claim cannot
+        # send it a second time, and a pending result belongs to explicit recovery.
+        failure = outcomes[run]
+        if started:
+            entry['evidence']['execution'] = {'run': run}
+        if not started or _result_pending(loaded):
+            entry.update(phase='recovery', status='pending', current={
+                'reason': 'Inspect this execution and continue its existing claim before any further submission.',
+                'run': run, 'status': execution.status(root, run)})
+            if not started:
+                if failure is not None:
+                    raise failure
+                raise ValueError('No recorded claim for this execution. Inspect its run and operation log.')
+            return False
+        if failure is not None and not candidates and not collect_candidates:
+            raise failure
     external_terminal = (prepared['task']['execution'] == 'external' and started
                          and not execution.external_settlement_open(loaded))
     if external_terminal and not candidates and not collect_candidates:
@@ -1151,6 +1291,15 @@ def _run(root: Path, directory: Path, entry: dict, spec: dict, *, loaded,
                 return False
             records = (c.local(root, record['records_directory'], exists=False)
                        if record.get('records_directory') else directory / 'execution-records')
+            if queue is not None and prepared['task']['execution'] == 'dispatcher':
+                if run not in queue:
+                    path = production_work_execution.prepare_dispatch(root, records, answers, binding=record['binding'])
+                    if path is None:
+                        entry.update(phase='recovery', status='pending', current={
+                            'run': run, 'reason': 'This run already has a claim. Continue the recorded operation.'})
+                        return False
+                    queue[run] = path
+                return False
             result = production_work_execution.apply(root, records, answers, binding=record['binding'])
             if result.get('host_request'):
                 entry['host_request'] = result['host_request']
@@ -1425,7 +1574,8 @@ def _batch(root: Path, directory: Path, entry: dict, spec: dict, *,
 
 
 def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
-                   plan_answers: tuple[Path, dict] | None = None) -> bool:
+                   plan_answers: tuple[Path, dict] | None = None,
+                   queue: dict | None = None, outcomes: dict | None = None) -> bool:
     """Review child results independently, then compare the shared candidate set."""
     import production_operations as operations
     prepared_only = spec['result']['scope'] == 'prepared-input'
@@ -1433,11 +1583,16 @@ def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
     for name, child in entry['quantity_children'].items():
         if child['status'] == 'complete':
             continue
+        if outcomes is not None and child['run'] not in outcomes:
+            if child['phase'] != 'candidates-reviewed':
+                waiting.append((name, child))
+            continue
         target = directory / ('candidate-call-' + name)
         target.mkdir(parents=True, exist_ok=True)
         try:
             ready = _run(root, target, child, spec, loaded=operations.read_run(root, child['run']),
-                         plan_answers=plan_answers, collect_candidates=not prepared_only)
+                         plan_answers=plan_answers, collect_candidates=not prepared_only,
+                         queue=queue, outcomes=outcomes)
             child.pop('diagnostic', None)
         except (ValueError, OSError, KeyError, TypeError) as exc:
             child['status'] = 'blocked'
@@ -1481,7 +1636,32 @@ def _candidate_set(root: Path, directory: Path, entry: dict, spec: dict, *,
     return False
 
 
-def _finish(root: Path, state: dict, definition: dict) -> None:
+def _restore_finish(root: Path, path: str, state: dict, definition: dict, *,
+                    revision: str | None = None) -> bool:
+    """Recover a completed task without reopening production or repeating an effect."""
+    import work_ledger
+    if state['status'] == 'complete' or not all(e['status'] == 'complete' for e in state['items'].values()):
+        return False
+    task = _task(root, state['task_id'])
+    if task.get('production_plan') != path:
+        return False
+    finished = work_ledger.finished_plan(root, task, state)
+    if finished is None:
+        return False
+    for spec in definition['items']:
+        _verify_entry(root, state['items'][spec['name']], spec, state['task_id'])
+    if revision is not None:
+        work_ledger.restore_finished_task(root, path, state['task_id'], revision, finished)
+    scope = 'prepared-input' if all(spec['result']['scope'] == 'prepared-input'
+                                    for spec in definition['items']) else 'studio'
+    state.update(status='complete', verification={'ok': True, 'scope': scope})
+    state.pop('remaining_work', None)
+    state.pop('work_input', None)
+    state.pop('continuation_observation', None)
+    return True
+
+
+def _finish(root: Path, state: dict, definition: dict, expected: str) -> None:
     import work_ledger
     import validate_studio
     all_prepared = all(entry['status'] != 'blocked' and (entry.get('run') or entry['source'].get('kind') in {'imported', 'sheet'}
@@ -1564,8 +1744,7 @@ def _finish(root: Path, state: dict, definition: dict) -> None:
         state['remaining_work'] = {'steps': remaining, 'questions': [q for q in work.get('questions', []) if q['state'] == 'open'],
                                    'blocked_on': work.get('blocked_on')}
         return
-    work_ledger.finish_plan(root, state['task_id'], state['plan_id'],
-        {name: value['evidence'] for name, value in state['items'].items()}, state['verification'],
+    work_ledger.finish_plan(root, state, expected,
         run_finish=run_finishes[0] if len(run_finishes) == 1 else None)
     state['status'] = 'complete'
     state.pop('remaining_work', None)
@@ -1723,7 +1902,7 @@ def _verify_entry(root: Path, entry: dict, spec: dict, task_id: str | None = Non
     raise ValueError('Completed work lacks a formal result to verify.')
 
 
-def _observe_continuation(root: Path, state: dict) -> None:
+def _observe_continuation(root: Path, state: dict, *, items=()) -> None:
     """Compare current navigation and named editable owners without authorizing work.
 
     This bounded diagnostic does not reacquire media or the complete prepared
@@ -1767,7 +1946,8 @@ def _observe_continuation(root: Path, state: dict) -> None:
             observe(child, [*path, 'quantity_children', name])
 
     for name, entry in state['items'].items():
-        observe(entry, ['items', name])
+        if not items or name in items:
+            observe(entry, ['items', name])
     work_answer = (state.get('work_input') or {}).get('answer_file')
     acquire(work_answer)
     previous = state.get('continuation_observation') or {}
@@ -1777,6 +1957,7 @@ def _observe_continuation(root: Path, state: dict) -> None:
     comparable = not unavailable and not previous.get('unavailable')
     same = (signature == previous['signature']) if comparable and previous.get('signature') else None
     state['continuation_observation'] = {'signature': signature,
+        **({'observed_items': list(items)} if items else {}),
         'unchanged_since_previous': same, 'tracked_files': sorted(files), 'unavailable': unavailable,
         'meaning': ('The compared plan state and named editable owners have not changed since the previous advance. '
                     'Follow the current repair or answer before repeating the same attempt.' if same else
@@ -1787,7 +1968,8 @@ def _observe_continuation(root: Path, state: dict) -> None:
                  'Media, external files and provider state are checked independently by their operation owners.'}
 
 
-def _project(root: Path, path: str, state: dict, definition: dict, *, observation_current: bool = False) -> dict:
+def _project(root: Path, path: str, state: dict, definition: dict, *, observation_current: bool = False,
+             items=(), jobs: int = 1) -> dict:
     from production_report_view import present, diagnostic
     from operation_context import current
     operation = current()
@@ -1806,6 +1988,8 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
     def diagnostic_view(value: dict, pointer: str) -> dict:
         import sys
         shown = diagnostic(value)
+        if items and shown.get('plan') == path and shown.get('plan_continuation'):
+            shown = {**shown, 'plan_continuation': action(root, path, items=items, jobs=jobs)}
         owner = path + '#' + pointer
 
         def locate(item):
@@ -1829,6 +2013,12 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
 
     def current_view(entry: dict, number: int, name: str) -> dict:
         current = copy.deepcopy(entry['current'])
+        if items:
+            for key in ('next_action', 'refresh_action'):
+                old = current.get(key) or {}
+                if old.get('command') in {'advance', 'plan'} and path in old.get('argv', []):
+                    current[key] = action(root, path, command=old['command'], reason=old.get('reason'),
+                                          items=(name,), jobs=jobs)
         current['run'] = entry.get('run')
         if entry.get('source', {}).get('choices'):
             current['choices'] = entry['source']['choices']
@@ -1892,24 +2082,40 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
             current['reason'] = 'Resolve the failed compilation at its named input fields, check the current choices, then advance this plan.'
         return current
 
-    recovery = publication_recovery(root, path, state)
+    selected = {name: value for name, value in state['items'].items() if not items or name in items}
+    recovery = publication_recovery(root, path, {**state, 'items': selected})
     next_actions = recovery['next_actions']
+    continuation = action(root, path, items=items, jobs=jobs)
     result = {'ok': state['status'] not in {'blocked', 'verification-required'}, 'plan': path,
         'task_id': state['task_id'], 'state': state['status'],
         'next_action': ({**next_actions[0], **({'alternatives': next_actions[1:]} if len(next_actions) > 1 else {})}
-                        if next_actions else None if state['status'] == 'complete' else action(root, path))}
+                        if next_actions else None if state['status'] == 'complete' else continuation)}
+    if items:
+        result['selected_items'] = list(items)
+        result['other_items'] = [{'name': name, 'state': value['status'], 'phase': value['phase']}
+            for name, value in state['items'].items() if name not in selected]
+        if state['status'] == 'blocked':
+            result['ok'] = all(value['status'] != 'blocked' for value in selected.values())
+        if (result['other_items'] and all(value['status'] == 'complete' for value in selected.values())
+                and any(value['state'] != 'complete' for value in result['other_items'])):
+            result['next_action'] = None
+            result['required_action'] = ('Selected items are complete. Continue the unfinished items of this plan '
+                                         'with advance --item NAME.')
     if next_actions:
         result['required_action'] = 'Resolve the listed publication findings in their named inputs; check each changed input before continuing this plan.'
         result['blockers'] = [{key: value[key] for key in
             ('item', 'choices', 'code', 'phase', 'file', 'pointer', 'message', 'required_action', 'full_report') if key in value}
             for value in recovery['diagnostics']]
-        result['plan_continuation'] = action(root, path)
+        result['plan_continuation'] = continuation
     result.update(items=[], verification=copy.deepcopy(state.get('verification')))
     if state.get('continuation_observation'):
         result['continuation_observation'] = {**copy.deepcopy(state['continuation_observation']),
             'observed_now': observation_current}
-    for number, spec in enumerate(definition['items']):
-        entry = state['items'][spec['name']]
+    for spec in definition['items']:
+        if spec['name'] not in selected:
+            continue
+        number = len(result['items'])
+        entry = selected[spec['name']]
         shown = {'name': spec['name'], 'result': spec['result'], 'phase': entry['phase'],
                  'state': entry['status'], 'run': entry.get('run')}
         if entry.get('source'):
@@ -1927,6 +2133,10 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
                 '/items/' + spec['name'].replace('~', '~0').replace('/', '~1') + '/diagnostic')
         result['items'].append(shown)
     if state.get('remaining_work'):
+        # The remaining judgments belong to the whole task. Return to that
+        # owner only after every selected and unselected item is complete.
+        if items and all(item['status'] == 'complete' for item in state['items'].values()):
+            result['next_action'] = action(root, path)
         result['remaining_work'] = copy.deepcopy(state['remaining_work'])
         result['required_action'] = (
             'The requested number of candidates was not acquired. The selected result and actual counts are retained; '
@@ -1940,16 +2150,21 @@ def _project(root: Path, path: str, state: dict, definition: dict, *, observatio
 
 
 @read_context.operation
-def inspect(root: Path, path: str | None = None) -> dict:
+def inspect(root: Path, path: str | None = None, *, items=None) -> dict:
     path = path or _current_path(root)
     if path is None:
         return _request_template(root)
     _, state, definition = _load(root, path)
+    items = _selection(state, items)
+    if _restore_finish(root, path, state, definition):
+        return _project(root, path, state, definition, items=items)
     for spec in definition['items']:
+        if items and spec['name'] not in items:
+            continue
         entry = state['items'][spec['name']]
         if entry['status'] == 'complete':
             _verify_entry(root, entry, spec, state['task_id'])
-    return _project(root, path, state, definition)
+    return _project(root, path, state, definition, items=items)
 
 
 def _renew_answer(root: Path, directory: Path, entry: dict, key: str, draft: dict) -> None:
@@ -1960,7 +2175,7 @@ def _renew_answer(root: Path, directory: Path, entry: dict, key: str, draft: dic
     choices = copy.deepcopy(draft['choices'])
     if 'reason' in choices:
         choices['reason'] = ''
-    _save(filename, choices)
+    filename = _open_answer(filename, choices)
     record = {'file': _relative(root, filename), 'initial_sha256': c.content_id(choices),
         'binding': copy.deepcopy(draft.get('binding')), 'context': {
             name: copy.deepcopy(value) for name, value in draft.items() if name not in {'choices', 'binding'}}}
@@ -2038,7 +2253,7 @@ def _refresh_entry(root: Path, directory: Path, entry: dict, spec: dict, *, task
                 'run': run, 'input_sha256': loaded.prepared['input_sha256'],
                 'execution': loaded.prepared['task']['execution'],
                 'reason': 'The verified saved input is selected. Advance this plan to continue its commissioned result.',
-                'next_action': action(root, path)})
+                'next_action': action(root, path, items=(spec['name'],))})
             entry.pop('diagnostic', None)
             return
     record = entry['answers'].get('curation')
@@ -2067,24 +2282,32 @@ def _refresh_entry(root: Path, directory: Path, entry: dict, spec: dict, *, task
             return
         draft = production_work_execution.draft(root, entry['run'])
         before, after = copy.deepcopy(record['binding']), copy.deepcopy(draft['binding'])
-        # An unrelated authority event does not invalidate unchanged terms.
-        before.pop('authority', None)
-        after.pop('authority', None)
+        # An existing grant needs its exact terms. Adding a missing grant
+        # also needs the current predecessor for its conditional write.
+        if not before['missing_operations'] and not after['missing_operations']:
+            before.pop('authority', None)
+            after.pop('authority', None)
         if before != after:
             _renew_answer(root, directory, entry, 'execution', draft)
 
 
 @read_context.operation
-def refresh(root: Path, path: str) -> dict:
+def refresh(root: Path, path: str, *, items=None) -> dict:
     """Read current inputs and answer bindings without preparing or applying effects."""
-    file, initial, _ = _load(root, path)
-    if _task(root, initial['task_id']).get('production_plan') != path:
-        return inspect(root, path)
+    update = _PlanUpdate(root, path, items=items)
+    items = update.items
+    file, state, definition = update.file, update.state, update.definition
+    if _task(root, state['task_id']).get('production_plan') != path:
+        return inspect(root, path, items=items)
     from catalog_retrieval.runtime import using_pack_runtime
-    with using_pack_runtime(_runtime(initial['runtime'])), c.file_lock(file):
-        file, state, definition = _load(root, path)
-        _recover_draft_continuations(root, path, state)
+    if _restore_finish(root, path, state, definition, revision=update.expected):
+        update.save()
+        return _project(root, path, state, definition, items=items)
+    with using_pack_runtime(_runtime(state['runtime'])):
+        _recover_draft_continuations(root, path, state, items=items)
         for spec in definition['items']:
+            if items and spec['name'] not in items:
+                continue
             entry = state['items'][spec['name']]
             if entry['status'] == 'complete':
                 _verify_entry(root, entry, spec, state['task_id'])
@@ -2094,7 +2317,7 @@ def refresh(root: Path, path: str) -> dict:
                                    task_id=state['task_id'], path=path)
                 except (ValueError, OSError, KeyError, TypeError) as exc:
                     from cli_invocation import shown
-                    continuation = action(root, path)
+                    continuation = action(root, path, items=items)
                     entry['status'] = 'blocked'
                     entry['diagnostic'] = from_exception(exc, phase='work-plan',
                         file=entry['source'].get('choices') or path,
@@ -2112,32 +2335,45 @@ def refresh(root: Path, path: str) -> dict:
             state['status'] = 'blocked'
         elif state['status'] == 'blocked':
             state['status'] = 'active'
-        _save(file, state)
-        return _project(root, path, state, definition)
+        update.save()
+        return _project(root, path, state, definition, items=items)
 
 
 @read_context.operation
 def advance(root: Path, path: str | None = None, *, answer_file: str | None = None,
-            answer=_NO_ANSWER) -> dict:
+            answer=_NO_ANSWER, items=None, jobs: int = 1) -> dict:
     root = c._root(root)
+    if type(jobs) is not int or jobs < 1:
+        raise ValueError('Use a positive integer for --jobs.')
     if (answer_file is None) != (answer is _NO_ANSWER):
         raise ValueError('Use --answer-file and --answer-json together for one current pending answer.')
     if answer is not _NO_ANSWER and not isinstance(answer, dict):
         raise ValueError('The inline answer must be a complete JSON object; use the current answer_file as its contract.')
     path = path or _current_path(root)
     if path is None:
-        if answer_file is not None:
-            raise ValueError('There is no selected plan owning this answer; inspect or create its plan first.')
+        if answer_file is not None or items:
+            raise ValueError('There is no selected plan. Inspect or create its plan before selecting items or answers.')
         return _request_template(root)
-    file, initial, _ = _load(root, path)
+    update = _PlanUpdate(root, path, items=items)
+    items = update.items
+    file, state, definition = update.file, update.state, update.definition
     from catalog_retrieval.runtime import using_pack_runtime
-    with using_pack_runtime(_runtime(initial['runtime'])), c.file_lock(file):
-        file, state, definition = _load(root, path)
+    if _restore_finish(root, path, state, definition, revision=update.expected):
+        update.save()
+        return _project(root, path, state, definition, items=items)
+    with using_pack_runtime(_runtime(state['runtime'])):
         if answer_file is not None:
             pending = set()
+            records = {}
+
+            def remember(owner):
+                for record in owner.get('answers', {}).values():
+                    records[record['file']] = record
+
             def current_answers(item):
                 if item.get('status') == 'complete':
                     return
+                remember(item)
                 current = item.get('current') or {}
                 if current.get('answer_file'):
                     pending.add(current['answer_file'])
@@ -2145,9 +2381,11 @@ def advance(root: Path, path: str | None = None, *, answer_file: str | None = No
                     current_answers(panel)
                 for child in (item.get('quantity_children') or {}).values():
                     current_answers(child)
-            for item in state['items'].values():
-                current_answers(item)
-            if state.get('status') == 'work-required' and (state.get('work_input') or {}).get('answer_file'):
+            remember(state)
+            for name, item in state['items'].items():
+                if not items or name in items:
+                    current_answers(item)
+            if not items and state.get('status') == 'work-required' and (state.get('work_input') or {}).get('answer_file'):
                 pending.add(state['work_input']['answer_file'])
             if state.get('status') == 'complete' or answer_file not in pending:
                 raise ValueError('The selected file is not a current pending answer of this plan. '
@@ -2155,50 +2393,76 @@ def advance(root: Path, path: str | None = None, *, answer_file: str | None = No
             if _task(root, state['task_id']).get('production_plan') != path:
                 raise ValueError('This historical plan belongs to earlier work. Continue the current task\'s bound plan.')
             target = c.local(root, answer_file)
-            with c.file_lock(target):
-                _save(target, answer)
+            record = records.get(answer_file)
+            before = (record.get('observed_sha256', record['initial_sha256']) if record is not None
+                      else c.content_id(c.load(target)))
+            with task_update(root):
+                update.check()
+                current = c.content_id(c.load(target))
+                if current != c.content_id(answer):
+                    if current != before:
+                        raise ProductionError('INPUT_CONSISTENCY_ERROR',
+                            'The pending answer changed since the plan last read it. The saved answer is retained.',
+                            phase='work-plan', file=answer_file, next_action=action(root, path, command='plan', items=items),
+                            required_action='Inspect the saved answer and edit it in place if needed. '
+                                'Continue with advance without inline answer arguments.')
+                    _save(target, answer)
         if state['status'] == 'complete':
             for spec in definition['items']:
+                if items and spec['name'] not in items:
+                    continue
                 _verify_entry(root, state['items'][spec['name']], spec, state['task_id'])
-            return _project(root, path, state, definition)
+            return _project(root, path, state, definition, items=items)
         if _task(root, state['task_id']).get('production_plan') != path:
             raise ValueError('This historical plan belongs to earlier work. Continue the current task\'s bound plan.')
-        _recover_draft_continuations(root, path, state)
-        for spec in definition['items']:
+        _recover_draft_continuations(root, path, state, items=items)
+        queue = {} if jobs > 1 else None
+
+        def progress(spec, *, outcomes=None):
+            if items and spec['name'] not in items:
+                return
             entry = state['items'][spec['name']]
             if entry['status'] == 'complete':
-                continue
+                return
             if any(state['items'][name]['status'] != 'complete' for name in spec['after']):
                 entry.update(phase='dependency', status='pending', current={'waiting_for': spec['after']})
-                continue
+                return
             directory = file.parent / spec['name']
             directory.mkdir(parents=True, exist_ok=True)
             try:
-                _new_source(root, directory, entry, spec, state['task_id'], plan_items=state['items'])
+                if outcomes is None:
+                    with timed_stage('plan-source', sync_at_exit=False):
+                        _new_source(root, directory, entry, spec, state['task_id'], plan_items=state['items'])
                 if 'batch' in entry['source']:
                     _batch(root, directory, entry, spec, plan_answers=(file.parent, state))
                 elif entry['source'].get('kind') in {'imported', 'sheet'}:
                     _curate(root, directory, entry, entry['source'], spec['result'])
                 else:
-                    _recover_prepared(root, entry, state['task_id'])
+                    if outcomes is None:
+                        _recover_prepared(root, entry, state['task_id'])
                     if entry.get('run') is None:
-                        ready = _input(root, directory, entry, spec, advance=True, task_id=state['task_id'])
-                        _save(file, state)
+                        with timed_stage('plan-input', sync_at_exit=False):
+                            ready = _input(root, directory, entry, spec, advance=True, task_id=state['task_id'])
+                        update.save()
                         if not ready:
-                            continue
+                            return
                         _publish(root, entry)
-                        _save(file, state)
+                        update.save()
                     if entry.get('quantity_children'):
-                        _candidate_set(root, directory, entry, spec, plan_answers=(file.parent, state))
+                        _candidate_set(root, directory, entry, spec, plan_answers=(file.parent, state),
+                                       queue=queue, outcomes=outcomes)
                     else:
                         loaded = _require_run_source(root, entry, state['task_id'])
-                        _run(root, directory, entry, spec, loaded=loaded, plan_answers=(file.parent, state))
+                        _run(root, directory, entry, spec, loaded=loaded, plan_answers=(file.parent, state),
+                             queue=queue, outcomes=outcomes)
                 entry.pop('diagnostic', None)
+            except _PlanChanged:
+                raise
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 from production_diagnostics import CompilationError
                 from cli_invocation import shown
                 entry['status'] = 'blocked'
-                continuation = action(root, path)
+                continuation = action(root, path, items=items, jobs=jobs)
                 owner_file = ((entry.get('current') or {}).get('answer_file')
                               or entry.get('source', {}).get('choices') or path)
                 entry['diagnostic'] = from_exception(exc, phase='work-plan',
@@ -2221,14 +2485,35 @@ def advance(root: Path, path: str | None = None, *, answer_file: str | None = No
                         'check the current choices, then advance this plan.')
                     if entry['diagnostic'].get('file') is None:
                         entry['diagnostic']['file'] = owner_file
-                entry['current']['refresh_action'] = action(root, path, command='plan',
+                entry['current']['refresh_action'] = action(root, path, command='plan', items=items,
                     reason='Refresh changed current judgments while retaining the previous answer and effects.')
-            _save(file, state)
-        _finish(root, state, definition)
+            update.save()
+
+        for spec in definition['items']:
+            progress(spec)
+
+        if queue:
+            import production_work_execution
+            # Only the execution boundary runs in parallel. The plan owner
+            # serializes authored decisions, publications, reviews and placement.
+            update.check()
+            with timed_stage('plan-dispatch', sync_at_exit=False):
+                outcomes = production_work_execution.dispatch_many(root, queue, jobs)
+            with read_context.public_call(fresh=True):
+                for spec in definition['items']:
+                    entry = state['items'][spec['name']]
+                    runs = ([child['run'] for child in entry['quantity_children'].values()]
+                            if entry.get('quantity_children') else [entry.get('run')])
+                    if any(run in outcomes for run in runs):
+                        progress(spec, outcomes=outcomes)
+        with timed_stage('plan-verification', sync_at_exit=False):
+            _finish(root, state, definition, update.expected)
         if state['status'] != 'complete' and any(entry['status'] == 'blocked' for entry in state['items'].values()):
             state['status'] = 'blocked'
         elif state['status'] == 'blocked':
             state['status'] = 'active'
-        _observe_continuation(root, state)
-        _save(file, state)
-        return _project(root, path, state, definition, observation_current=True)
+        with timed_stage('plan-observation', sync_at_exit=False):
+            _observe_continuation(root, state, items=items)
+        with timed_stage('plan-publication', sync_at_exit=False):
+            update.save()
+        return _project(root, path, state, definition, observation_current=True, items=items, jobs=jobs)

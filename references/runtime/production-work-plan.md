@@ -28,7 +28,9 @@ or opening new inputs.
 
 | Requested work | Plan source |
 | --- | --- |
-| Continue unfinished authoring | The current plan and its exact `choices`; keep its authored content and pending answers. |
+| Continue unfinished authoring | The current plan and its exact `choices`. Keep its authored content and pending answers. |
+| Resume or revise one picture | Inspect the saved plan with `plan --item NAME`, edit its current files and continue with `advance --item NAME`. |
+| Keep an existing item and try another request | [Add a named item](#create-several-distinct-images) to the unfinished commission. Include `--from-run RUN` to retain a saved input. |
 | Start an independent commission | Its actual `request`, with the route and result scope it needs. |
 | Create a new scene or revision from saved work | Its new `request` and the actual `from_run`, using `amend` or `compose` at the scope below. |
 | Select, deliver or adopt an existing result | Its `run` and applicable `candidate`, with the requested result scope. |
@@ -256,6 +258,17 @@ python scripts/production_workflow.py advance --root STUDIO --file work/plans/PL
 small unanswered `work/plan-request.json` and returns its concrete `plan`
 action. Select its source and actual result before following that action.
 
+Use `--item NAME` on either command for one item, repeating it for a subset.
+Omit it to cover the whole plan. A targeted update can keep a concurrent
+edit to another item. If a selected item, dependency or shared decision
+changed, inspect the saved decision before continuing. The newer saved
+result is preserved.
+If the task finished but its plan still looks active after an interruption,
+use the saved plan path above. The runtime checks the finished task against
+the recorded results and repairs the incomplete display. A mismatch requires
+inspection of the named plan and work journal. Recovery of a finished plan
+uses the existing results without submitting another request.
+
 With an existing plan file, `plan` reads the current editable input again and
 refreshes its authoring stage, selected scope, diagnostics and actions. The
 original request and plan definition remain unchanged; current choices own
@@ -286,7 +299,11 @@ Each item also reports its exact `source`. While a judgment remains open,
 run. `previous_sources` retains earlier input branches for explicit inspection;
 they never become the next operation merely because their files are newer.
 
-The report describes the whole requested result. `needs-input` names the
+The report's `state` describes the whole plan. With `--item`, `selected_items`
+names the requested subset, `items` details its work and `other_items`
+summarizes the rest. A selected item can succeed while another is blocked.
+When the subset is complete, select the next unfinished item explicitly.
+`needs-input` names the
 current authored judgment, `pending` names a dependency or existing external
 operation, and `blocked` names an actual inconsistency with its repair. A
 `complete` plan has verified results and a closed owning work task. Existing
@@ -372,9 +389,10 @@ Production-owned candidates retain their Production run and candidate source.
 
 ## Create several distinct images
 
-For separate commissioned images, give each image a named item with its own
-editable source, exact request, output and review. Choose the declaration that
-matches the actual work:
+For separate commissioned images, give each picture a named item with its own
+editable source, exact request, output and review. Use letters, numbers,
+hyphens and underscores. Names must also be distinct ignoring case and avoid
+reserved device names. Choose the declaration that matches the work.
 
 | Declaration | What it controls |
 | --- | --- |
@@ -471,14 +489,64 @@ number and the actual interface contract determine calls and output counts.
 An optional `after` array contains item names whose completed results are
 actual dependencies. Missing dependencies and cycles are rejected. A shared
 character does not by itself require serial execution; a selected reference
-that must first be generated does. When the user reconsiders one result, open
-that exact item's retained run or choices under the revision procedure below.
-Do not replace other images or infer approval for an unrequested regeneration.
+that must first be generated does. Selecting only a dependent item leaves it
+waiting until its prerequisite finishes.
+
+### Add a character or try another version
+
+Use `items` from the outset when the commission already names several
+pictures. To add an independent request to the active task's unfinished plan,
+keep its goal and give the new item its own request. If local delivery is
+requested, give each item a distinct delivery path. When independent work
+or verification remains, adding an item preserves the earlier findings and
+checks the expanded set at completion. For a plan interrupted as the last
+item finished, use the saved plan action to settle its completion first.
+For example, continue one character's draft while adding another portrait.
+
+```bash
+python scripts/production_workflow.py plan --root STUDIO --add-item pilot --request-file pilot.txt --route prompt-only --scope save
+python scripts/production_workflow.py advance --root STUDIO --item pilot
+```
+
+To keep a saved image input and try a second expression, supply the new request
+and the original run. Use `compose` instead of `amend` to reconsider the
+whole depiction. The original item and its answers stay available.
+
+```bash
+python scripts/production_workflow.py plan --root STUDIO --add-item smile --from-run RUN --operation amend --request-file smile.txt --scope delivery-only
+```
+
+Use `--file work/plans/PLAN/plan.json` for the exact saved plan. Repeating
+the same declaration under the same name returns that item. A changed
+declaration needs its own name. To edit an unfinished item in place, resume
+its actual [editable inputs](#author-and-revise-inputs).
+
+### Run independent requests together
+
+For two characters each shown at work and at rest, declare four items.
+Three candidates per item gives twelve candidates. For a dispatcher,
+set each item's `authoring.generation.count` in its choices. With execution
+decisions complete, this command advances just the two work scenes and
+allows two simultaneous dispatcher calls.
+
+```bash
+python scripts/production_workflow.py advance --root STUDIO --item pilot-work --item cook-work --jobs 2
+```
+
+`--jobs N` limits concurrent submissions to a positive number, default 1.
+It covers independent dispatcher runs including calls split by provider
+capacity. It leaves candidate counts, approvals and per-run claims intact.
+External host requests, recovery, review and adoption follow their own
+actions. If a call fails, inspect that item's recorded run and recover any
+existing claim. Keep the successful results. A new submission needs its own
+authorization.
 
 ## Revise the result or items
 
-When the same open commission needs a different `result.scope` or set of
-`items`, open a work revision and bind a new plan. This covers correcting an
+To change an existing `result.scope`, replace or remove declared items, or
+revise their dependencies, open a work revision and bind a new plan.
+An independent addition can use [`--add-item`](#add-a-character-or-try-another-version)
+instead. A work revision covers correcting an
 input-only plan when image delivery was commissioned, or separating distinct
 images that were declared as one item. The saved plan definition remains the
 record of its earlier selection. A content edit within an existing item follows
@@ -788,6 +856,9 @@ Each ready item can progress while another awaits a judgment or external result.
 
 ## Finish and recover work
 
+For a multi-item plan, use `advance` to finish the commission. One run's
+completion covers only its own result. The plan checks all items together.
+
 Formal result records satisfy their explicitly bound work steps. After the
 commissioned results exist, the plan records the verification scope. A plan
 whose items all request `prepared-input` verifies each saved publication, the
@@ -824,6 +895,7 @@ its task closes.
 batch state and every panel's current answer bytes with the preceding `advance`,
 together with each selected source, run, candidate, phase, state and recorded
 evidence, the current work-step answer, remaining work and verification findings.
+With `--item`, `observed_items` lists the items covered by this observation.
 `unchanged_since_previous` is unknown
 when that comparison lacks readable inputs. `observed_now` distinguishes a new
 observation from one retained in a later inspection. An unchanged comparison
@@ -851,7 +923,7 @@ do not score creative quality or replace review.
 The request schema is
 [`production-work-request.schema.json`](../../schemas/authoring/production-work-request.schema.json).
 `plan --help` and `advance --help` describe the same entry surface. The
-runtime owners are `scripts/production_work_plan.py`,
+runtime owners are `scripts/production_work_plan.py`, `scripts/production_plan_items.py`,
 `scripts/production_work_execution.py`, `scripts/production_work_review.py`
 and `scripts/production_curation.py`. Their local fixtures exercise partial
 effects, changed authority, retained results and condition-specific failures.

@@ -473,16 +473,28 @@ failed flush preserves the unregistered stage. Checks consume the same
 compiled values and encoding constraints without syncing disposable stage
 contents or writing final documents that would be immediately discarded.
 
-Retain owner-scoped exclusion where several existing mutable files form one
-read-modify-write operation, such as a character's acceptance journal or the
-open work task. The domain initializes its meaningful data and locks that real
-file with `execution_contract.file_lock`. The replacement is locked before
+Work tasks and plans share a short SQLite writer in `work/progress.sqlite3`.
+An editor compares its acquired plan with the current file inside the write
+transaction. Identical results require no replacement. A targeted update
+can retain a concurrent edit to another item when the selected items, their
+dependencies and shared plan data still match its acquired revision. A
+conflicting update keeps the saved decisions and returns the inspection
+action. Read the current plan before choosing again. Release the writer before preparing a run,
+calling a service or verifying the results of a plan. The work database keeps
+one completion per task and plan. The append-only work journal records the
+exact result digest. If publication stops after this event, verify the saved
+items and repair the task, completion index and plan from the same event.
+A SQLite rollback cannot undo a published file or a journal append.
+
+Other mutable owners, such as a character's acceptance journal, can cover
+several files in one update. The domain initializes its data and locks the
+owning file with `execution_contract.file_lock`. The replacement is locked before
 publication, and waiters verify that their acquired file identity still belongs
 to the path. POSIX carries the lock through its replacing rename. Windows opens
 the replacement with delete access and renames its open handle with
 `FileRenameInfoEx`, retaining the new file's byte-range lock. Nested updates use
-the same owner. Custom private writers retain the replacement lock before their
-rename. State which files the owner protects, and keep unrelated characters,
+the same owner. A successful rename transfers ownership to the new file. A failed
+rename leaves the original owner available for retry. State which files the owner protects, and keep unrelated characters,
 read-only inspection and immutable publication outside that scope.
 A display refresh owns derived files, not permission or the authoritative
 record. Nested mutations mark affected views; the outer operation publishes
@@ -513,6 +525,13 @@ not authorize another submission. New authored work can reuse creative input
 without inheriting a claim, a result review or exact-request authorization.
 An existing grant remains subject to its actual scope rather than being
 discarded or broadened merely because the agent changed an input file.
+
+Apply shared authority changes in order. Only independent dispatcher runs
+with completed execution decisions can share the parallel submission step.
+Each worker uses the normal execution command in its own process, with its
+own run, claim checks and operation log. Reacquire the recorded results by
+run before presenting the next judgment. Completion order cannot identify
+the intended item. Preserve successful siblings when one call fails.
 
 Keep an operation's completion tied to the result and scope it established.
 Later authorized use of its retained artifact records its own decision while

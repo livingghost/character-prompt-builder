@@ -90,7 +90,7 @@ def summary(root: Path, report: dict, *, run: str | None = None,
     for number, original in enumerate(report.get('runs', [])):
         item = fields(original, ('run', 'task_id', 'integrity', 'preparation', 'readiness',
             'submission', 'send_started', 'effects', 'capture', 'registration', 'review',
-            'task_disposition', 'candidates', 'selection_ready', 'settlement_open',
+            'task_disposition', 'candidates', 'candidate_images', 'selection_ready', 'settlement_open',
             'execution', 'journal', 'logs_action', 'authentication', 'recording', 'host_lookup', 'output_counts',
             'provider_output_ids', 'output_seed_records', 'unresolved_response_identities'))
         item['next_action'] = action_view(original.get('next_action'), pointer='/runs/' + str(number) + '/next_action')
@@ -104,7 +104,7 @@ def summary(root: Path, report: dict, *, run: str | None = None,
         if isinstance(item.get('recording'), dict) and 'outputs' in item['recording']:
             collection(item['recording'], 'outputs', original['recording']['outputs'],
                 pointer='/runs/' + str(number) + '/recording/outputs')
-        for name in ('diagnostics', 'readiness_diagnostics', 'capture_diagnostics',
+        for name in ('diagnostics', 'readiness_diagnostics', 'capture_diagnostics', 'candidate_image_diagnostics',
                      'freshness_diagnostics', 'freshness_notices', 'selection_diagnostics'):
             if name in original:
                 item[name] = diagnostics(original[name])

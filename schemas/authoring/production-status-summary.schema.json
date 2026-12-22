@@ -36,7 +36,10 @@
           ]},
           "logs_action": {"$ref": "authoring/production-status.schema.json#/$defs/logs_action"},
           "next_action": {"$ref": "#/$defs/next_action"},
-          "details_action": {"$ref": "authoring/production-status.schema.json#/$defs/next_action"}
+          "details_action": {"$ref": "authoring/production-status.schema.json#/$defs/next_action"},
+          "candidate_images": {"type": "array",
+            "items": {"$ref": "authoring/production-status.schema.json#/$defs/candidate_images"}},
+          "candidate_image_diagnostics": {"type": "array", "items": {"type": "object"}}
         },
         "required": ["run", "integrity", "logs_action", "next_action", "details_action"]
       }

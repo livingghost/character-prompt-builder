@@ -725,7 +725,10 @@ independent evaluation is a separate task when that evidence is needed.
 
 Apply identity and treatment at their declared scopes through
 [design and representation](render-contract.md#represent-the-selected-design).
-A design source need not fix the rendering, pose or background. Conversely,
+A design source need not fix the rendering, pose or background. This permission
+leaves those choices open; it does not exclude them from the source or picture.
+Absence from an example, ownership category or capability list is not an
+exclusion instruction. Conversely,
 selecting a new treatment does not authorize a different person or object.
 Resolve which source defines the subject, which defines its representation
 here, and how required distinctions survive that representation. A specific
@@ -837,6 +840,9 @@ the picture together through [the character definition](#establish-the-character
 An explicit setting, object or explanatory commission retains its own scope.
 
 Build a coherent working understanding before translating it into a prompt.
+Write the first draft for this commission. Describe what the chosen moment
+looks like and how its parts fit together. Keep the reasons for those choices
+in the existing source or task direction.
 Identity, physique, clothing, activity and circumstances can establish that
 understanding while only part appears in one image. Keep the complete relevant
 facts at their source. The depiction owns the selected moment, encounter and
@@ -893,13 +899,14 @@ different hierarchy. A descriptive target uses connected sentences to carry
 the same priorities and relationships. It can be chosen for the first image,
 including a multi-character interaction. Unselected rendering remains open.
 
-Read the complete input as the picture it asks the model to make. Compare its
-visible scale, emphasis, expression and relationships with the commission and
-proposed encounter. Revise the responsible construction when they differ. A
-model can resolve incidental details within this picture. Requested precision
-and adopted facts retain their owners even when the selected target cannot
-express them fully. Keep useful reasoning in the existing source or task
-direction; a separate planning artifact or approval gate is unnecessary.
+Read the draft with its actual attachments as one picture. Compare its visible
+scale, emphasis, expression and relationships with the commission and proposed
+encounter. For an action, picture how the pose and surroundings support it.
+If the draft lists requirements but leaves the action unclear, revise the
+depiction or wording that causes the gap. The [worked depictions](#worked-depictions)
+show how this judgment applies to different briefs. The model can resolve
+incidental details within the picture. Requested precision and adopted facts
+retain their owners even when the selected target cannot express them fully.
 
 After generation, assess the image at its intended viewing size. First judge
 what holds attention and whether the character's requested appeal or action
@@ -914,6 +921,18 @@ requests. This sequence is the author's ordinary work throughout the dialogue.
 ### Worked depictions
 
 These are independent synthetic examples of authoring choices, not templates.
+
+**Action and support.** A brief asks for a courier folding an umbrella
+beneath a bicycle shelter. One possible draft follows.
+
+> A courier leans forward beneath a bicycle shelter, folding a rain-dark
+> umbrella. Both hands gather the wet fabric while a delivery bag rests
+> against one leg. Bicycles crowd the shelter. Rain darkens the pavement
+> beyond the dry strip around the courier.
+
+Read the pose back from the draft. The resting bag leaves both hands free
+to fold the umbrella. The dry strip makes the shelter's contribution visible.
+The brief leaves the bag and the arrangement of the bicycles open.
 
 **Appearance to language.** Suppose an authoring photograph shows an amber
 glass perfume bottle, a ribbed stopper, a narrow cream label and an illuminated

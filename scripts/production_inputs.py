@@ -19,6 +19,7 @@ import execution_routes
 from input_evidence import InputEvidence
 import route_reading
 import production_input_adapters as adapters
+from authoring_work import expand_basis, stored_basis
 import production_authoring as authoring
 import production_authoring_work as authoring_work
 import production_edit_inputs
@@ -1298,7 +1299,8 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             if captured is not None:
                 retained_identity = captured.identity_sources()
             else:
-                original_basis = reader.json(reader.select(task['work_basis'])) if task.get('work_basis') else None
+                original_basis = (expand_basis(reader.json(reader.select(task['work_basis'])))
+                                  if task.get('work_basis') else None)
                 retained_identity = _current_identity_sources(task, None, original_basis, reader)
         choices['authoring'] = authoring.draft(root, task, reader, saved=saved, initial=initial,
             captured=captured, retained_prefix=out_dir + '/retained' if captured is not None else None)
@@ -1367,7 +1369,7 @@ def draft_inputs(root: Path, task_path: str | None, out_dir: str, *, from_run: s
             route=route, artifact=artifact, execution=execution, features=features, change_scope=change_scope,
             retained_task=source_task)
         _mark_identity_owners(work_basis, retained_owners)
-        retained_files['work-basis.json'] = c.encoded(work_basis)
+        retained_files['work-basis.json'] = c.encoded(stored_basis(work_basis))
         imported, selected_image = authoring.select_upscale(root, choices['authoring'], out_dir,
             source_image=source_image, scale=scale, purpose=purpose)
         if source_task is not None and purpose is not None:
@@ -1520,7 +1522,7 @@ def _saved_work_basis(captured) -> dict | None:
     if captured is None:
         return None
     selected = captured.prepared['task'].get('work_basis')
-    return c.decode(captured.bytes(selected)) if selected is not None else None
+    return expand_basis(c.decode(captured.bytes(selected))) if selected is not None else None
 
 
 def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str,
@@ -1541,7 +1543,7 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
     def read(path):
         return files[path[len(prefix):]] if path.startswith(prefix) and path[len(prefix):] in files else reader.read(reader.select(path))
     if prior_basis is None and task.get('work_basis') is not None:
-        prior_basis = c.decode(read(task['work_basis']))
+        prior_basis = expand_basis(c.decode(read(task['work_basis'])))
     resolved = copy.deepcopy(choices)
     if editable:
         editable_reader = copy.copy(reader)
@@ -1566,7 +1568,6 @@ def _begin_work(root: Path, task: dict, choices: dict, files: dict, out_dir: str
         choices['authoring_stage'] = selected_stage
     choices, selected_files, request = authoring_work.project(basis, choices, out_dir)
     files.update(selected_files)
-    files['work-basis.json'] = c.encoded(basis)
     task = _chosen_task(task, choices)
     return task, choices, basis, request
 
@@ -1717,7 +1718,7 @@ def _draft_candidate(root: Path, candidate: dict, out_dir: str, *, task_id: str 
     choices['authoring']['delivery'] = selected_delivery
     choices['authoring']['documents'] = selected_documents
     _mark_identity_owners(work_basis, owners)
-    files['work-basis.json'] = c.encoded(work_basis)
+    files['work-basis.json'] = c.encoded(stored_basis(work_basis))
     _select_target(choices, model=model, service=service)
     imported, selected_image = authoring.select_upscale(root, choices['authoring'], out_dir,
         source_image=source_image, scale=scale, purpose=purpose)
@@ -2084,7 +2085,7 @@ def _retained_identity_sources(root: Path, task: dict, choices_path: str, reader
     context = c.decode(raw)
     from production_saved_inputs import identity_context
     context = identity_context(root, context)
-    basis = reader.json(reader.select(context['authoring_work']['basis']))
+    basis = expand_basis(reader.json(reader.select(context['authoring_work']['basis'])))
     current = InputEvidence(root, named_roots=reader.named_roots, read_source=reader.read_source,
         retained_snapshots=copy.deepcopy(reader.retained_snapshots), derived_inputs=dict(reader.derived_inputs))
     proposed = _current_identity_sources(task, choices, basis, current)
@@ -2171,7 +2172,7 @@ def _load_editable(root: Path, choices_path: str, reader: InputEvidence, *, regi
         raise ValueError('the authoring work identifies a different actual candidate')
     basis_path = c.local(root, work['basis'])
     basis_raw = c.read(basis_path)
-    basis = c.decode(basis_raw)
+    basis = expand_basis(c.decode(basis_raw))
     current_basis = (basis if any(row['field'] == 'authoring.documents.production_spec' for row in gaps)
                      else authoring_work.bind_task_subjects(basis, choices))
     projected, selected_files, _ = authoring_work.project(current_basis, selected, folder)
@@ -2203,7 +2204,7 @@ def _load_editable(root: Path, choices_path: str, reader: InputEvidence, *, regi
     if register and current_basis != basis:
         if c.read(basis_path) != basis_raw:
             raise ValueError('authoring applications changed while acquiring the task subject definition')
-        basis_raw = c.encoded(current_basis)
+        basis_raw = c.encoded(stored_basis(current_basis))
         c.atomic(basis_path, basis_raw, replace=True)
     reader.read({'path': work['basis'], 'sha256': c.digest(basis_raw)})
     gaps.extend(authoring_work.projection_diagnostics(current_basis, choices, root=root,
@@ -2288,14 +2289,17 @@ def authoring_view(root: Path, choices_path: str, *, register: bool = False,
                    runtime_arguments: dict | None = None, runtime_sources: dict | None = None) -> dict:
     """Expose the actual editable revision, including its unfinished choices."""
     reader=InputEvidence(root,named_roots={'@skill':ROOT})
-    choices,ref,locations,gaps,current_basis=_load_editable(root,choices_path,reader,register=register)
+    from operation_context import stage as timed_stage
+    with timed_stage('editable-input', sync_at_exit=False):
+        choices,ref,locations,gaps,current_basis=_load_editable(root,choices_path,reader,register=register)
     if runtime_arguments is None:
         # A prepared producer supplies a runtime only for the exact acquired
         # editable source, including every authored file in this reference.
         runtime_arguments = (runtime_sources or {}).get(c.content_id(ref))
     with adapters.using_runtime(runtime_arguments):
-        base,origin,saved,task_path,from_run=_authoring_source(root,choices_path,reader,choices,
-            task_path=task_path,from_run=from_run,read_run=read_run)
+        with timed_stage('authoring-source', sync_at_exit=False):
+            base,origin,saved,task_path,from_run=_authoring_source(root,choices_path,reader,choices,
+                task_path=task_path,from_run=from_run,read_run=read_run)
         if saved is not None:
             with _captured_inputs(root, saved, read_run=read_run) as captured:
                 captured.bind(reader)

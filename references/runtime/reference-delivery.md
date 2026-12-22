@@ -13,6 +13,11 @@ Retrieve applicable production knowledge and inspect each selected source
 before using it. Choose images with the identity, clothing, physique,
 finish or other evidence the current request actually needs. Establish each source's selected contribution, authority and useful coverage
 for this request. Resolve its limits in the source applications.
+Absence from an ownership category, capability list or example is not a
+reason to exclude that property from the image or its reference. A capability
+query lists supported controls, not attributes that must be suppressed. An
+unselected property leaves the target open; only a specific conflict or
+intended target change supports a source-transfer exclusion.
 A rejected result or an earlier difference image remains comparison evidence
 unless its useful contribution is deliberately selected for the next input.
 Recency alone supplies neither suitability nor a reason to discard a valid
@@ -105,7 +110,14 @@ that choice with the actual artifact's technical capabilities. For example,
 independently. Choosing pose alone leaves camera and crop with the depiction's
 owner. The short `RECORD_ID=INFLUENCE` form selects the whole influence; use it
 when that entire contribution is intended. The available capability list is
-not a checklist to expand into every reference role.
+not a checklist to expand into every reference role. The available capability
+list is not an exclusion list. A property's absence from the list is not a
+reason to put that property in `must_not_control`, `do_not_transfer`, negative
+text or an instruction such as "exclude its rendering". Without a selected
+treatment, the combined input may leave rendering open to the supplied media
+and model; that needs neither an exclusion nor a replacement style description.
+Record an exclusion for an independently intended target change or actual
+conflict, not from the inventory's silence.
 
 `control_expressions` optionally maps a selected capability to the target's
 actual wording. The selected capability remains the authority boundary; its
@@ -266,8 +278,11 @@ identifying "Mira's approved coat" can stay with the source. Write "the green
 coat on the left of Image 1" when that is how the model can identify it.
 A `must_not_control` marker inserts the exception text literally. A limit on
 one source's influence only calls for an exclusion in the picture when that
-exclusion is independently intended. Check the expanded wording in each
-channel, including the integrated prompt when it is the delivered one.
+exclusion is independently intended. An inventory or capability query that
+does not name a property supplies no such intention; do not exclude the
+property from the reference or picture for that reason. Check the expanded
+wording in each channel, including the integrated prompt when it is the
+delivered one.
 
 | Marker field | Delivered value |
 | --- | --- |

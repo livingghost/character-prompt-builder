@@ -41,6 +41,119 @@ def assert_same_action(test, actual, expected):
                             (actual_part, expected_part))
 
 
+class PlanAdditionCases(unittest.TestCase):
+    def setUp(self):
+        import studio_workspace
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        studio_workspace.init(self.root, 'more-items', 'Synthetic character commission')
+        f.write(self.root / 'first.txt', 'A woolly courier opens a parcel.')
+        f.write(self.root / 'second.txt', 'A tall brass clockmaker studies a gear.')
+        self.request = {'source': {'request': 'second.txt', 'route': 'prompt-only'}, 'result': {'scope': 'save'}}
+        self.plan = plans.create(self.root, request={
+            'source': {'request': 'first.txt', 'route': 'prompt-only'}, 'result': {'scope': 'save'}})['plan']
+        self.path = self.root / self.plan
+
+    def test_public_item_addition_resumes_only_the_new_character_and_can_be_retried(self):
+        import sys
+        first = plans.advance(self.root, self.plan)['items'][0]
+        before = c.load(self.path)['items']['item-1']
+        originals = {f: f.read_bytes() for f in self.path.parent.rglob('*') if f.is_file() and f != self.path}
+        argv = [sys.executable, str(plans.SCRIPT), 'plan', '--root', str(self.root), '--file', self.plan,
+                '--add-item', 'clockmaker', '--request-file', 'second.txt', '--route', 'prompt-only', '--scope', 'save']
+
+        def invoke(command):
+            proc = subprocess.run(command, cwd=self.root, capture_output=True, timeout=45)
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout[:2000])
+            return json.loads(proc.stdout)
+
+        added = invoke(argv)
+        self.assertEqual([i['name'] for i in added['items']], ['clockmaker'])
+        second = invoke(added['next_action']['argv'])['items'][0]
+        self.assertEqual(second['name'], 'clockmaker')
+        self.assertNotEqual(first['current']['choices'], second['current']['choices'])
+        self.assertEqual(second['current']['stage'], 'definition')
+        after = self.path.read_bytes()
+        self.assertEqual(invoke(argv)['items'][0]['current']['choices'], second['current']['choices'])
+        self.assertEqual(self.path.read_bytes(), after)
+        self.assertEqual(c.load(self.path)['items']['item-1'], before)
+        self.assertEqual({f: f.read_bytes() for f in originals}, originals)
+        self.assertEqual(len(plans.inspect(self.root, self.plan)['items']), 2)
+        self.assertFalse(store.runs(self.root))
+
+    def test_item_name_conflict_and_an_unpublished_folder_preserve_both_sources(self):
+        import production_plan_items as items
+        items.add(self.root, None, 'clockmaker', self.request)
+        orphan = self.path.parent / 'orphan' / 'inputs' / 'choices.json'
+        f.write(orphan, {'saved': True})
+        before = self.path.read_bytes()
+        for name in ('item-1', 'CLOCKMAKER', 'NUL', 'orphan', '../escape'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                items.add(self.root, self.plan, name, self.request)
+        self.assertEqual(c.load(orphan), {'saved': True})
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_item_addition_rechecks_ownership_and_does_not_reopen_finished_work(self):
+        import production_plan_items as items
+        import work_ledger
+        before = self.path.read_bytes()
+        publish = plans._PlanUpdate.save
+
+        def suspend_then_publish(update, **kwargs):
+            work_ledger.suspend(self.root, reason='Switch to an independent commission.')
+            publish(update, **kwargs)
+
+        with patch.object(plans._PlanUpdate, 'save', suspend_then_publish), self.assertRaisesRegex(ValueError, 'active task'):
+            items.add(self.root, self.plan, 'clockmaker', self.request)
+        self.assertEqual(self.path.read_bytes(), before)
+        state = json.loads(before)
+        work_ledger.resume_task(self.root, state['task_id'])
+        state['items']['item-1']['status'] = 'complete'
+        f.write(self.path, state)
+        with self.assertRaisesRegex(ValueError, 'new plan'):
+            items.add(self.root, self.plan, 'clockmaker', self.request)
+        self.assertEqual(c.load(self.path), state)
+
+    def test_expanded_preparation_keeps_the_original_step_evidence_and_records_the_new_set_once(self):
+        import production_plan_items as items
+        import work_ledger
+        state = c.load(self.path)
+        args = self.root, state['task_id'], 'prepared', state['plan_id']
+        earlier = {'item-1': {'run': 'original'}}
+        work_ledger.record_plan_stage(*args, earlier)
+        history = work_ledger.read_ledger(self.root)
+        items.add(self.root, None, 'clockmaker', self.request)
+        with self.assertRaisesRegex(ValueError, 'item list changed'):
+            work_ledger.record_plan_stage(*args, earlier)
+        self.assertEqual(history, work_ledger.read_ledger(self.root))
+        expanded = {**earlier, 'clockmaker': {'run': 'new'}}
+        work_ledger.record_plan_stage(*args, expanded)
+        work_ledger.record_plan_stage(*args, expanded)
+        events = [row['production']['evidence'] for row in work_ledger.read_ledger(self.root) if row['event'] == 'step']
+        self.assertEqual(events, [earlier, expanded])
+        self.assertEqual(work_ledger.read_current(self.root)['steps'][0]['production']['evidence'], expanded)
+
+    def test_changed_addition_or_missing_item_cannot_advance(self):
+        import production_plan_items as items
+        items.add(self.root, None, 'clockmaker', self.request)
+        added = c.load(self.path)
+        changed = copy.deepcopy(added)
+        changed['added_items'][0]['source']['request'] = 'first.txt'
+        f.write(self.path, changed)
+        with self.assertRaisesRegex(ValueError, 'declarations changed'):
+            plans.advance(self.root, self.plan)
+        without_declarations = copy.deepcopy(added)
+        del without_declarations['added_items'], without_declarations['added_items_sha256']
+        f.write(self.path, without_declarations)
+        with self.assertRaisesRegex(ValueError, 'work entries differ'):
+            plans.advance(self.root, self.plan)
+        del added['items']['clockmaker']
+        f.write(self.path, added)
+        with self.assertRaisesRegex(ValueError, 'work entries differ'):
+            plans.advance(self.root, self.plan)
+
+
 class PlanProjectionCases(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -700,6 +813,35 @@ class ExternalPlanRecoveryCases(ExternalLifecycleFixture, unittest.TestCase):
         self.assertEqual(plans.advance(self.root, plan)['items'][0]['phase'], 'observe')
         self.assertEqual(store.event_rows(self.root, run), after)
 
+    def test_changed_predecessor_for_a_missing_grant_preserves_the_answer_and_offers_a_new_one(self):
+        authority = c.load(self.root / 'fixture-authority.json')
+        authority['grants'][0]['operations'].remove('submit')
+        authority['grants'][0]['submission_validation_modes'] = []
+        self.write('fixture-authority.json', authority)
+        run = self.prepared_external_case()
+        path = plans.create(self.root, request={'source': {'run': run},
+            'result': {'scope': 'delivery-only'}})['plan']
+        current = plans.advance(self.root, path)['items'][0]['current']
+        state = c.load(self.root / path)
+        binding = state['items']['item-1']['answers']['execution']['binding']
+        self.assertIn('submit', binding['missing_operations'])
+        # Simulate another item's grant update with identical eligible terms.
+        binding['authority'] = '0' * 64
+        self.write(path, state)
+        previous = current['answer_file']
+        answer = c.load(self.root / previous)
+        answer['reason'] = 'The fixture decision used the earlier authority revision.'
+        self.write(previous, answer)
+        before = store.event_rows(self.root, run)
+        fresh = plans.refresh(self.root, path, items=['item-1'])['items'][0]['current']
+        self.assertEqual(fresh['previous_answer'], previous)
+        self.assertEqual(c.load(self.root / previous), answer)
+        self.assertNotEqual(fresh['answer_file'], previous)
+        self.assertFalse(c.load(self.root / fresh['answer_file'])['reason'])
+        again = plans.refresh(self.root, path, items=['item-1'])['items'][0]['current']
+        self.assertEqual(again['answer_file'], fresh['answer_file'])
+        self.assertEqual(before, store.event_rows(self.root, run))
+
     def test_one_missing_submit_grant_keeps_the_already_selected_direction_grant(self):
         authority = c.load(self.root / 'fixture-authority.json')
         authority['grants'][0]['operations'].remove('submit')
@@ -745,6 +887,45 @@ class RetainedSourcePlanCases(unittest.TestCase):
         offering = request_validation.pointer(target, knowledge['target']['offering_pointer'])
         self.assertEqual(offering['service'], target['selected_service'])
         self.assertNotIn('resources', knowledge)
+
+    def test_one_saved_run_cannot_finish_work_after_a_second_item_is_commissioned(self):
+        import production_plan_items as items
+        import work_ledger
+        plan = plans.create(self.root, request={'source': {'run': self.run},
+            'result': {'scope': 'prepared-input'}})['plan']
+        task = work_ledger.read_current(self.root)
+        for step in task['steps']:
+            work_ledger.step_done(self.root, step['n'])
+        self.assertTrue(work_ledger.finish_state(self.root, self.run, scope='prepared-input')['ready_to_finish'])
+        f.write(self.root / 'addition.txt', 'Describe the new character nearby.')
+        items.add(self.root, plan, 'addition', {'source': {'request': 'addition.txt', 'route': 'prompt-only'},
+            'result': {'scope': 'save'}})
+        history = work_ledger.read_ledger(self.root)
+        report = work_ledger.finish_state(self.root, self.run, scope='prepared-input')
+        self.assertFalse(report['ready_to_finish'])
+        self.assertIn(plan, report['diagnostics'][0]['next_action']['argv'])
+        with self.assertRaisesRegex(ValueError, 'One run cannot complete'):
+            work_ledger.finish(self.root, self.run, scope='prepared-input')
+        self.assertEqual(work_ledger.read_ledger(self.root), history)
+        self.assertEqual(work_ledger.read_current(self.root)['production_plan'], plan)
+
+    def test_add_variant_reuses_the_saved_run_while_another_item_stays_open(self):
+        import production_plan_items as items
+        f.write(self.root / 'lead.txt', 'Write a short description of the courier.')
+        f.write(self.root / 'variant.txt', 'Retain the character and revise the expression.')
+        plan = plans.create(self.root, request={'source': {'request': 'lead.txt', 'route': 'prompt-only'},
+            'result': {'scope': 'save'}})['plan']
+        original = c.load(self.root / plan)['items']['item-1']
+        history = store.event_rows(self.root, self.run)
+        items.add(self.root, plan, 'variant', {'source': {'request': 'variant.txt', 'from_run': self.run},
+            'result': {'scope': 'prepared-input'}})
+        report = plans.advance(self.root, plan, items=('variant',))
+        variant, = report['items']
+        self.assertEqual(variant['phase'], 'authoring', report)
+        self.assertEqual(c.load(self.root / plan)['items']['item-1'], original)
+        self.assertEqual(store.event_rows(self.root, self.run), history)
+        choices = c.load(self.root / variant['current']['choices'])
+        self.assertEqual(choices['authoring']['task']['execution'], 'dispatcher')
 
     def test_from_run_variant_keeps_execution_and_source_bytes_after_original_removal(self):
         source = next(row for row in self.task['sources'] if (self.root / row['path']).is_file())
@@ -1326,7 +1507,7 @@ class AuthoredPlanConditionCases(AuthoredContinuationFixture, unittest.TestCase)
         self.assertEqual(item['run'], run, report)
         self.assertEqual(item['state'], 'pending')
         self.assertNotIn('inspection', item['current'])
-        assert_same_action(self, item['current']['next_action'], plans.action(self.root, plan))
+        assert_same_action(self, item['current']['next_action'], plans.action(self.root, plan, items=('item-1',)))
         self.assertEqual(repeated['items'][0], item)
         self.assertEqual(store.event_rows(self.root, run), before)
         self.assertEqual(work_ledger.read_current(self.root), owner)
@@ -1401,6 +1582,7 @@ class AuthoredPlanConditionCases(AuthoredContinuationFixture, unittest.TestCase)
         successor = production_inputs.draft_inputs(self.root, None, 'current-compose',
             source_choices=self.choices_path, stage='prepare')
         self.assertEqual(successor['plan_continuation']['plan'], plan)
+        self.assertEqual(successor['plan_continuation']['next_action']['argv'][-2:], ['--item', 'item-1'])
         state = c.load(self.root / plan)
         entry = state['items']['item-1']
         self.assertEqual(entry['source'], {'choices': successor['choices_file']})
@@ -1446,6 +1628,8 @@ class AuthoredPlanConditionCases(AuthoredContinuationFixture, unittest.TestCase)
         prepared = operations.prepare(self.root, choices=self.choices_path)
         state = c.load(self.root / plan)['items']['item-1']
         self.assertEqual(state['run'], prepared['run'])
+        report = plans.refresh(self.root, plan, items=['item-1'])
+        self.assertEqual(report['items'][0]['current']['next_action']['argv'][-2:], ['--item', 'item-1'])
         comparison = production_inputs.draft_inputs(self.root, None, 'after-publication',
             source_choices=self.choices_path, stage='prepare')
         self.assertNotIn('plan_continuation', comparison)
@@ -1578,6 +1762,7 @@ class AuthoredPlanConditionCases(AuthoredContinuationFixture, unittest.TestCase)
         self.assertEqual(action['command'], 'advance', ready)
         self.assertIn('--file', action['argv'])
         self.assertIn(plan, action['argv'])
+        self.assertEqual(action['argv'][action['argv'].index('--item') + 1], 'item-1')
 
         followed = subprocess.run(action['argv'], cwd=self.root, capture_output=True,
                                   text=True, encoding='utf-8', check=False)

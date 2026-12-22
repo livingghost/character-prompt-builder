@@ -196,7 +196,7 @@ def acquire_application(root: Path, choices_path: str, source_id: str, content, 
     """Acquire a separately authored fixture source and select its actual value."""
     import authoring_work
     basis_path = root / Path(choices_path).parent / 'work-basis.json'
-    basis = c.load(basis_path)
+    basis = authoring_work.expand_basis(c.load(basis_path))
     raw = content.encode('utf-8') if isinstance(content, str) else c.encoded(content)
     path = root / ('fixture-source-' + source_id + ('.txt' if isinstance(content, str) else '.json'))
     path.write_bytes(raw)
@@ -206,13 +206,14 @@ def acquire_application(root: Path, choices_path: str, source_id: str, content, 
         format='text' if isinstance(content, str) else 'json', origin={'kind': 'studio-source', 'source': source})}
     applications = {**basis['applications'], application or source_id: {'source': source_id, 'pointer': ''}}
     revised = authoring_work.revise_basis(basis, sources=sources, applications=applications)
-    basis_path.write_bytes(c.encoded(revised))
+    basis_path.write_bytes(c.encoded(authoring_work.stored_basis(revised)))
     return revised
 
 
 def bind_work_basis(root: Path, spec: dict, *, request: str | None = None,
                     focus: str = 'character') -> dict:
     """Acquire the fixture's actual source values and publish their task projection."""
+    import authoring_work
     import production_authoring
     import production_authoring_work
     request = (root / current_request(root)).read_text(encoding='utf-8') if request is None else request
@@ -224,13 +225,13 @@ def bind_work_basis(root: Path, spec: dict, *, request: str | None = None,
     if specification is not None:
         authored['documents']['production_spec'] = c.load(root / specification)
     choices = {'authoring': authored}
-    previous = c.load(root / spec['work_basis']) if spec.get('work_basis') else None
+    previous = authoring_work.expand_basis(c.load(root / spec['work_basis'])) if spec.get('work_basis') else None
     choices, basis, _ = production_authoring_work.begin(choices, task=spec, operation='compose',
         request=request, read_source=lambda path: c.read(root / path), prior_basis=previous,
         initial=True, focus=focus)
     directory = 'fixture-authoring/' + c.content_id(basis)
     projected, files, _ = production_authoring_work.project(basis, choices, directory)
-    files['work-basis.json'] = c.encoded(basis)
+    files['work-basis.json'] = c.encoded(authoring_work.stored_basis(basis))
     production_authoring_work.publish_sources(root, directory, files, durable=False)
     spec.update(projected['authoring']['task'])
     return basis

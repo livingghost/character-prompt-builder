@@ -83,8 +83,16 @@ def _selected(answers: dict, binding: dict) -> dict:
 
 
 def apply(root: Path, directory: Path, answers: dict, *, binding: dict) -> dict:
-    import production_authority_drafts as authority_drafts
     import production_execution as execution
+    path = prepare_dispatch(root, directory, answers, binding=binding)
+    if path is None:
+        return execution.resume(root, binding['run'])
+    return execution.execute(root, binding['run'], decisions_file=path)
+
+
+def prepare_dispatch(root: Path, directory: Path, answers: dict, *, binding: dict) -> str | None:
+    """Resolve one answer in the plan owner. Leave claims and sending to execute."""
+    import production_authority_drafts as authority_drafts
     import production_operations as operations
     import production_store as store
     directory.mkdir(parents=True, exist_ok=True)
@@ -92,7 +100,7 @@ def apply(root: Path, directory: Path, answers: dict, *, binding: dict) -> dict:
     if loaded.prepared['input_sha256'] != binding['input_sha256']:
         raise ValueError('Execution answers belong to another saved input.')
     if any(row['event'] in {'dispatch-claim', 'external-claim'} for row in loaded.rows):
-        return execution.resume(root, binding['run'])
+        return None
     c.text(answers.get('reason'), 'execution reason')
     expected = {'reason', 'stop_assessments'}
     if any('request_decision' in row for row in binding['decisions']['decisions']):
@@ -132,7 +140,7 @@ def apply(root: Path, directory: Path, answers: dict, *, binding: dict) -> dict:
         elif held.event['sha256'] != binding['authority']:
             raise ValueError('Current authority changed; inspect the current grants and refresh this execution answer.')
         if imported.exists():
-            return _execute_bound(root, directory, answers, binding)
+            return _write_decisions(root, directory, answers, binding)
         update = authority_drafts.draft_authority_update(root, binding['run'], approval['evidence']['path'])
         value = update['choices']
         value['grants'] = [grant for grant in value['grants'] if grant['operation'] in missing]
@@ -147,10 +155,10 @@ def apply(root: Path, directory: Path, answers: dict, *, binding: dict) -> dict:
         receipt = store.import_authority(root, path.relative_to(root).as_posix(),
                                          expected=value['expected_event'], report_changes=True)
         c.atomic(imported, c.encoded({'input': path.relative_to(root).as_posix(), 'result': receipt}))
-    return _execute_bound(root, directory, answers, binding)
+    return _write_decisions(root, directory, answers, binding)
 
 
-def _execute_bound(root: Path, directory: Path, answers: dict, binding: dict) -> dict:
+def _write_decisions(root: Path, directory: Path, answers: dict, binding: dict) -> str:
     import production_execution as execution
     import production_operations as operations
     import production_store as store
@@ -181,4 +189,70 @@ def _execute_bound(root: Path, directory: Path, answers: dict, binding: dict) ->
                     and chosen.get('case') is None):
                 chosen['principal_approval'] = copy.deepcopy(approval['evidence'])
     path = _write(directory, 'execution', value)
-    return execution.execute(root, binding['run'], decisions_file=path.relative_to(root).as_posix())
+    return path.relative_to(root).as_posix()
+
+
+def _dispatch(root: Path, run: str, decisions_file: str) -> Exception | None:
+    """Run the ordinary execution boundary with its own operation log and SQLite handles."""
+    import json
+    import subprocess
+    from cli_invocation import python_argv
+    from production_diagnostics import EXIT_CODES, ProductionError
+
+    argv = python_argv(Path(__file__).with_name('production_workflow.py'), 'execute',
+                       '--root', str(root), '--run', run, '--decisions-file', decisions_file)
+    repair = ('Inspect status --run ' + run + ' and its execution log. Recover any recorded claim '
+              'before considering another submission.')
+    try:
+        process = subprocess.run(argv, cwd=root, stdin=subprocess.DEVNULL, capture_output=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ProductionError('EXECUTION_STOPPED', 'Could not run the execution command.',
+                               phase='execution', run=run, required_action=repair)
+    if process.returncode == 0:
+        return None
+
+    # Standard streams may contain provider details or credentials known only to the child.
+    # Keep the diagnostic classification. Its own redacted log owns the full explanation.
+    code = 'EXECUTION_STOPPED'
+    for raw in (process.stdout, process.stderr):
+        try:
+            report = json.loads(raw)
+        except (ValueError, RecursionError):
+            continue
+        rows = report.get('diagnostics') if isinstance(report, dict) else None
+        if not isinstance(rows, list):
+            continue
+        known = next((row['code'] for row in rows if isinstance(row, dict)
+                      and row.get('severity', 'error') == 'error'
+                      and isinstance(row.get('code'), str) and row['code'] in EXIT_CODES), None)
+        if known:
+            code = known
+            break
+    return ProductionError(code, 'The execution command did not report successful completion.',
+                           phase='execution', run=run, exit_code=process.returncode, required_action=repair)
+
+
+def dispatch_many(root: Path, prepared: dict[str, str], jobs: int) -> dict[str, Exception | None]:
+    """Start each selected run once. Keep unstarted requests with the plan on interruption."""
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    if type(jobs) is not int or jobs < 1:
+        raise ValueError('Choose a positive number of parallel jobs.')
+    if not prepared:
+        return {}
+    root = root.resolve()
+    results = dict.fromkeys(prepared)
+    remaining = iter(prepared.items())
+    with ThreadPoolExecutor(max_workers=min(jobs, len(prepared))) as pool:
+        active = {}
+        while True:
+            while len(active) < jobs:
+                item = next(remaining, None)
+                if item is None:
+                    break
+                run, path = item
+                active[pool.submit(_dispatch, root, run, path)] = run
+            if not active:
+                return results
+            done, _ = wait(active, return_when=FIRST_COMPLETED)
+            for job in done:
+                results[active.pop(job)] = job.result()

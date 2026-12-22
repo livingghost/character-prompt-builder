@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.22.1
+
+- Add named requests to an unfinished plan, inspect or advance selected items, and run independent dispatcher calls with a bounded worker count. Preserve each item's answers, claims, results and completion evidence through concurrent edits and interrupted recovery.
+- Store repeated binary source payloads once while preserving every source's origin and exact bytes through selection, removal, amendment, variants and retained-input recovery.
+- Publish extension-bearing copies of verified candidate images automatically. Status reuses complete exports, restores absent ones and reports display conflicts without changing candidates or repeating a provider request.
+- Read first drafts and their attachments as one picture, retain independent picture-conception exercises, and offer the next applicable authoring stage after a completed reading in the same context.
+- Keep source ownership and capability inventories from becoming unintended exclusions. Leave unselected rendering and other properties open unless an actual conflict or intended change requires a limit.
+
 ## 2026.12.15.4
 
 - Keep character size, visible extent and setting priority distinct in each draft and its review. Check every prompt in a set on its own.

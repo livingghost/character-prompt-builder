@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Independent picture exercise",
+  "description": "The author keeps the practice brief, first prompt and readback outside production. The SHA-256 compares the three text values with a local baseline.",
+  "type": "object",
+  "properties": {
+    "artifact_type": {"const": "picture-conception"},
+    "unrelated_request": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "prompt": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "reading": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "required": ["artifact_type", "unrelated_request", "prompt", "reading", "sha256"],
+  "additionalProperties": false
+}

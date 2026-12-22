@@ -407,6 +407,7 @@ class ReviewTests(ReviewCase):
             self.assertEqual(len(raw), item['size'])
         self.assertEqual(len(actual['image_view']), 1)
         display = actual['image_view'][0]
+        self.assertEqual(Path(display['path']).parent, self.root / 'reviews/candidate-images' / self.run / self.candidate)
         self.assertEqual(Path(display['path']).suffix, '.png')
         self.assertEqual(c.digest(Path(display['path']).read_bytes()), actual['files'][0]['sha256'])
         guide = workflow.review_authoring_guide(self.root, self.run, self.candidate)

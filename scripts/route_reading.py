@@ -42,6 +42,7 @@ PRODUCTION_CONTEXT_COMMANDS = frozenset({
     'acquire-source', 'build-inputs', 'check', 'save', 'prepare', 'retarget', 'status',
     'workspace', 'draft-acceptance', 'draft-adoption', 'draft-initial-authority', 'authority-import', 'iterate',
 })
+CONTEXT_STARTS = {'plan', 'advance', 'draft-inputs', 'inspect-inputs', 'stage-inputs'}
 
 
 def page_budget(value: int | str | None = None, host_page_bytes: int | None = None, *,
@@ -74,8 +75,8 @@ def add_context_arguments(parser: argparse.ArgumentParser, *, pages: bool = True
     context = parser.add_mutually_exclusive_group()
     context.add_argument('--reading-context', metavar='ID',
         help='Carry the returned ID for this uninterrupted model context into continuation actions. '
-             'Reading reuses its complete deliveries. Without an ID, plan, advance, draft-inputs and '
-             'stage-inputs start a new context. Use --fresh-context after compaction or a handoff.')
+             'Reading reuses its complete deliveries. Without an ID, plan, advance, draft-inputs, '
+             'inspect-inputs and stage-inputs start a new context. Use --fresh-context after compaction or a handoff.')
     context.add_argument('--fresh-context', action='store_true',
         help='Start a new reading context; read current required bodies again while preserving authored work.')
     if pages:
@@ -96,7 +97,7 @@ def resolve_context_options(args: argparse.Namespace) -> dict:
     fresh = getattr(args, 'fresh_context', False)
     if fresh and identifier is not None:
         raise ValueError('Choose --fresh-context or the current --reading-context ID.')
-    if identifier is None and getattr(args, 'command', None) in {'plan', 'advance', 'draft-inputs', 'stage-inputs'}:
+    if identifier is None and getattr(args, 'command', None) in CONTEXT_STARTS:
         fresh = True
     if fresh:
         identifier = secrets.token_hex(16)
@@ -1966,6 +1967,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
               dialect: str | None = None, operation: str | None = None, execution: str | None = None,
               scope: str | None = None, source_kind: str | None = None,
               authoring_scope: dict | None = None, choices_path: str | None = None,
+              work_selection: dict | None = None,
               bind_choices: bool = False, choices_sha256: str | None = None,
               model: str | None = None, service: str | None = None,
               model_file: Path | None = None, known_reading_keys: list[str] | None = None,
@@ -2012,6 +2014,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         snapshot = {'manifest': manifest, 'root': str(root.absolute()), 'runtime': runtime,
                     **({'unresolved_target': copy.deepcopy(unresolved_target)} if unresolved_target is not None else {}),
                     **({'choices': choices_path} if choices_path is not None else {}),
+                    **({'work_selection': work_selection} if work_selection is not None else {}),
                     **({'bind_choices': True, 'choices_sha256': _hex(choices_sha256, 64, 'choices content')}
                        if bind_choices else {}),
                     'task_id': task_id, 'model_file': str(model_file.absolute()) if model_file is not None else None,
@@ -2031,7 +2034,7 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
         if (route is not None or features or dialect is not None or operation is not None or execution is not None
                 or scope is not None or source_kind is not None or authoring_scope is not None or choices_path is not None
                 or model is not None or service is not None or model_file is not None or known_reading_keys
-                or bind_choices or choices_sha256 is not None or unresolved_target is not None):
+                or bind_choices or choices_sha256 is not None or unresolved_target is not None or work_selection is not None):
             raise ValueError('a snapshot fixes its route, operation, execution, destination, source kind, features, model scope and known readings')
         if cursor is not None:
             folder, snapshot, previous = _cursor(ledger, cursor)
@@ -2192,6 +2195,9 @@ def read_page(*, route: str | None = None, features: list[str] | None = None,
                     authoring_studio, snapshot['choices'], issued,
                     expected_choices_sha256=snapshot['choices_sha256'], ledger=ledger, source_root=root,
                     reading_context=reading_context)
+            following = _after_reading(result, snapshot, studio, explicit_page_size)
+            if following is not None:
+                result['after_reading'] = following
     except (ValueError, OSError) as exc:
         _failed_output(stream, exc)
         _record_delivery(result, snapshot, body,
@@ -2265,7 +2271,9 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--delivery', choices=['conversation'],
                         help='Inspect conversational authoring knowledge independently; --work derives actual input facts')
     parser.add_argument('--work', type=Path,
-                        help='Acquire conversational sources, target and control facts from the actual authoring work; select its current --stage')
+                        help='Acquire conversational sources, target and control facts from the actual authoring work. '
+                             'Select its current --stage. With a context, after_reading offers the following stage '
+                             'once you finish the current work.')
     parser.add_argument('--stage', choices=CONVERSATION_STAGES,
                         help='Current conversational authoring stage')
     parser.add_argument('--composition', choices=['compose', 'amend'],
@@ -2281,7 +2289,8 @@ def add_read_arguments(parser: argparse.ArgumentParser) -> None:
                              'Additional source or control decisions retain broader reading.')
     parser.add_argument('--bind-choices', action='store_true',
         help='With --choices, bind the issued key to that exact unchanged draft after complete delivery; '
-             'generated authoring actions select this automatically. Changed authored content is never overwritten.')
+             'generated authoring actions select this automatically. With a context, after_reading offers '
+             'the following stage after successful binding. Changed authored content is never overwritten.')
     parser.add_argument('--view', choices=['json', 'text'], default='json',
         help='json returns structured pages (default). With --all, text prints the remaining original sections '
              'in one invocation. Set a page or host byte limit for bounded display.')
@@ -2348,6 +2357,9 @@ def _reading_actions(result: dict, *, ledger: Path, studio: Path | None, page_by
 
     def action(*arguments: str, reason: str) -> dict:
         sizing = ['--page-bytes', str(page_bytes)] if explicit_page_size or '--all' not in arguments else []
+        host = result.get('page_sizing', {}).get('host_page_bytes')
+        if host is not None:
+            sizing.extend(('--host-page-bytes', str(host)))
         argv = [*base, *sizing, *arguments]
         return {'argv': argv, 'command': 'read', 'reason': reason}
 
@@ -2380,6 +2392,45 @@ def _reading_actions(result: dict, *, ledger: Path, studio: Path | None, page_by
                 value['argv'].extend(['--reading-context', snapshot['reading_context']])
     actions['restart'] = _restart_reading(ledger, studio, result['cursor'], page_bytes, snapshot.get('reading_context'))
     return actions
+
+
+def _after_reading(result: dict, snapshot: dict, studio: Path | None,
+                   explicit_page_size: bool) -> dict | None:
+    """Offer the next applicable stage without treating delivery as authored work."""
+    context = result['reading_context']
+    scope = snapshot['manifest'].get('authoring_scope')
+    if not context or not scope:
+        return None
+    from production_reading_scope import next_stage, CONVERSATION_STAGES
+    stage = next_stage(scope)
+    if not stage:
+        return None
+    if snapshot.get('work_selection'):
+        if stage not in CONVERSATION_STAGES:
+            return None
+        command = 'read'
+        argv = [*result['context_reuse']['authoring_stages'][stage]['argv'], '--all']
+        if not explicit_page_size:
+            at = argv.index('--page-bytes')
+            del argv[at:at + 2]
+    elif (result.get('choices_binding') or {}).get('bound') and studio is not None:
+        command = 'stage-inputs'
+        argv = python_argv(ROOT / 'scripts/production_workflow.py', command, '--root', str(studio.absolute()),
+                           '--choices', snapshot['choices'], '--stage', stage, '--reading-context', context)
+        runtime = _runtime_context(snapshot['runtime'])
+        if runtime is not None:
+            argv.extend(runtime.command_arguments())
+        if explicit_page_size:
+            argv.extend(('--page-bytes', str(result['page_sizing']['source_bytes'])))
+    else:
+        return None
+    host = result['page_sizing']['host_page_bytes']
+    if host is not None:
+        argv.extend(('--host-page-bytes', str(host)))
+    return {'command': command, 'stage': stage, 'argv': argv, 'requires_author_input': True,
+            'external_effect': False,
+            'reason': f"Finish the {scope['stage']} decisions and edits first. Use this action if {stage} is next "
+                      "in the same uninterrupted context."}
 
 
 def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
@@ -2424,6 +2475,19 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
         if authoring_scope is not None:
             if conversation:
                 from production_reading_scope import CONVERSATION_STAGES
+                work = snapshot.get('work_selection')
+                if work:
+                    # Reacquire the current file and target after editing. Only explicit
+                    # extra selections survive the transition to another stage.
+                    base = python_argv(ROOT / 'scripts/execution_routes.py', 'read', manifest['route'],
+                        '--work', work['file'], '--reading-ledger', str(ledger.absolute()),
+                        '--page-bytes', str(page_bytes), '--execution', manifest['execution'], *runtime_args)
+                    if studio is not None:
+                        base.extend(('--root', str(studio.absolute())))
+                    for feature in work['features']:
+                        base.extend(('--feature', feature))
+                    if snapshot.get('dialect'):
+                        base.extend(('--dialect', snapshot['dialect']))
                 selectors = ['--delivery', 'conversation', '--composition', authoring_scope['composition']]
                 if authoring_scope['source_formats']:
                     for source_format in authoring_scope['source_formats']:
@@ -2431,10 +2495,11 @@ def _context_reuse(result: dict, *, snapshot: dict, ledger: Path,
                 else:
                     selectors.append('--no-sources')
                 for stage in CONVERSATION_STAGES:
-                    conditions = [word for condition in authoring_scope['conditions']
+                    conditions = [word for condition in (work or authoring_scope)['conditions']
                                   if stage == 'rendition' or condition != 'literal-amendment'
                                   for word in ('--condition', condition)]
-                    argv = [*base, '--operation', operation, *selectors, *conditions, '--stage', stage, *arguments]
+                    argv = [*base, '--operation', operation, *([] if work else selectors),
+                            *conditions, '--stage', stage, *arguments]
                     conversation_stages[stage] = {'argv': argv, 'command': 'read',
                         'reason': 'Read this conversational stage, reusing complete material still known in this context.'}
                 operations[operation] = conversation_stages[authoring_scope['stage']]
@@ -2681,7 +2746,7 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
                 stream=stream,
                 operation=manifest['operation'], execution=manifest['execution'],
                 scope=manifest['scope'], source_kind=manifest['source_kind'],
-                authoring_scope=manifest.get('authoring_scope'),
+                authoring_scope=manifest.get('authoring_scope'), work_selection=snapshot.get('work_selection'),
                 dialect=snapshot.get('dialect') or bound_dialect(manifest), model_file=Path(snapshot['model_file']) if snapshot['model_file'] else None,
                 model=(manifest['model'] or {}).get('id') if snapshot['model_file'] is None else None,
                 service=(manifest['model'] or {}).get('service'), page_bytes=page_bytes,
@@ -2697,6 +2762,8 @@ def _read_command(args: argparse.Namespace, parser: argparse.ArgumentParser, *, 
                            operation=args.operation, execution=args.execution, model=args.model, service=args.service,
                            scope=args.scope, source_kind=args.source_kind,
                            authoring_scope=authoring_scope, choices_path=choices_path,
+                           work_selection=({'file': str(args.work.absolute()), 'features': args.feature,
+                                            'conditions': args.condition} if args.work is not None else None),
                            bind_choices=args.bind_choices, choices_sha256=getattr(args, 'choices_sha256', None),
                            model_file=model_file, known_reading_keys=args.known_reading, publish_record=True,
                            unresolved_target=getattr(args, 'unresolved_target', None),

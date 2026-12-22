@@ -429,6 +429,7 @@ def begin(choices: dict, *, task: dict, operation: str, request: str | None,
 
 def project(basis: dict, choices: dict, out_dir: str) -> tuple[dict, dict[str, bytes], dict | None]:
     """Derive task sources from actual selected applications, retaining every source byte in basis."""
+    basis = authoring_work.expand_basis(basis)
     authoring_work.resolve_work({'basis': basis, 'content': choices}, complete=False)
     selected = {}
     for ident, application in sorted(basis['applications'].items()):
@@ -656,7 +657,7 @@ def amend_task(basis: dict, *, task: dict, baseline: dict, request: str | None,
         'delivery': {'content': delivery, 'translation_notes': None}, 'source_files': {}}}
     work['basis'] = bind_task_subjects(work['basis'], choices)
     projected, files, _ = project(work['basis'], choices, out_dir)
-    files['work-basis.json'] = c.encoded(work['basis'])
+    files['work-basis.json'] = c.encoded(authoring_work.stored_basis(work['basis']))
     return projected['authoring']['task'], files
 
 

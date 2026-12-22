@@ -60,8 +60,9 @@ def framing_review(view: dict) -> dict:
     decisions = framing_decisions(view)
     if not decisions:
         return {}
-    review = {'instruction': 'Locate the words carrying each decision in this positive prompt. '
-                             'Repair a missing size cue before delivery. Preserve commissioned alternatives.',
+    review = {'instruction': 'Read this prompt and its attachments as one picture. Does the intended subject '
+                             'or action come through? Check how the positive wording carries the chosen view. '
+                             'Repair a missing size cue when the intended scale depends on it.',
               **decisions}
     if 'selected_depiction' in view:
         review['selected_depiction'] = view['selected_depiction']
@@ -110,8 +111,9 @@ def rendition_action(operation: str, *, prepare: bool = False, tags: bool = Fals
         instruction += ('For each character variant, search and express subject size separately from the chosen crop. '
                         'Verify both meanings in the positive text before settling the vocabulary. ' if tags else
                         'Convey that view through the scale of visible forms, their contact and the frame edges. ')
-        instruction += ('Develop and revise provisional wording and open means to serve the commission. '
-                        'Use an acquired baseline as comparison material. ')
+        instruction += ('Read the first draft and attachments as one picture. What stands out, and how do the '
+                        'visible parts support the intended moment? Revise provisional choices where the picture '
+                        'misses the request. Use an acquired baseline as comparison material. ')
     else:
         instruction += ('Make the commissioned changes to the actual baseline and retain its other choices '
                         'outside the authorized change, adapting wording when that change requires it. ')
@@ -176,6 +178,57 @@ def acquire_source(data: bytes | str, *, format: str = 'text', origin: dict | No
     return {'format': format, 'encoding': 'base64' if format == 'binary' else 'utf-8',
             'data': text, 'sha256': hashlib.sha256(raw).hexdigest(),
             'origin': copy.deepcopy(origin or {})}
+
+
+def stored_basis(basis: dict) -> dict:
+    """Keep repeated binary payloads once in the saved basis, independent of source IDs."""
+    basis = expand_basis(basis)
+    sources = basis['sources']
+    seen, shared = {}, {}
+    for source in sources.values():
+        if source['format'] != 'binary':
+            continue
+        key, data = source['sha256'], source['data']
+        if key in seen:
+            if seen[key] != data:
+                raise ValueError('binary sources with the same SHA-256 contain different data')
+            shared[key] = data
+        else:
+            seen[key] = data
+    if not shared:
+        return basis
+    rows = dict(sources)
+    for name, source in sources.items():
+        if source['format'] == 'binary' and source['sha256'] in shared:
+            rows[name] = {**source, 'data': {'shared': source['sha256']}}
+    return {**basis, 'sources': rows, 'shared_binary': shared}
+
+
+def expand_basis(basis: dict) -> dict:
+    """Restore independent source rows before editing or selecting any subset of them."""
+    if 'shared_binary' not in basis:
+        return basis
+    shared = basis['shared_binary']
+    if not isinstance(shared, dict) or not shared or not isinstance(basis.get('sources'), dict):
+        raise ValueError('shared_binary requires a map of acquired binary data and its sources')
+    rows = dict(basis['sources'])
+    verified = set()
+    for name, source in rows.items():
+        if not isinstance(source, dict) or not isinstance(source.get('data'), dict):
+            continue
+        key = source.get('sha256')
+        if (source.get('format') != 'binary' or source.get('encoding') != 'base64'
+                or not isinstance(key, str) or source['data'] != {'shared': key} or key not in shared):
+            raise ValueError('source requires shared binary data matching its SHA-256: ' + name)
+        rows[name] = {**source, 'data': shared[key]}
+        if key not in verified:
+            source_bytes(rows[name])
+            verified.add(key)
+    if verified != shared.keys():
+        raise ValueError('shared_binary contains data with no acquired source')
+    result = {**basis, 'sources': rows}
+    del result['shared_binary']
+    return result
 
 
 def source_bytes(source: dict) -> bytes:
@@ -385,7 +438,11 @@ def validate_work(work: Any, complete: bool = False, require_subject: bool = Fal
         error('$', str(problem))
     if errors:
         return {'ok': False, 'complete': complete, 'require_subject': require_subject, 'errors': errors}
-    basis = work['basis']
+    try:
+        basis = expand_basis(work['basis'])
+    except (TypeError, ValueError) as problem:
+        error('/basis/shared_binary', str(problem))
+        return {'ok': False, 'complete': complete, 'require_subject': require_subject, 'errors': errors}
     request = basis['request']
     if _text_digest(request) != basis['request_sha256']:
         error('/basis/request_sha256', 'current request differs from its acquired SHA-256')
@@ -483,7 +540,7 @@ def changes(before: Any, after: Any, pointer: str = '') -> list[dict]:
 def resolve_work(work: dict, complete: bool = True, require_subject: bool = False) -> dict:
     """Resolve context and delivery from one acquired basis and actual content."""
     _checked(work, complete=complete, require_subject=require_subject)
-    basis = work['basis']
+    basis = expand_basis(work['basis'])
     context = copy.deepcopy(basis)
     for ident, application in context['applications'].items():
         application['value'] = source_value(basis['sources'][application['source']], application['pointer'])
@@ -1189,7 +1246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 work_before = args.work.read_bytes()
                 work = c.decode(work_before)
                 if args.command == 'context':
-                    basis = work if args.basis_only else work['basis']
+                    basis = expand_basis(work if args.basis_only else work['basis'])
                     updated = revise_basis(basis, **_selections(args, basis), proposals=_proposals(args.proposal),
                                            choose=args.choose, clear_depiction=args.clear_depiction)
                     if args.basis_only:
@@ -1204,8 +1261,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     work = replace_text(work, args.pointer, args.old_file.read_bytes().decode('utf-8'),
                                         args.new_file.read_bytes().decode('utf-8'))
                 if args.command in ('context', 'edit', 'replace-text'):
-                    c.atomic_write_json(args.work, work)
                     basis_only = args.command == 'context' and args.basis_only
+                    c.atomic_write_json(args.work, stored_basis(work) if basis_only else work)
                     report = {'ok': True, 'basis' if basis_only else 'work': str(args.work),
                               'validation': validate_work({'basis': work, 'content': {}} if basis_only else work)}
                     if args.command == 'context':

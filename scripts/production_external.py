@@ -391,8 +391,8 @@ def receive_external(root: Path, run: str, *, response_file: str,
     cost = None if cost_pointer is None else _selected(document, cost_pointer, 'response cost pointer')
     if cost is not None:
         lifecycle.validate_cost(cost)
-    _, _, _, rows = workflow.read_run(root, run)
-    acquired = [row for row in rows if row['event'] == 'candidate']
+    loaded = workflow.read_run(root, run)
+    acquired = [row for row in loaded.rows if row['event'] == 'candidate']
     acquired_ids_saved = [row['data']['output_identity']['value'] for row in acquired
                           if (row['data'].get('output_identity') or {}).get('kind') == 'provider-id']
     acquired_count = len(acquired)
@@ -414,6 +414,8 @@ def receive_external(root: Path, run: str, *, response_file: str,
     result = _settle(root, run, receipt)
     result['candidates'] = [row['sha256'] for row in acquired]
     result['received'] = [row['sha256'] for row in captured]
+    from production_execution import candidate_images
+    result['candidate_images'], result['candidate_image_diagnostics'] = candidate_images(root, loaded)
     summary = result.pop('output_summary')
     result['output_counts'] = {key: summary[key] for key in
         ('requested_outputs', 'returned_outputs', 'acquired_outputs', 'final')}

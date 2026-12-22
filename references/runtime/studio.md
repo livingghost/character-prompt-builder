@@ -42,6 +42,7 @@ python scripts/studio.py init --out <dir> --studio-id <id> --title "<title>"
   studio.json                 id, title, defaults, when it was created, the characters
   credentials.json            optional private API key or environment source for each service
   work/current.json           the open task: goal, steps, which are done, what is next, what it is blocked on
+  work/progress.sqlite3       work edits and one completion per task and plan
   work/ledger.jsonl           task events and actual answers; append only
   work/tasks/<task-id>/       current task snapshot and immutable prior revisions
   work/batches/<batch-id>.json small attempt index; points to its owned result tree
@@ -123,8 +124,9 @@ python scripts/work_ledger.py show --studio <dir>
 ```
 
 Mark each step as it is done, not at the end. A step that is not written down is
-a step the next session does again or skips. Close the task by naming its actual
-completed run:
+a step the next session does again or skips. For a plan with several items, use
+`production_workflow.py advance --root STUDIO --file PLAN` to verify the whole
+plan. For one result, close the task by naming its actual completed run.
 
 ```bash
 python scripts/work_ledger.py finish --studio STUDIO --run RUN
@@ -275,7 +277,7 @@ For a read operation, `StudioRead` holds the parsed manifest, stored iteration r
 
 Artwork publication begins by acquiring its publication boundary and reloading the read model. A model populated before that boundary cannot publish an older inventory or acknowledge newer receipts. Gallery and active-reference publication share this fresh model, and `status` uses the values built during its repair pass. The activity timeline has its own publication boundary. Both boundaries order publishers without holding the locks used to change canonical Studio records.
 
-Read-only reference checks do not acquire a Studio writer lock. Immutable activity/artwork publication uses exclusive filesystem publication and exact existing-content verification. Mutable canonical state is serialized by its owner: the manifest, one character's iteration/adoption/accepted-image updates, one sheet's selection compare-and-swap, and the task ledger's current pointer plus saved task. Generated-view publishers coordinate only their own output groups. Sheet evidence verification and view building occur outside the sheet selection lock. These scopes prevent lost updates without serializing unrelated readers or character mutations.
+Read-only reference checks do not acquire a Studio writer lock. Immutable activity/artwork publication uses exclusive filesystem publication and exact existing-content verification. Mutable canonical state is serialized by its owner: the manifest, one character's iteration/adoption/accepted-image updates, one sheet's selection compare-and-swap, and the work transaction for the current task and plan. The work database is independent of Production runs. A blocked writer waits up to two seconds for another work edit, then directs the operator to inspect the saved work. Generated-view publishers coordinate only their own output groups. Sheet evidence verification and view building occur outside the sheet selection lock. These scopes prevent lost updates without serializing unrelated readers or character mutations.
 
 The primary gallery in the Studio root is the auto-updated view. Its `gallery.assets/` directory contains the compact index, shared runtime and styles, and stable per-entry detail and search files. The generated ownership record identifies that directory as part of this view. Retaining display entries requires a matching inventory revision, renderer, entry manifest, HTML and actual asset hashes. Missing or damaged owned output triggers a complete rebuild; unrelated output is not claimed or overwritten. The retained gallery is display data and never supplies a source or authority proof. A status or review change replaces the affected entry's generated files; it does not create successive unreachable page versions. Files whose content is unchanged keep their bytes and modification times, and an unchanged gallery keeps its original build timestamp. A changed inventory rewrites `gallery.json` and the compact index as needed. Current slot images, sheet selections and approvals remain independently checked even when no dirty receipt exists.
 

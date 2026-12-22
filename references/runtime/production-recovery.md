@@ -23,8 +23,13 @@ use the same summary by default; `--view full` returns their complete report.
 Its decision and review summaries retain all criteria, scoped source locations
 and evidence IDs, with complete relationships available through their read actions.
 The summary of a successful execution identifies submission and captured-output
-counts, candidate IDs, original recording destinations, cleanup state and the
-review continuation. It does not repeat unrelated authority history.
+counts, candidate IDs, the absolute, extension-bearing paths in
+`candidate_images`, original recording destinations, cleanup state and the
+review continuation. Status restores an absent image export from the saved
+candidate. If it cannot present the image, `candidate_image_diagnostics`
+names the affected export and how to create a separate copy. These warnings
+leave `execution_completed`, the candidate, its original bytes and review or
+adoption decisions unchanged. Status omits unrelated authority history.
 
 Authorization summaries name each operation, required targets, selected grant
 and missing targets. Eligible alternatives are limited to eight, with total
@@ -140,6 +145,12 @@ A synthetic prepared run that waits for authority shows (trimmed, the studio pat
 `resume` recovers the same execution from saved evidence and never sends its request again:
 
 - A completed provider answer is registered again without sending. Repeated recovery creates no second candidate, Studio iteration or settlement.
+- Recovery and `status` reuse complete candidate images only after checking
+  the technical manifest, file membership and bytes against the saved run.
+  They recreate an absent export directory and preserve any changed or
+  incomplete directory. For a conflicting directory, follow the warning's
+  [image export](evidence-review.md#present-a-verified-candidate-image) action
+  with a fresh `--out` path. The saved result needs no new submission.
 - Capturing a complete saved answer needs no API key. Recovery that asks the provider, continues before the first send, or deletes uploaded inputs resolves the claim's pinned credential selection.
 - Every acquired output is kept, including partial or unexpected output counts.
 - A processing response keeps the execution open. Its available outputs become candidates while `resume` asks for the same provider task.

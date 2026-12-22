@@ -142,7 +142,11 @@ The draft is an empty scaffold, not a character definition. For character work,
 before writing its rendition. Acquire the applicable original or task-local
 definition through [Authoring work](authoring-work.md). The saved
 `work-basis.json` owns the acquired sources, current applications and their
-subject assignments; the compiler derives `authoring.task.sources` from them.
+subject assignments. The compiler derives `authoring.task.sources` from them.
+When several sources contain identical binary data, the basis stores one
+Base64 value in `shared_binary` under the SHA-256 of the bytes. Each such
+source keeps its own origin. Its `data.shared` key must match its `sha256`.
+Selecting or replacing one source preserves the others.
 Use `authoring_guide.source_acquisition` to acquire or update a Production
 source through its complete source row, as described below. It derives hashes
 from actual bytes and retains Production role and identity metadata together.
@@ -845,8 +849,8 @@ remain resolvable there. Both ledgers retain their existing history.
 
 Start the current uninterrupted model context with `--fresh-context` on the
 saved plan, a reading command, or a phase command such as `inspect-inputs`.
-With no ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` also start an
-empty context. Each such invocation creates a new ID. Use the returned
+With no ID, `plan`, `advance`, `draft-inputs`, `inspect-inputs` and
+`stage-inputs` also start an empty context. Each such invocation creates a new ID. Use the returned
 `reading_context` for this uninterrupted context. Follow returned
 plan, stage, reading and repair actions unchanged. They carry
 `--reading-context ID` so the reader can select complete earlier deliveries

@@ -4052,7 +4052,7 @@ class TextReadingOutputTests(unittest.TestCase):
         self.choice_owner()
         action = {'argv': [sys.executable, str(r.ROOT / 'scripts/execution_routes.py'), 'read',
                            '--root', str(self.root), '--choices', 'draft/choices.json', '--all', '--view', 'text']}
-        for command, extra in [('plan', []), ('advance', []),
+        for command, extra in [('plan', []), ('advance', []), ('inspect-inputs', ['--choices', 'draft/choices.json']),
                                ('draft-inputs', ['--operation', 'compose', '--out-dir', 'work/draft']),
                                ('stage-inputs', ['--choices', 'draft/choices.json', '--stage', 'definition'])]:
             with self.subTest(command=command):
@@ -4071,6 +4071,66 @@ class TextReadingOutputTests(unittest.TestCase):
                 self.assertEqual(reused['body'], [])
                 self.assertEqual(repeated['progress']['reused_bytes'], first['progress']['required_bytes'])
                 self.assertNotEqual(r.resolve_context_options(parser.parse_args(args))['reading_context'], context)
+
+    def test_bound_reading_offers_the_next_stage_only_after_the_last_page(self):
+        import production_workflow
+        self.choice_owner()
+        args = ['--root', str(self.root), '--choices', 'draft/choices.json', '--bind-choices',
+                '--fresh-context', '--all', '--view', 'text', '--page-bytes', 'auto', '--host-page-bytes', '80']
+        _, _, page, _ = self.displayed(args)
+        context = page['reading_context']
+        self.assertIsNone(page['reading'])
+        while page['next_action']:
+            self.assertNotIn('after_reading', page)
+            _, _, page, _ = self.displayed(page['next_action']['argv'][3:])
+        self.assertTrue(page['choices_binding']['bound'])
+        self.assertIsNone(page['next_action'])
+        self.assertTrue(page['after_reading']['requires_author_input'])
+        command = production_workflow.build_parser().parse_args(page['after_reading']['argv'][2:])
+        self.assertEqual((command.command, command.stage, command.choices),
+                         ('stage-inputs', 'depiction', 'draft/choices.json'))
+        self.assertEqual(command.reading_context, context)
+        self.assertEqual(command.host_page_bytes, 80)
+        self.assertEqual(c.load(self.root / command.choices)['authoring_stage'], 'definition')
+
+    def test_conversation_handoff_reads_current_work_with_the_same_context(self):
+        import authoring_work
+        self.manifest['reading_scopes']['authoring'] = {'documents': {}}
+        self.manifest['reading_scopes']['conversation'] = {'documents': {}}
+        self.manifest['conversation_context'] = {'reads': ['notes/always']}
+        self.manifest['routes']['prompt-only'] = self.manifest['routes']['development']
+        (self.root / r.execution_routes.MANIFEST).write_bytes(c.encoded(self.manifest))
+        work = self.root / 'work.json'
+        draft = authoring_work.begin_work(operation='compose', request='A potter shaping a bowl.')
+        work.write_bytes(c.encoded(draft))
+        args = ['--work', str(work), '--stage', 'definition', '--feature', 'extra', '--condition', 'state',
+                '--reading-ledger', str(self.ledger), '--fresh-context', '--all', '--view', 'text',
+                '--page-bytes', 'auto', '--host-page-bytes', '95']
+        context = None
+        for stage in ('definition', 'depiction', 'rendition'):
+            result, _, page, _ = self.displayed(args)
+            while page['next_action']:
+                self.assertNotIn('after_reading', page)
+                result, _, page, _ = self.displayed(page['next_action']['argv'][3:])
+            self.assertIsNotNone(page['reading'])
+            self.assertIsNone(page['next_action'])
+            scope = result['metadata']['authoring_scope']
+            self.assertEqual(scope['stage'], stage)
+            self.assertIn('state', scope['conditions'])
+            self.assertIn('extra', result['metadata']['features'])
+            if context:
+                self.assertEqual(page['reading_context'], context)
+                self.assertIn('multiple-results', scope['conditions'])
+                self.assertGreater(page['progress']['reused_bytes'], 0)
+            else:
+                context = page['reading_context']
+                draft['content']['model_input'] = {'count': 3}
+                work.write_bytes(c.encoded(draft))
+            if stage == 'rendition':
+                self.assertNotIn('after_reading', page)
+            else:
+                args = page['after_reading']['argv'][3:]
+                self.assertEqual(args[args.index('--host-page-bytes') + 1], '95')
 
     def test_auto_text_boundaries_preserve_originals_and_explicit_limits(self):
         self.assertEqual(r.AUTO_TEXT_PAGE_BYTES, 24576)
@@ -4237,6 +4297,7 @@ class TextReadingOutputTests(unittest.TestCase):
         while result['reading'] is None:
             result, text, controls, response = self.displayed(controls['next_action']['argv'][3:])
         self.assertFalse(controls['choices_binding']['bound'])
+        self.assertNotIn('after_reading', controls)
         self.assertEqual(controls['choices_binding'], response['choices_binding'])
         self.assertIn('required_action', controls['choices_binding'])
         repair = controls['choices_binding']['next_action']['argv']

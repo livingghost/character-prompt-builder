@@ -247,7 +247,13 @@ def build_parser():
                 'advance again; bindings, independent formal events and ledger updates are derived. '
                 'See references/runtime/production-work-plan.md and '
                 'schemas/authoring/production-work-request.schema.json for complete examples and conditions.')
+            p.add_argument('--item', dest='items', action='append', metavar='NAME',
+                help='Inspect or advance only this named item in the saved plan. Repeat for a subset. '
+                     'Omit to handle the whole plan. Dependencies still require their own completed results.')
             if name == 'plan':
+                p.add_argument('--add-item', metavar='NAME',
+                    help='Add an independent named request to the current unfinished plan or --file PLAN. '
+                         'Use --request-file and --scope, optionally --from-run for a new branch.')
                 from production_work_plan import add_request_arguments
                 from pack_runtime_cli import add_pack_runtime_arguments
                 add_request_arguments(p)
@@ -258,6 +264,10 @@ def build_parser():
                     'The intended scope grants no permission; fill only the current authored answer and continue with advance. '
                     'See references/runtime/production-work-plan.md for the complete workflow.')
             else:
+                p.add_argument('--jobs', type=int, default=1, metavar='N',
+                    help='At most N concurrent dispatcher submissions from independent ready items and '
+                         'candidate calls with completed execution decisions. Default 1. No extra outputs, '
+                         'approvals or retries are implied.')
                 p.add_argument('--answer-file',
                     help='Exact pending answer_file returned by this plan; pair with --answer-json to save an answer and continue.')
                 p.add_argument('--answer-json',
@@ -787,11 +797,19 @@ def main() -> int:
             result = production_iteration.command(args, parser, reading_options=context_options)
         elif name in {'plan', 'advance'}:
             import production_work_plan
-            result = (production_work_plan.create(root, args.file,
-                          request=production_work_plan.request_from_arguments(root, args)) if name == 'plan'
-                      else production_work_plan.advance(root, args.file, answer_file=args.answer_file,
-                          **({} if args.answer_json is None else {
-                              'answer': c.decode(args.answer_json.encode('utf-8'))})))
+            if name == 'plan':
+                request = production_work_plan.request_from_arguments(root, args)
+                if args.add_item is not None:
+                    if args.items or request is None:
+                        raise ValueError('Use --add-item NAME with --request-file and --scope, without --item.')
+                    import production_plan_items
+                    result = production_plan_items.add(root, args.file, args.add_item, request)
+                else:
+                    result = production_work_plan.create(root, args.file, request=request, items=args.items)
+            else:
+                result = production_work_plan.advance(root, args.file, items=args.items, jobs=args.jobs,
+                    answer_file=args.answer_file, **({} if args.answer_json is None else {
+                        'answer': c.decode(args.answer_json.encode('utf-8'))}))
         elif name in CRAFT_COMMANDS:
             import craft_consultation
             result = craft_consultation.command(args, parser)

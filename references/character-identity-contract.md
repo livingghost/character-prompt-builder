@@ -143,6 +143,12 @@ to distinguish a selection issue from a nonblocking limitation or improvement.
 - relationship state
 - scene, camera, lighting, or target model
 
+This list separates ownership from identity. Neither inclusion in this list
+nor absence from it instructs the author to exclude a property from a
+reference or target image. Its selected reference contribution and
+current-scene treatment remain separate decisions, including an open
+rendering treatment.
+
 The growth contract carries that split in its own fields. `identity_lock_fields` names the exact stable paths that must transfer across scenes, `variant_fields` names the exact paths an approved Appearance Variant may change without redefining identity, `grooming_state` holds the current scene-resolved condition, and `source_confidence` declares the authority behind the record. Naming a path in either array does not make a current value into identity; the paths must agree with the owning Identity or Appearance Contract and with the resolved scene state.
 
 ## Rendered reference transfer boundary

@@ -11,6 +11,7 @@ import copy
 from pathlib import Path, PurePosixPath
 from typing import Any, Sequence
 
+from authoring_work import expand_basis
 import execution_contract as c
 import production_store as store
 from pack_manager import generate_uuid7
@@ -222,7 +223,7 @@ def draft_prompt(root: Path, run: str, destination: str, *, reading_options: dic
     read = SavedReferenceReader(captured, captured.bytes)
     prompt = read(task['delivery']['path'])
     choices = task_selection(root, task, read, compare_amend=True, saved_references=references)
-    basis = {**c.decode(read(task['work_basis'])), 'operation': 'amend', 'baseline': choices,
+    basis = {**expand_basis(c.decode(read(task['work_basis']))), 'operation': 'amend', 'baseline': choices,
              'change_scope': {'change': ['rendition.prompt'], 'retain': []}}
     scope = selection(root, choices, task, basis=basis, selected_stage='prepare', read_source=read)
     package = source.artifacts['package.json']
@@ -345,7 +346,7 @@ def derive(root: Path, run: str, *, changes_file: str | None = None, prepare: bo
     if task_id is not None and task_id != task['task_id']:
         task['task_id'] = task_id
         task['authority'] = None
-    prior_work = c.decode(_captured(loaded, task['work_basis']))
+    prior_work = expand_basis(c.decode(_captured(loaded, task['work_basis'])))
     fields = plan.get('mutable_fields', {})
     changes = {}
     request = None

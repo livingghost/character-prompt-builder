@@ -1136,6 +1136,19 @@
             "$ref": "#/$defs/candidate_state"
           }
         },
+        "candidate_images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate_images"
+          },
+          "description": "Derived, extension-bearing copies of the exact saved candidate image bytes. Export does not review, select or adopt a candidate."
+        },
+        "candidate_image_diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        },
         "freshness_diagnostics": {
           "type": "array",
           "items": {
@@ -1284,6 +1297,8 @@
         "task_disposition",
         "candidates",
         "candidate_states",
+        "candidate_images",
+        "candidate_image_diagnostics",
         "freshness_diagnostics",
         "freshness_notices",
         "selection_diagnostics",
@@ -1500,6 +1515,56 @@
         "selection_requirements",
         "selection_current",
         "selection_diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "candidate_images": {
+      "type": "object",
+      "properties": {
+        "candidate": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\.[A-Za-z0-9]+$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "media_type": {
+                "type": "string",
+                "pattern": "^image/"
+              },
+              "media": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "path",
+              "sha256",
+              "size",
+              "media_type",
+              "media"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "candidate",
+        "images"
       ],
       "additionalProperties": false
     }

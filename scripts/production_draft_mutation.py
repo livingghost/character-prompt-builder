@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+from authoring_work import expand_basis, stored_basis
 import execution_contract as c
 import production_authoring as authoring
 import production_authoring_state as state
@@ -53,7 +54,7 @@ def update_draft(root: Path, choices_path: str, transform, *, operation: str = '
         basis_file = c.local(root, basis_path)
         with c.file_lock(basis_file):
             basis_raw = c.read(basis_file)
-            basis = c.decode(basis_raw)
+            basis = expand_basis(c.decode(basis_raw))
             reader = InputEvidence(root)
             proposed = transform(copy.deepcopy(choices), copy.deepcopy(basis), reader)
             if not isinstance(proposed, tuple) or len(proposed) not in {2, 3}:
@@ -115,7 +116,7 @@ def update_draft(root: Path, choices_path: str, transform, *, operation: str = '
             for name, raw in observed.items():
                 if name not in staged and not name.startswith('@'):
                     predecessors.setdefault(name, raw)
-            replacements = {basis_path: c.encoded(revised), choices_path: c.encoded(projected)}
+            replacements = {basis_path: c.encoded(stored_basis(revised)), choices_path: c.encoded(projected)}
             changed = _publish(root, predecessors=predecessors, replacements=replacements,
                                sources=staged, operation=operation)
     inspect_argv = python_argv(Path(__file__).with_name('production_workflow.py'), 'inspect-inputs',

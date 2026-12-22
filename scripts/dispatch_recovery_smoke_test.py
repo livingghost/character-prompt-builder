@@ -112,7 +112,98 @@ class DispatchRecoveryTests(unittest.TestCase):
         self.assertTrue(report['execution_completed']);self.assertEqual(len(self.candidates()),2)
         self.assertEqual(c.load(journal.path/'request.json'),self.send.call_args.args[0])
         self.assertEqual(len(studio.read_iterations(studio.character_dir(self.root,'robot'))),2)
+        item=report['runs'][0]
+        self.assertEqual(len(item['candidate_images']),2)
+        self.assertEqual(item['candidate_image_diagnostics'],[])
+        for candidate in self.candidates():
+            exported=next(row for row in item['candidate_images'] if row['candidate']==candidate['sha256'])['images'][0]
+            self.assertEqual(Path(exported['path']).suffix,'.png')
+            self.assertEqual(c.sha256_file(Path(exported['path'])),candidate['data']['files'][0]['sha256'])
+        workflow.schema_check(report,'status')
+        from production_status_view import summary
+        shown=summary(self.root,report,run=self.run)
+        workflow.schema_check(shown,'status-summary')
+        self.assertEqual(shown['runs'][0]['candidate_images'],item['candidate_images'])
         self.key.assert_not_called()
+
+    def test_candidate_image_export_recovers_without_another_send(self):
+        import artifact_review
+        with patch.object(artifact_review,'export_candidate_image',side_effect=OSError('Synthetic derived output interruption')):
+            first=self.call()
+        self.assertTrue(first['execution_completed'])
+        self.assertTrue(first['ok'])
+        self.assertEqual(len(self.candidates()),2)
+        self.assertEqual(first['runs'][0]['candidate_images'],[])
+        problems=first['runs'][0]['candidate_image_diagnostics']
+        self.assertEqual(first['warnings'],problems)
+        self.assertEqual(len(problems),2)
+        self.assertEqual(problems[0]['code'],'INPUT_UNREADABLE')
+        self.assertEqual(problems[0]['severity'],'warning')
+        self.assertIn('artifact_review.py',problems[0]['required_action'])
+        self.assertNotEqual(first['runs'][0]['next_action']['command'],'resume')
+        workflow.schema_check(first,'status')
+        before=self.rows()
+        with patch.object(transport_synthetic,'send',side_effect=AssertionError('No retransmission')):
+            second=execution.status(self.root,self.run)
+        self.assertEqual(second['runs'][0]['candidate_image_diagnostics'],[])
+        self.assertEqual(len(second['runs'][0]['candidate_images']),2)
+        self.assertEqual(self.rows(),before)
+        self.assertEqual(self.send.call_count,1)
+
+    def test_status_reuses_verified_displays_without_decoding_or_publishing(self):
+        import artifact_review
+        first=self.call()['runs'][0]
+        with patch.object(artifact_review.media,'image_presentation',side_effect=AssertionError('Repeated decode')), \
+                patch.object(artifact_review,'publish',side_effect=AssertionError('Repeated publication')):
+            second=execution.status(self.root,self.run)['runs'][0]
+        self.assertEqual(first['candidate_images'],second['candidate_images'])
+        self.assertEqual(second['candidate_image_diagnostics'],[])
+        self.assertEqual(self.send.call_count,1)
+
+    def test_status_checks_display_manifest_against_the_saved_candidate(self):
+        first=self.call()['runs'][0]
+        image=first['candidate_images'][0]['images'][0]
+        manifest=Path(image['path']).parent/'images.json'
+        changed=c.load(manifest)
+        changed['images'][0]['media']['height']+=1
+        manifest.write_bytes(c.encoded(changed))
+        status=execution.status(self.root,self.run)['runs'][0]
+        self.assertEqual(status['candidate_images'],first['candidate_images'][1:])
+        self.assertEqual(len(status['candidate_image_diagnostics']),1)
+        self.assertEqual(c.load(manifest),changed)
+        self.assertNotEqual(status['next_action']['command'],'resume')
+
+    def test_existing_candidate_image_is_never_overwritten_during_status(self):
+        self.call()
+        exported=Path(execution.status(self.root,self.run)['runs'][0]['candidate_images'][0]['images'][0]['path'])
+        changed=bytes([exported.read_bytes()[0] ^ 1])+exported.read_bytes()[1:]
+        exported.write_bytes(changed)
+        before=self.rows()
+        report=execution.status(self.root,self.run)
+        self.assertEqual(report['runs'][0]['candidate_image_diagnostics'][0]['code'],'INPUT_CONSISTENCY_ERROR')
+        self.assertEqual(exported.read_bytes(),changed)
+        self.assertEqual(self.rows(),before)
+
+    def test_status_publishes_candidate_images_for_an_existing_captured_run(self):
+        self.call()
+        export_root=self.root/'reviews/candidate-images'
+        import shutil
+        shutil.rmtree(export_root)
+        before=self.rows()
+        report=execution.status(self.root,self.run)
+        self.assertTrue(report['runs'][0]['candidate_images'])
+        self.assertTrue(all(Path(image['path']).is_file() for row in report['runs'][0]['candidate_images'] for image in row['images']))
+        self.assertEqual(self.rows(),before)
+
+    def test_export_missing_after_capture_is_visible_without_a_duplicate_candidate(self):
+        self.call()
+        exported=Path(execution.status(self.root,self.run)['runs'][0]['candidate_images'][0]['images'][0]['path'])
+        exported.unlink()
+        before=self.rows()
+        report=execution.status(self.root,self.run)
+        self.assertEqual(report['runs'][0]['candidate_image_diagnostics'][0]['code'],'INPUT_CONSISTENCY_ERROR')
+        self.assertFalse(exported.exists())
+        self.assertEqual(self.rows(),before)
 
     def test_low_level_preview_writes_no_events_or_claim(self):
         options=self.low_level_options();before=self.rows()

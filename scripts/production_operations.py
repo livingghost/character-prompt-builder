@@ -407,6 +407,7 @@ def implementation_error(changed: list[tuple], *, run: str | None) -> Production
 
 def check_authoring_work(task: dict, *, read) -> dict:
     """Validate one task's actual content against its acquired common work basis."""
+    from authoring_work import expand_basis
     import production_authoring_work
     from production_compiler import GENERATION_FILES, JSON_FILES
     path = task.get('work_basis')
@@ -417,7 +418,7 @@ def check_authoring_work(task: dict, *, read) -> dict:
                 'Extract that work with extract WORK --basis --out BASIS.json, select it as task.work_basis, '
                 'and export the corresponding applied sources before check or prepare.',
             guidance={'document_path': 'references/runtime/authoring-work.md'})
-    basis = c.decode(read(path))
+    basis = expand_basis(c.decode(read(path)))
     documents = {}
     for field in GENERATION_FILES:
         selected = (task.get('generation') or {}).get(field)

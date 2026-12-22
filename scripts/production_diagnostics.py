@@ -107,6 +107,7 @@ PHASE_DOCUMENTS = {
     'publication': 'references/runtime/production-preparation.md#unpublished-staging-and-interrupted-publication',
     'authorization': 'references/runtime/production-permissions.md#authorization-and-execution-records',
     'readiness': 'references/runtime/production-request-execution.md#execute-the-prepared-request',
+    'candidate-image-export': 'references/runtime/evidence-review.md#present-a-verified-candidate-image',
     'resume': 'references/runtime/production-recovery.md#status-and-resume',
 }
 PHASE_SCHEMAS = {

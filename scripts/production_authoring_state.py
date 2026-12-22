@@ -57,7 +57,7 @@ def _plan_publication_action(root: Path, task: dict | None, choices: str | None,
             or not isinstance(state.get('items'), dict)):
         return None
     owned = []
-    for entry in state.get('items', {}).values():
+    for name, entry in state.get('items', {}).items():
         if not isinstance(entry, dict):
             continue
         source = entry.get('source') or {}
@@ -73,15 +73,14 @@ def _plan_publication_action(root: Path, task: dict | None, choices: str | None,
         if (source_path == selected_path and entry.get('run') is None
                 and entry.get('phase') in {'source', 'authoring'}
                 and entry.get('status') in {'pending', 'needs-input', 'blocked'}):
-            owned.append(entry)
+            owned.append(name)
     if len(owned) != 1:
         return None
     recovery = production_work_plan.publication_recovery(root, task['production_plan'], state,
                                                          choices=selected_path)
     if recovery['next_actions']:
         return recovery['next_actions'][0]
-    import work_ledger
-    return work_ledger.plan_action(root, task)
+    return production_work_plan.action(root, task['production_plan'], items=owned)
 
 
 def current_task(root: Path, *, task: dict | None = None, report: dict | None = None,
@@ -434,7 +433,7 @@ def attach_identity_repair(root: Path, choices_path: str, error, *,
     continuation = production_work_plan.draft_continuation(root, task_id, choices_path)
     if continuation is not None:
         error.diagnostic.details.update(plan=continuation['plan'],
-            plan_continuation=production_work_plan.action(root, continuation['plan']),
+            plan_continuation=production_work_plan.action(root, continuation['plan'], items=continuation['items']),
             current_owner={'choices': choices_path, 'task_id': task_id})
     if proposal_choices_path is not None:
         error.diagnostic.details['proposed_candidate'] = {'choices': proposal_choices_path}

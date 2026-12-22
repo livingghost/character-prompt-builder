@@ -110,8 +110,8 @@
         },
         {
           "section_id": "read-the-current-stage",
-          "sha256": "9952f8ebe78429b13312e96d05d557e8ca25f1d6ad2e34fce17d252b96b3f058",
-          "size": 8362
+          "sha256": "88b36016cac3b3e1f2a7b3046f66e42dc5a83fb643f2fb5bb3676d88ab593f42",
+          "size": 8750
         },
         {
           "section_id": "read-an-operation-without-editable-choices",
@@ -180,8 +180,8 @@
         },
         {
           "section_id": "read-and-apply-a-visual-source",
-          "sha256": "65c079bf39244af4bec8dcc3300d996c147d785d66d753f093e62cfb3bc0948d",
-          "size": 9626
+          "sha256": "9dd6e728bb789c4528aaec667707100cbbffe11b13f275f7553a1b17a9747a5f",
+          "size": 9818
         },
         {
           "section_id": "form-a-prompt-from-an-image",
@@ -195,13 +195,13 @@
         },
         {
           "section_id": "form-a-prompt-from-an-idea",
-          "sha256": "ddd2c45a5575f336fdcc03f9cef3dc8116efa9b00c391fd9141396feb1fbcc37",
-          "size": 5606
+          "sha256": "cdfe1f1e8d909f530dbfcc98e8350007c9738f9ae7abda9353c6484e2387c15d",
+          "size": 5892
         },
         {
           "section_id": "worked-depictions",
-          "sha256": "f77e1ae3c3589cafb06529058c3ae4c2ec36cb04eecbe22c44b729abf483ac24",
-          "size": 7145
+          "sha256": "7bb8a1f9b8158701b5fae55af2bafce669aa0cd875ef87ee23e9a1ae18e6ce86",
+          "size": 7754
         },
         {
           "section_id": "judge-requirements-and-realizations",
@@ -270,8 +270,8 @@
         },
         {
           "section_id": "establish-the-editable-definition",
-          "sha256": "9d79fbb90a3b21db7e6614742c8ca328b4961e8d30e80caf9ec91f8b4a182920",
-          "size": 3877
+          "sha256": "68515ee387b2dedd8ea7c1f9fffa04d3ffe0dfa72935886abedf4fc95bad7a36",
+          "size": 4156
         },
         {
           "section_id": "keep-specialist-documents-at-their-owner",
@@ -335,8 +335,8 @@
         },
         {
           "section_id": "reuse-complete-knowledge-in-this-context",
-          "sha256": "9416dd16d8cf2b65f31209cb3476d3a252a4eb25fc782b1d4da7ae23c171b262",
-          "size": 4708
+          "sha256": "de7f62dd61c3be8f6943e124e6cdad1e3849ea233ae0e8da8f4edc1a7fa02e40",
+          "size": 4726
         },
         {
           "section_id": "rebuild-knowledge-in-a-fresh-context",
@@ -875,8 +875,8 @@
         },
         {
           "section_id": "selection-and-authority",
-          "sha256": "3bb60a411ed3f878a9939b32d0f23bab5b284c05b07ff230483fa87105fe118c",
-          "size": 2286
+          "sha256": "295c37ce015c447d36dca3c5d7b3bf038a937b984c3f9835abc69977c3b38e6a",
+          "size": 2644
         },
         {
           "section_id": "resolve-the-attributes-needed-by-this-image",
@@ -885,8 +885,8 @@
         },
         {
           "section_id": "record-selected-reference-uses",
-          "sha256": "49b3adc60b7adf54848cd65be2a7c347405be3bd603afba945a25d1db9cf20ea",
-          "size": 5102
+          "sha256": "1866aaf49abf2e54ba79bed2d3dca4ce1cd7f46cc49e6c65f8e23073af2534ce",
+          "size": 5631
         },
         {
           "section_id": "reference-identities-and-coverage",
@@ -900,8 +900,8 @@
         },
         {
           "section_id": "bind-reference-wording-to-prepared-media",
-          "sha256": "e3e3c20d48490b1e0b57e6dcb8b120d4429e5204e8c26aa352fcb6aca24013a8",
-          "size": 3939
+          "sha256": "c7944cf5c590db1ce7f2d94635902096289019b29b55658c660baa088c4b8ef7",
+          "size": 4105
         },
         {
           "section_id": "bind-the-actual-transport",
@@ -995,13 +995,13 @@
         },
         {
           "section_id": "layout",
-          "sha256": "9d63880439d16d7a18d8c99472105339908dee3e242aabee51ab397d1de7eafb",
-          "size": 3491
+          "sha256": "712100c02f0d1ea661b658b578d928d1e7b1bf95f396f018086b45f0896a5a27",
+          "size": 3569
         },
         {
           "section_id": "the-work-trail",
-          "sha256": "908bad0fc5528b8c55f59ae86039a6962c41c18edb19e221683a7fc2879fd406",
-          "size": 2889
+          "sha256": "d9b49ef8304efa6db110f86dc27c76708839a684f0766bc40e50c8e756c2268d",
+          "size": 3025
         },
         {
           "section_id": "answers-returning-to-an-earlier-step-and-temporary-task-switches",
@@ -1116,5 +1116,5 @@
   "route": "state-series",
   "scope": null,
   "source_kind": null,
-  "reading_key": "94bb6901fa89666e3d4c361f06c8e72a"
+  "reading_key": "6822f8bc775079894476070f2378d100"
 }

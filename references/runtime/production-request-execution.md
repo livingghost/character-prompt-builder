@@ -95,6 +95,15 @@ image for region observations and the review export.
 A dispatcher capture must match its already recorded downloaded results.
 An external capture cannot exceed the claimed count, and an identical capture creates no second result.
 A media header or probe is a processing check, not evidence of an observed expression or a heard sound.
+An image candidate's saved bytes are automatically copied into its stable
+derived export with the extension of the decoded format. Dispatcher capture
+returns these paths in `candidate_images`. External reception returns the same
+entries directly. If an export fails, `candidate_image_diagnostics` explains how
+to create a separate display from the saved candidate. The original receipt
+and execution result stay in effect. This copy is not a second candidate, observation, review,
+selection or adoption. [Artifact reviews](evidence-review.md#present-a-verified-candidate-image)
+owns the export and its exact-byte, non-overwriting recovery contract.
+
 ## Managed next-action drafts during repeated work
 
 `status` names a draft under `production/decisions/RUN/KIND/BASIS_DIGEST.json`, scoped to the exact run, candidate and decision basis. When that draft exists, the next action points to inspection/completion and the appropriate apply command instead of repeating a failing `--out` write. A completed draft is not evidence of approval until the usual validator accepts its actual author evidence. A new review basis gets a different draft; no existing decision file is overwritten.

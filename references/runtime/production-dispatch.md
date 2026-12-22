@@ -11,7 +11,7 @@ For a dispatcher, `execute` performs these steps in order:
 3. It resolves the Studio's credential selection and checks current grants and exact request approval.
 4. In one transaction, it records the dispatcher handoff, records execution ownership with the nonsecret credential selection and claims the run.
 5. The transaction commits before network I/O; each upload and the send then gets its own durable start boundary.
-6. It saves the provider answer, downloads every returned image and registers each one as a candidate.
+6. It saves the provider answer, downloads every returned image and registers each one as a candidate. Each registered image is also published automatically under the Studio's `reviews/candidate-images/RUN/CANDIDATE/` directory with an extension derived from its decoded bytes. The response reports these paths in `candidate_images`. Display failures appear in `candidate_image_diagnostics` and leave capture and execution completion unchanged. The derived copy preserves the original evidence and all review, selection and adoption decisions.
 7. Once the provider result is terminal and all returned images are saved, it deletes the inputs uploaded by this execution through the selected transport's deletion capability. Source files, generated images and response records remain saved.
 
 Missing scope or approval rolls back step 4 before any upload or send.

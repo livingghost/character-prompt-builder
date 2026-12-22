@@ -436,14 +436,85 @@ class DataFileLockTests(unittest.TestCase):
         self.assertFalse(old.is_alive()); self.assertFalse(fresh.is_alive()); self.assertEqual(errors, [])
         self.assertEqual(contract.load(self.path), {'value': 2})
 
+    def _rename_operation(self):
+        return (contract, '_rename_open_windows') if os.name == 'nt' else (os, 'replace')
+
+    def test_waiter_reopens_when_an_old_descriptor_reports_the_new_file_identity(self):
+        module, name = self._rename_operation()
+        incoming = self.root / 'incoming.json'
+        incoming.write_bytes(b'{"value":3}\n')
+        acquired = []
+        acquire, fstat = contract._acquire_file_lock, os.fstat
+
+        def wait(stream):
+            if not acquired:
+                getattr(module, name)(incoming, self.path)
+            acquire(stream)
+            acquired.append(stream)
+
+        def mounted_stat(fd):
+            if acquired and not acquired[0].closed and acquired[0].fileno() == fd:
+                return self.path.stat()
+            return fstat(fd)
+
+        with patch.object(contract, '_acquire_file_lock', wait), patch.object(os, 'fstat', mounted_stat):
+            with contract.file_lock(self.path):
+                self.assertEqual(len(acquired), 2)
+                self.assertTrue(acquired[0].closed)
+                self.assertEqual(contract.load(self.path), {'value': 3})
+
     def test_failed_replacement_keeps_the_current_owner_and_can_retry(self):
         before = self.path.read_bytes()
+        module, name = self._rename_operation()
         with contract.file_lock(self.path):
-            with patch.object(contract, 'replace_file', side_effect=OSError(5, 'synthetic rename failure')):
+            with patch.object(module, name, side_effect=OSError(5, 'synthetic rename failure')):
                 with self.assertRaises(OSError): contract.atomic_write_json(self.path, {'value': 1})
             self.assertEqual(self.path.read_bytes(), before)
             contract.atomic_write_json(self.path, {'value': 2})
         self.assertEqual(contract.load(self.path), {'value': 2})
+        self.assertEqual({path.name for path in self.root.iterdir()}, {'state.json'})
+
+    def test_transient_rename_refusal_keeps_the_same_replacement_until_success(self):
+        module, name = self._rename_operation()
+        rename = getattr(module, name)
+        attempts = []
+
+        def transient(source, target):
+            attempts.append(source)
+            self.assertEqual(contract.load(target), {'value': 0})
+            self.assertTrue(all(not call.args[0].closed for call in acquire.call_args_list))
+            if len(attempts) == 1:
+                raise PermissionError(13, 'synthetic rename refusal')
+            rename(source, target)
+
+        with patch.object(contract, '_acquire_file_lock', wraps=contract._acquire_file_lock) as acquire:
+            with contract.file_lock(self.path):
+                with patch.object(module, name, transient), patch.object(contract.time, 'sleep', lambda _: None):
+                    contract.atomic_write_json(self.path, {'value': 1})
+                self.assertEqual(len(attempts), 2)
+                self.assertEqual(attempts[0], attempts[1])
+                self.assertEqual(acquire.call_count, 2)
+                original, replacement = (call.args[0] for call in acquire.call_args_list)
+                self.assertTrue(original.closed)
+                self.assertFalse(replacement.closed)
+                self.assertEqual(contract.load(self.path), {'value': 1})
+            self.assertTrue(replacement.closed)
+
+    def test_retry_preserves_another_writers_replacement(self):
+        module, name = self._rename_operation()
+        rename = getattr(module, name)
+        edited = self.root / 'edited.json'
+        edited.write_bytes(b'{"value":4}\n')
+
+        def interrupted(source, target):
+            rename(edited, target)
+            raise PermissionError(13, 'synthetic rename refusal')
+
+        with contract.file_lock(self.path):
+            with patch.object(module, name, interrupted), patch.object(contract.time, 'sleep', lambda _: None):
+                with self.assertRaisesRegex(ValueError, 'outside its update scope'):
+                    contract.atomic_write_json(self.path, {'value': 1})
+        self.assertEqual(contract.load(self.path), {'value': 4})
         self.assertEqual({path.name for path in self.root.iterdir()}, {'state.json'})
 
     def test_release_failure_still_closes_every_owned_handle(self):

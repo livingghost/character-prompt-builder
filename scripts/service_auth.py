@@ -204,7 +204,6 @@ def _write(path: Path, document: dict, *, expected_raw: bytes | None) -> None:
             current = None
         if current != expected_raw:
             raise AuthConfigurationError("Authentication JSON changed during this update. Retain the editor's saved file, inspect the current selection, and repeat the intended change.")
-        contract.retain_replacement_lock(temporary, path)
         contract.replace_file(temporary, path)
         contract.fsync_dir(path.parent)
     finally:

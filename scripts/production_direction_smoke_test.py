@@ -606,6 +606,11 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         self.assertEqual(received['request_evidence']['status'], 'matched-recorded-call')
         self.assertEqual(life.summary(self.root, run=run)['submissions'], 1)
         candidate = received['candidates'][0]
+        self.assertEqual(len(received['candidate_images']), 1)
+        exported = received['candidate_images'][0]
+        self.assertEqual(exported['candidate'], candidate)
+        self.assertEqual(Path(exported['images'][0]['path']).suffix, '.png')
+        self.assertEqual(Path(exported['images'][0]['path']).read_bytes(), png())
         observed = production_workspace.workspace(self.root, run, phase='observe', candidate=candidate)
         self.assertEqual(set(observed), {'phase', 'run', 'candidate', 'instruction'})
         saved = Path(observed['candidate']['files'][0]['path'])
@@ -825,6 +830,22 @@ class LifecycleTests(ExternalLifecycleFixture, unittest.TestCase):
         self.assertTrue(result['execution_completed'])
         self.assertEqual(len(result['candidates']), 1)
         self.assertEqual(life.summary(self.root, run=run)['submissions'], 1)
+
+    def test_external_receipt_survives_display_failure(self):
+        import artifact_review
+        import production_execution as execution
+        run, _, _ = self.external_case()
+        self.external_response(inline=True)
+        with patch.object(artifact_review, 'export_candidate_image', side_effect=OSError('Display unavailable')):
+            result = self.receive(run, image_pointers=[['result', 'image']])
+        self.assertTrue(result['execution_completed'])
+        self.assertEqual(result['candidate_images'], [])
+        self.assertEqual(result['candidate_image_diagnostics'][0]['severity'], 'warning')
+        before = w.load_run(self.root, run)[3]
+        report = execution.status(self.root, run)['runs'][0]
+        self.assertEqual(report['candidate_image_diagnostics'], [])
+        self.assertEqual(report['candidate_images'][0]['candidate'], result['candidates'][0])
+        self.assertEqual(w.load_run(self.root, run)[3], before)
 
     def test_external_inline_selector_decodes_actual_images_only(self):
         run, token, claim = self.external_case()

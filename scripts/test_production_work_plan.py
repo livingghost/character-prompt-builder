@@ -134,6 +134,82 @@ class WorkPlanCandidateReviewTests(review_cases.ReviewCase):
         self.assertFalse(any(row['event'] == 'selection' for row in store.event_rows(self.root, self.run)))
 
 
+class ItemProgressTests(unittest.TestCase):
+    def setUp(self):
+        import studio_workspace
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        studio_workspace.init(self.root, 'couriers', 'Synthetic character studies')
+        items = []
+        for name in ('station', 'harbor', 'meeting'):
+            f.write(self.root / (name + '.txt'), 'A courier at the ' + name + '.')
+            items.append({'name': name, 'source': {'request': name + '.txt', 'route': 'prompt-only'},
+                          'result': {'scope': 'save'}})
+        items[-1]['after'] = ['station', 'harbor']
+        self.path = plans.create(self.root, request={'items': items, 'goal': 'Three separate studies.'})['plan']
+
+    def test_selective_actions_resume_one_draft_and_leave_other_owners_unread(self):
+        from unittest.mock import patch
+        result = plans.advance(self.root, self.path, items=['station'], jobs=2)
+        self.assertEqual(result['selected_items'], ['station'])
+        self.assertEqual(result['next_action']['argv'][-4:], ['--item', 'station', '--jobs', '2'])
+        first, = result['items']
+        self.assertEqual(first['phase'], 'authoring')
+        self.assertFalse((self.root / self.path).parent.joinpath('harbor').exists())
+        station = c.load(self.root / self.path)['items']['station']
+        original = c.read
+
+        def read(file, *args, **kwargs):
+            if 'station' in Path(file).parts:
+                self.fail('A different draft was opened during a focused advance.')
+            return original(file, *args, **kwargs)
+
+        with patch.object(c, 'read', side_effect=read):
+            result = plans.advance(self.root, self.path, items=['harbor', 'meeting'])
+            self.assertEqual([row['name'] for row in result['items']], ['harbor', 'meeting'])
+            self.assertEqual(result['items'][1]['current']['waiting_for'], ['station', 'harbor'])
+            self.assertEqual(result['continuation_observation']['observed_items'], ['harbor', 'meeting'])
+            inspected = plans.create(self.root, self.path, items=['harbor'])
+            self.assertEqual(inspected['next_action']['argv'][-2:], ['--item', 'harbor'])
+        self.assertEqual(station, c.load(self.root / self.path)['items']['station'])
+
+    def test_saved_broad_action_is_scoped_to_the_inspected_item(self):
+        state = c.load(self.root / self.path)
+        state['items']['harbor']['current'] = {'next_action': plans.action(self.root, self.path)}
+        f.write(self.root / self.path, state)
+        report = plans.inspect(self.root, self.path, items=['harbor'])
+        self.assertEqual(report['items'][0]['current']['next_action']['argv'][-2:], ['--item', 'harbor'])
+        self.assertEqual(c.load(self.root / self.path), state)
+
+    def test_invalid_selection_or_capacity_cannot_open_an_item(self):
+        before = (self.root / self.path).read_bytes()
+        for options in ({'items': ['harbor', 'other']}, {'jobs': 0}, {'jobs': -1}):
+            with self.assertRaises(ValueError):
+                plans.advance(self.root, self.path, **options)
+        self.assertEqual(before, (self.root / self.path).read_bytes())
+
+    def test_disjoint_changes_survive_while_shared_decisions_and_dependencies_conflict(self):
+        def edit(name):
+            return plans._PlanUpdate(self.root, self.path, items=[name])
+        a, b, dependency, stale = [edit(name) for name in ('station', 'harbor', 'meeting', 'station')]
+        for name, update in (('station', a), ('harbor', b)):
+            update.state['items'][name]['phase'] = 'authoring'
+            update.save()
+        for update in (dependency, stale):
+            with self.assertRaises(plans._PlanChanged) as blocked:
+                update.save()
+            action = blocked.exception.diagnostic.details['next_action']
+            self.assertEqual(action['argv'][-2:], ['--item', update.items[0]])
+        saved = c.load(self.root / self.path)['items']
+        self.assertEqual([saved[name]['phase'] for name in ('station', 'harbor')], ['authoring'] * 2)
+        a, b = edit('station'), edit('harbor')
+        a.state['answers'] = {'initial-authority': {'file': 'synthetic.json'}}
+        a.save()
+        with self.assertRaises(plans._PlanChanged):
+            b.save()
+
+
 class WorkPlanTests(unittest.TestCase):
     setUpClass = classmethod(adoption.AdoptionTests.setUpClass.__func__)
     setUp = adoption.AdoptionTests.setUp
@@ -251,10 +327,28 @@ class WorkPlanTests(unittest.TestCase):
     def test_existing_unbound_work_is_exposed_and_not_marked_from_guesswork(self):
         path = self.plan(steps=False)
         self.answer(plans.advance(self.root, path))
-        report = plans.advance(self.root, path)
+        report = plans.advance(self.root, path, items=['item-1'])
         self.assertEqual(report['state'], 'work-required', report)
+        self.assertNotIn('--item', report['next_action']['argv'])
         self.assertTrue(report['remaining_work']['steps'])
         self.assertTrue(all(not row['done_at'] for row in work_ledger.read_current(self.root)['steps']))
+
+    def test_another_item_can_join_before_independent_work_finishes(self):
+        import production_plan_items
+        path = self.plan(steps=False)
+        self.answer(plans.advance(self.root, path))
+        before = plans.advance(self.root, path)
+        self.assertEqual(before['state'], 'work-required')
+        f.write(self.root / 'another.txt', 'A second courier with a worn canvas bag.')
+        added = production_plan_items.add(self.root, path, 'second', {
+            'source': {'request': 'another.txt', 'route': 'prompt-only'}, 'result': {'scope': 'save'}})
+        self.assertEqual(added['state'], 'active')
+        self.assertEqual(added['items'][0]['name'], 'second')
+        state = c.load(self.root / path)
+        self.assertEqual(state['prior_checks'][-1]['remaining_work'], before['remaining_work'])
+        self.assertEqual(state['items']['item-1']['status'], 'complete')
+        self.assertIsNone(state['verification'])
+        self.assertNotIn('remaining_work', state)
 
     def test_single_delivery_plan_reconciles_only_the_same_direct_work_completion(self):
         path = self.plan('delivery-only', steps=False)
@@ -398,6 +492,122 @@ class WorkPlanTests(unittest.TestCase):
         self.assertNotEqual(two['state'], 'blocked')
         self.assertEqual(before, store.event_rows(self.root, self.run))
         self.assertEqual({file: file.read_bytes() for file in owned_paths}, owned_before)
+
+    def test_finished_work_repairs_the_plan_after_an_interrupted_projection(self):
+        path = self.plan('prepared-input')
+        file = self.root / path
+        publish = c.atomic
+
+        def interrupted(target, raw, **kwargs):
+            if target == file and c.decode(raw)['status'] == 'complete':
+                raise OSError('Synthetic interruption after the work finish')
+            return publish(target, raw, **kwargs)
+
+        with patch.object(c, 'atomic', side_effect=interrupted), self.assertRaisesRegex(OSError, 'after the work finish'):
+            plans.advance(self.root, path)
+        stale = file.read_bytes()
+        self.assertNotEqual(c.decode(stale)['status'], 'complete')
+        self.assertIsNone(work_ledger.read_current(self.root))
+        history = work_ledger.read_ledger(self.root)
+        self.assertEqual(sum(e['event'] == 'finished' for e in history), 1)
+        before = store.event_rows(self.root, self.run)
+        with patch.object(plans, '_run', side_effect=AssertionError('repeated production')), \
+                patch.object(work_ledger, 'finish_plan', side_effect=AssertionError('repeated completion')):
+            self.assertEqual(plans.inspect(self.root, path)['state'], 'complete')
+            self.assertEqual(file.read_bytes(), stale)
+            report = plans.refresh(self.root, path)
+            self.assertEqual(report['verification'], {'ok': True, 'scope': 'prepared-input'})
+            self.assertEqual(c.load(file)['status'], 'complete')
+            self.assertEqual(plans.advance(self.root, path)['state'], 'complete')
+        self.assertEqual(work_ledger.read_ledger(self.root), history)
+        self.assertEqual(store.event_rows(self.root, self.run), before)
+        changed = c.decode(stale)
+        changed['items']['item-1']['evidence'].clear()
+        c.atomic_write_json(file, changed)
+        with self.assertRaisesRegex(ValueError, 'differ from the finished task'):
+            plans.advance(self.root, path)
+
+    def test_repair_checks_the_saved_plan_before_projection_of_current_sheet_use(self):
+        path = self.plan()
+        self.answer(plans.advance(self.root, path))
+        file = self.root / path
+        publish = c.atomic
+
+        def interrupted(target, raw, **kwargs):
+            if target == file and c.decode(raw)['status'] == 'complete':
+                raise OSError('Synthetic interruption after adoption')
+            return publish(target, raw, **kwargs)
+
+        with patch.object(c, 'atomic', side_effect=interrupted), self.assertRaisesRegex(OSError, 'after adoption'):
+            plans.advance(self.root, path)
+        state = c.load(file)
+        state['items']['item-1'].pop('current_use', None)
+        c.atomic_write_json(file, state)
+        before = store.event_rows(self.root, self.run)
+        with patch.object(curation, 'apply', side_effect=AssertionError('repeated adoption')):
+            recovered = plans.advance(self.root, path)
+        self.assertEqual(recovered['state'], 'complete')
+        self.assertIn('current_use', recovered['items'][0])
+        self.assertEqual(store.event_rows(self.root, self.run), before)
+
+    def test_interrupted_task_after_journal_finish_recovers_without_repeating_effects(self):
+        path = self.plan('prepared-input')
+        with patch.object(work_ledger, '_save_finished_task', side_effect=OSError('Synthetic snapshot failure')), \
+                self.assertRaisesRegex(OSError, 'snapshot failure'):
+            plans.advance(self.root, path)
+        history = work_ledger.read_ledger(self.root)
+        self.assertEqual(history[-1]['event'], 'finished')
+        with patch.object(plans, '_run', side_effect=AssertionError('repeated production')):
+            self.assertEqual(plans.advance(self.root, path)['state'], 'complete')
+        self.assertIsNone(work_ledger.read_current(self.root))
+        self.assertEqual(work_ledger.read_ledger(self.root), history)
+
+    def test_unbound_answer_is_preserved_without_becoming_a_new_decision(self):
+        path = self.plan()
+        folder = (self.root / path).parent / 'item-1'
+        folder.mkdir(exist_ok=True)
+        orphan = folder / 'curation.json'
+        answer = {'reason': 'An unbound answer from a separate attempt.'}
+        c.atomic_write_json(orphan, answer)
+        waiting = plans.advance(self.root, path)
+        opened = self.root / waiting['items'][0]['current']['answer_file']
+        self.assertNotEqual(opened, orphan)
+        self.assertEqual(c.load(orphan), answer)
+        self.assertEqual(plans.advance(self.root, path)['items'][0]['phase'], 'curation')
+
+    def test_inline_answer_preserves_an_edit_after_the_plan_opened(self):
+        path = self.plan()
+        pending = plans.advance(self.root, path)
+        answer = self.answer(pending)
+        before = (self.root / answer).read_bytes()
+        with self.assertRaisesRegex(ProductionError, 'pending answer changed'):
+            plans.advance(self.root, path, answer_file=answer, answer={'reason': 'A second writer.'})
+        self.assertEqual((self.root / answer).read_bytes(), before)
+        self.assertEqual(plans.advance(self.root, path)['state'], 'complete')
+
+    def test_busy_work_writer_stops_and_preserves_the_pending_plan(self):
+        path = self.plan('prepared-input')
+        before = (self.root / path).read_bytes()
+        update = plans._PlanUpdate(self.root, path)
+        update.state['status'] = 'work-required'
+        with work_ledger.task_update(self.root):
+            self.assertEqual(plans.inspect(self.root, path)['state'], 'active')
+            with self.assertRaisesRegex(ProductionError, 'Another operation is saving'):
+                update.save()
+        self.assertEqual((self.root / path).read_bytes(), before)
+        self.assertEqual(plans.advance(self.root, path)['state'], 'complete')
+
+    def test_plan_updates_compare_the_actual_acquired_revision(self):
+        path = self.plan('prepared-input')
+        first = plans._PlanUpdate(self.root, path)
+        second = plans._PlanUpdate(self.root, path)
+        first.state['status'] = 'work-required'
+        second.state['status'] = 'blocked'
+        first.save()
+        with self.assertRaisesRegex(ProductionError, 'Another update changed this plan') as problem:
+            second.save()
+        self.assertEqual(problem.exception.diagnostic.details['next_action']['command'], 'plan')
+        self.assertEqual(c.load(self.root / path), first.state)
 
     def test_interrupted_milestone_replay_restores_the_same_task_and_pointer(self):
         path = self.plan()

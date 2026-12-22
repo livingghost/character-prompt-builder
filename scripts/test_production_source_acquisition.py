@@ -74,6 +74,44 @@ class SourceProjectionTests(unittest.TestCase):
             request='Inspect the declared synthetic source.', read_source=lambda path: self.raw,
             initial=True, focus='supporting-setting')
 
+    def test_repeated_binary_content_survives_independent_selection_and_source_removal(self):
+        raw = b'\xff' + bytes(range(256)) * 32
+        sources = {name: core.acquire_source(raw, format='binary', origin={'path': name})
+                   for name in ('first', 'second', 'last')}
+        selected = {'only': {'source': 'last', 'pointer': ''}}
+        basis = core.revise_basis(self.basis, sources=sources, applications=selected)
+        saved = c.encoded(core.stored_basis(basis))
+        self.assertEqual(saved.count(sources['first']['data'].encode('ascii')), 1)
+        self.assertEqual(core.expand_basis(c.decode(saved)), basis)
+        partial = c.decode(saved)
+        del partial['sources']['first']
+        resolved = core.resolve_work({'basis': partial, 'content': {}}, complete=False)
+        self.assertEqual(resolved['context']['applications']['only']['value'], sources['last'])
+        kept = core.revise_basis(core.expand_basis(partial), sources={'last': sources['last']})
+        self.assertEqual(core.stored_basis(kept), kept)
+        self.assertEqual(core.source_bytes(kept['sources']['last']), raw)
+
+    def test_shared_binary_checks_the_payload_and_each_source_binding(self):
+        source = core.acquire_source(b'\xff\x00\x01', format='binary')
+        other = core.acquire_source(b'\xfe\x00\x01', format='binary')
+        basis = core.revise_basis(self.basis, sources={
+            'first': source, 'second': source, 'third': other, 'fourth': other})
+        for fault in ('missing', 'replaced', 'redirected', 'changed-hash', 'wrong-format'):
+            with self.subTest(fault=fault):
+                saved = c.decode(c.encoded(core.stored_basis(basis)))
+                if fault == 'missing':
+                    del saved['shared_binary']
+                elif fault == 'replaced':
+                    saved['shared_binary'][source['sha256']] = 'AAAA'
+                elif fault == 'redirected':
+                    saved['sources']['second']['data']['shared'] = other['sha256']
+                elif fault == 'changed-hash':
+                    saved['sources']['second']['sha256'] = other['sha256']
+                else:
+                    saved['sources']['second']['format'] = 'text'
+                result = core.validate_work({'basis': saved, 'content': {}})
+                self.assertFalse(result['ok'])
+
     def test_direct_current_task_and_acquisition_share_exact_projection(self):
         task, choices = candidate([self.row])
         direct, direct_basis, _ = work.begin(choices, task=task, operation='compose',
@@ -271,6 +309,63 @@ class SourceAcquisitionTests(SourceAcquisitionFixture, unittest.TestCase):
         self.assertEqual((details['media']['width'], details['media']['height']), (35, 27))
         self.assertEqual(details['embedded']['text']['parameters']['value'], 'Steps: 30, Sampler: Euler')
         self.assertEqual(core.source_bytes(c.load(self.root / self.basis_path)['sources']['design']), raw)
+
+    def test_duplicate_image_draft_keeps_history_when_one_origin_changes(self):
+        from PIL import Image
+        import production_reading_scope
+        path = self.root / 'shared.png'
+        Image.new('RGB', (35, 27), 'blue').save(path)
+        original = path.read_bytes()
+        for ident in ('first', 'second'):
+            row = source_row(id=ident, path=path.name, role='reference', locator=ident)
+            row.pop('identity')
+            (self.root / self.row_path).write_bytes(c.encoded(row))
+            self.acquire()
+        saved = self.root / self.basis_path
+        old = core.expand_basis(c.load(saved))
+        payload = old['sources']['first']['data'].encode('ascii')
+        self.assertEqual(saved.read_bytes().count(payload), 1)
+        scope = production_reading_scope.from_work({'basis': c.load(saved), 'content': {}}, stage='definition')
+        self.assertIn('image', scope['source_formats'])
+        self.assertEqual(work.project(c.load(saved), self.choices, 'projection'),
+                         work.project(old, self.choices, 'projection'))
+        self.assertFalse(self.acquire()['changed'])
+        self.assertTrue(inputs.build_inputs(self.root, None, self.choices_path, 'shared-built')['ok'])
+
+        Image.new('RGB', (35, 27), 'green').save(path)
+        self.acquire()
+        updated = core.expand_basis(c.load(saved))
+        archived = 'second:captured:' + c.content_id(old['sources']['second'])
+        self.assertEqual(updated['sources'][archived], old['sources']['second'])
+        self.assertEqual(updated['sources']['first'], old['sources']['first'])
+        self.assertEqual(core.source_bytes(updated['sources'][archived]), original)
+        self.assertEqual(core.source_bytes(updated['sources']['second']), path.read_bytes())
+        self.assertEqual(saved.read_bytes().count(payload), 1)
+
+    def test_shared_image_can_reopen_one_application_without_either_original(self):
+        from PIL import Image
+        for name in ('left', 'right'):
+            path = self.root / (name + '.png')
+            Image.new('RGB', (37, 23), 'blue').save(path)
+            row = source_row(id=name, path=path.name, role='reference', locator=name)
+            row.pop('identity')
+            (self.root / self.row_path).write_bytes(c.encoded(row))
+            self.acquire()
+            path.unlink()
+        saved = self.root / self.basis_path
+        before = core.expand_basis(c.load(saved))
+        edit = subprocess.run([sys.executable, str(Path(core.__file__).resolve()), 'context',
+            str(saved), '--basis-only', '--remove-application', 'left'],
+            cwd=self.root, capture_output=True, timeout=30)
+        self.assertEqual(edit.returncode, 0, edit.stdout + edit.stderr)
+        self.assertEqual(len(c.load(saved)['shared_binary']), 1)
+        branch = inputs.draft_inputs(self.root, None, 'branched',
+                                     source_choices=self.choices_path, operation='compose')
+        revised = core.expand_basis(c.load(self.root / Path(branch['choices_file']).parent / 'work-basis.json'))
+        self.assertNotIn('left', revised['applications'])
+        self.assertIn('right', revised['applications'])
+        for name in ('left', 'right'):
+            self.assertEqual(core.source_bytes(revised['sources'][name]), core.source_bytes(before['sources'][name]))
 
     def concurrent_acquisitions(self, rows):
         processes = []

@@ -831,7 +831,7 @@ def _build_into_pinned(output_dir: Path) -> list[Path]:
 
 
     from reading_fixtures import fixture_reading
-    route_reading = fixture_reading(route="state-series", model=production_spec['target_model'], ledger=generated / "reads.jsonl", execution='dispatcher')
+    route_reading = fixture_reading(route="state-series", model=production_spec['target_model'], ledger=generated / "reads.jsonl", execution='dispatcher', operation='prepare', features=['generation-package'])
     write_json(generated / "route-reading.json", route_reading)
     from visual_fixtures import fixture_visual
     visual = fixture_visual(production_spec, root=generated, continuity='undecided',

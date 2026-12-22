@@ -67,7 +67,7 @@ class TextReadingOutput:
             elif isinstance(item, list):
                 for child in item:
                     visit(child)
-        for name in ('actions', 'context_reuse', 'section_selection', 'source_navigation'):
+        for name in ('actions', 'context_reuse', 'section_selection', 'source_navigation', 'after_reading'):
             if name in result:
                 visit(result[name])
         return result
@@ -109,7 +109,7 @@ class TextReadingOutput:
                  'fresh_context_bytes', 'same_context_new_bytes')},
                 reading=visible.get('reading'), choices_binding=visible.get('choices_binding'),
                 next_action=next_action)
-            for key in ('warnings', 'warning', 'diagnostics', 'notices', 'limitations', 'unresolved_target'):
+            for key in ('warnings', 'warning', 'diagnostics', 'notices', 'limitations', 'unresolved_target', 'after_reading'):
                 if key in visible:
                     controls[key] = visible[key]
         if self.directory is not None:

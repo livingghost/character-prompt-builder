@@ -473,6 +473,37 @@ the models actually exercised.
 Keep run-specific transcripts outside runtime resources and future evaluation
 contexts.
 
+### Keep an independent picture exercise
+
+To test how an author turns a brief into a picture, use a separate trial on
+a subject unrelated to the production request. Keep the exact brief and first
+prompt before feedback. Let the author read back that prompt as one picture.
+What draws attention? How do the visible relationships make the intended
+moment possible? Record gaps as well as successes. A later revision gets its
+own record. Keep the exercise, its judgments and any proposed exclusions out
+of the commission, model input and Studio. Ordinary composition, resumption
+and enlargement proceed independently of this exercise.
+
+For example, a synthetic brief asks for a courier folding an umbrella under
+a bicycle shelter. If both hands gather the fabric, a readback can note where
+the bag rests and what keeps the courier dry. An unsupported action in the
+first prompt remains evidence even if the author resolves it later.
+
+Use the trial's existing UTF-8 files. `--reading -` can take the readback on
+standard input. Save the [record](../../schemas/authoring/picture-conception.schema.json)
+outside the Studio and check it without reopening the original files.
+
+```sh
+python scripts/picture_conception.py record --request trial/brief.txt --prompt trial/first.txt --reading trial/reading.txt --out trial/first.json
+python scripts/picture_conception.py check trial/first.json
+```
+
+`record` reports `created` for a new file and `unchanged` for a matching
+retry. A different record needs a new `--out` path. `check` reports `verified`
+when the fields and saved SHA-256 match. The digest covers the three exact
+text values, including their line endings, in the project's canonical JSON
+encoding. This comparison cannot establish authorship, timing or visual quality.
+
 ## Release identity checks
 
 Use `python scripts/release_contract.py` and the `scripts/release_management_smoke_test.py`

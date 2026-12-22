@@ -10,6 +10,7 @@ import base64
 import copy
 from pathlib import Path
 
+from authoring_work import expand_basis
 import execution_contract as c
 from production_change_scope import (CHANGE_SCOPES, RETAIN_SCOPES, PROFILES,
                                      validate_change_scope)
@@ -156,7 +157,7 @@ def from_work(work: dict, *, stage: str) -> dict:
     """Derive conversational reading facts from the acquired actual input."""
     from authoring_work import resolve_work
     resolved = resolve_work(work, complete=False)
-    content, basis = resolved['content'], work['basis']
+    content, basis = resolved['content'], resolved['context']
     model_input = content.get('model_input', {})
     if not isinstance(model_input, dict):
         raise ValueError('content.model_input must be an object')
@@ -354,10 +355,12 @@ def selection(root: Path, choices: dict, task: dict, *, basis: dict | None = Non
     if basis is None:
         basis_path = ((context or {}).get('authoring_work') or {}).get('basis')
         try:
-            basis = c.load(c.local(root, basis_path)) if basis_path else {}
+            basis = expand_basis(c.load(c.local(root, basis_path))) if basis_path else {}
         except (ValueError, OSError, TypeError):
             basis = {}
             conditions.add('unknown-sources')
+    else:
+        basis = expand_basis(basis)
     if basis.get('operation') == 'compose' and basis.get('baseline') is not None:
         conditions.add('comparison-baseline')
     applied = {row['source'] for row in basis.get('applications', {}).values()}
@@ -565,7 +568,7 @@ def from_task(root: Path, task: dict, *, read_source=None, retained_inputs=None)
     observe the same bytes.
     """
     read_source = read_source or (lambda path: c.read(c.local(root, path)))
-    basis = c.decode(read_source(task['work_basis']))
+    basis = expand_basis(c.decode(read_source(task['work_basis'])))
     compare = basis.get('change_scope') is not None
     retained = None
     if compare and retained_inputs is not None and retained_inputs.selected_field('references'):

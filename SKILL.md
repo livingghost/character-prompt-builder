@@ -32,7 +32,7 @@ python scripts/execution_routes.py read prompt-only --work RUNTIME/work.json --s
 
 [Read](references/runtime/prompt-only-core.md#read-for-conversational-authoring) `definition` for character creation, `depiction` for open pictures or `rendition` for directed ones. Add `--condition literal-amendment` for specified substitutions. Follow continuations. [Compare open pictures](references/runtime/production-direction.md#choose-an-open-depiction) before wording lookup, even for one prompt. Record the choice with `turn WORK --data JSON`. [Write](references/runtime/authoring-work.md#complete-the-received-input) with `turn` and finish with `--complete`. For [materialized inputs](references/runtime/authoring-work.md#assemble-the-model-input) use `select-input --for-rendition`.
 
-[Frame edits](references/runtime/authoring-work.md#write-the-revised-image). [Vary saved work](references/runtime/production-variation.md) with previews. For saving or execution, follow [Production work plans](references/runtime/production-work-plan.md) through completion.
+[Frame edits](references/runtime/authoring-work.md#write-the-revised-image). [Preview variations](references/runtime/production-variation.md). Save or execute via [work plans](references/runtime/production-work-plan.md).
 
 ## Core contract
 
@@ -84,9 +84,9 @@ Before definition wording, prompt, reference, sheet, generation or visual-state 
 
 ## Artifact-bearing production gate
 
-Run the draft's [stage reading](references/runtime/production-workflow.md#read-the-current-stage). Read each page and follow `next_action` through `reading`. JSON uses `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. To start or reread after compaction, replace `--reading-context ID` with `--fresh-context`. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
+Run the draft's [stage reading](references/runtime/production-workflow.md#read-the-current-stage). Follow `next_action` through `reading`. After your edits, use `after_reading` if its stage applies. JSON uses `actions.continue` through `reading.record`. `actions.index` lists scope and `actions.all` reads the rest. To start or reread after compaction, replace `--reading-context ID` with `--fresh-context`. [Other operations](references/runtime/production-execution.md) use `--scope` and `--source-kind` for curation and `--operation withdraw` for sheet withdrawal.
 
-Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their owning operations; direct `save --choices FILE` saves text and `prepare --choices FILE` prepares images at stage `prepare`. `save --draft` retains unfinished text; `status` locates sources/actions and `build-inputs` exports.
+Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices FILE --field FIELD`. Plans continue their operations. At `prepare`, `save --choices FILE` saves text and `prepare --choices FILE` prepares images. `save --draft` retains unfinished text. `status` locates sources/actions and `build-inputs` exports.
 
 ## Choose a runtime path
 
@@ -107,7 +107,7 @@ Use `authoring_guide` field actions or `explain-inputs --root STUDIO --choices F
 - model-facing image contributions and their transport: feature `reference-delivery`;
 - image execution or verified model transport: route `generation` plus the feature for exactly one of `gpt-image`, `midjourney` (and Niji), `sdxl` (and ComfyUI), `novelai`, `grok`, `instruction-edit`, or `unlisted-interface` for any other image interface;
 - temporal or causal continuity, off-screen events or a shot-request: route or feature `state-series`; shared identity alone: `recurring-identity`;
-- several images at once, across or within models: route `batch`;
+- several images within or across models: route `batch`. Name each picture. Use `plan --add-item NAME` to add one, `advance --item NAME` to continue one, `--jobs N` for parallel dispatcher calls;
 - saved scenes or staged asset creation with accepted characters in new poses: route `repose`; conversational scenes use `prompt-only` with applicable identity and construction features;
 - deterministic editing of pinned stills: feature `image-edit`; user-requested semantic replacement of clothing, objects, environment or other depicted content: feature `semantic-instruction-edit`, [Semantic instruction editing](references/runtime/semantic-instruction-edit.md); masks when needed: feature `scene-mask-planning`;
 - Offer `upscale` for higher resolution. When requested, run it and verify the image and size.
@@ -126,7 +126,7 @@ Select specialists for consequential construction questions: `geometry` for exac
 
 ## Mandatory studio gate
 
-Use [Studio Runtime](references/runtime/studio.md) for saved work: `python scripts/session_entry_points.py`, `studio.py init` if needed, then `plan`. Direct `draft-inputs --new-task GOAL` opens work; `--task-id` selects work and `--task` selects authored input. Deliver conversational text and fields from the assembled candidate.
+In [Studio](references/runtime/studio.md) run `python scripts/session_entry_points.py`, `studio.py init` if needed, then `plan`. Direct `draft-inputs --new-task GOAL` opens work. `--task-id` selects work, `--task` authored input. Deliver conversational text and fields from the assembled candidate.
 
 [Studio authentication](references/runtime/studio-authentication.md) owns dispatcher key selection, preparation, owner input, readiness and recovery. Key availability grants no submission authority.
 

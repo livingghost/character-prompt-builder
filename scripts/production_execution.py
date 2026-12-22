@@ -952,8 +952,9 @@ def _finish_captured(root: Path, run: str, journal, transport: Any, *, loaded,
         warnings.extend(report.get('warnings', []))
     else:
         report = _status(root, run, previous_runtime=previous_runtime)
-    report['warnings'] = warnings
+        warnings.extend(report['runs'][0].get('candidate_image_diagnostics', []))
     item = report['runs'][0]
+    report['warnings'] = warnings
     cleanup = item.get('cleanup', {}).get('state')
     report['execution_completed'] = (item['integrity'] == 'intact' and images_complete
         and cleanup in {'not-needed', 'complete', 'failed', 'unsupported'})
@@ -968,7 +969,7 @@ def _cleanup_report(root: Path, run: str, journal, claim: dict, target: dict, tr
     cleanup = production_cleanup.perform(root, run, journal, claim, target, transport)
     report = _status(root, run, previous_runtime=previous_runtime)
     item = report['runs'][0]
-    report['warnings'] = cleanup['warnings']
+    report['warnings'] = [*cleanup['warnings'], *item.get('candidate_image_diagnostics', [])]
     report['external_effect'] = cleanup['external_effect']
     report['execution_completed'] = (item['integrity'] == 'intact'
         and item['capture'] == 'complete' and item['registration'] == 'registered'
@@ -2137,6 +2138,37 @@ def _work_open(root: Path, task_id: str, states: dict) -> bool:
     return states[task_id] in {None, 'active', 'suspended'}
 
 
+def candidate_images(root: Path, loaded) -> tuple[list[dict], list[dict]]:
+    """Publish readable copies of saved image candidates without changing the run.
+
+    Recovery can repeat this projection after a missing or failed export. It
+    never recreates a candidate, sends a request, reviews or adopts anything.
+    An image whose declared output contract is invalid retains no derived view.
+    """
+    from artifact_review import candidate_image_out, candidate_image_view
+    run = loaded.prepared['run']
+    invalid = {index for row in loaded.rows if row['event'] == 'dispatch-results'
+               for index in row['data'].get('invalid_output_indices', [])}
+    images, diagnostics = [], []
+    for row in loaded.rows:
+        if (row['event'] != 'candidate' or row['data']['media']['kind'] != 'image'
+                or row['data'].get('output_index') in invalid):
+            continue
+        try:
+            display = candidate_image_view(root, loaded, row)
+        except INSPECTION_ERRORS as exc:
+            out = candidate_image_out(run, row['sha256'])
+            diagnostic = from_exception(exc, phase='candidate-image-export',
+                guidance={'document_path': 'references/runtime/evidence-review.md#present-a-verified-candidate-image'})
+            diagnostics.append({**diagnostic, 'file': out, 'severity': 'warning',
+                'required_action': 'The candidate is saved. Preserve any existing files. For a separate display, '
+                    f'use artifact_review.py --studio STUDIO --run {run} --candidate {row["sha256"]} '
+                    '--out reviews/NEW_DIRECTORY with a new directory name. No submission is needed.'})
+        else:
+            images.append({'candidate': row['sha256'], 'images': display})
+    return images, diagnostics
+
+
 def _run_status(root: Path, item: dict, authorities: dict, *, loaded=None,
                 previous_runtime=None, work_states: dict | None = None, selected_by_id: bool = True) -> dict:
     import production_operations as workflow
@@ -2162,6 +2194,7 @@ def _run_status(root: Path, item: dict, authorities: dict, *, loaded=None,
     claim = (claims or external_claims or [None])[-1]
     execution_state = _claim_execution(rows, prepared, identifier, claim) if claim else None
     candidate_states = [workflow.candidate_state(root, identifier, key, loaded=loaded) for key in candidates]
+    displays, image_export_diagnostics = candidate_images(root, loaded)
     events = {row['event'] for row in rows}
     mode = prepared['task']['execution']
     task_disposition = 'completed' if 'completion' in events else 'abandoned' if 'abandoned' in events else 'open'
@@ -2239,7 +2272,9 @@ def _run_status(root: Path, item: dict, authorities: dict, *, loaded=None,
         'effects': effects, 'capture': capture, 'capture_diagnostics': captures[-1]['data'].get('diagnostics', []) if captures else [],
         'registration': _registration(root, prepared, rows), 'recording': loaded.recording_summary(),
         'review': review_state, 'task_disposition': task_disposition,
-        'candidates': candidates, 'candidate_states': candidate_states, 'freshness_diagnostics': freshness,
+        'candidates': candidates, 'candidate_states': candidate_states,
+        'candidate_images': displays, 'candidate_image_diagnostics': image_export_diagnostics,
+        'freshness_diagnostics': freshness,
         'freshness_notices': notices,
         'selection_diagnostics': selection_diagnostics, 'selection_ready': selection_ready, 'settlement_open': settlement_open,
         'execution': None if execution_state is None else {'execution_id': execution_state['execution_id'], 'status': execution_state['status']},

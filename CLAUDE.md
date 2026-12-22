@@ -124,10 +124,10 @@ python scripts/production_workflow.py plan --root STUDIO --request-file request.
 python scripts/production_workflow.py advance --root STUDIO
 ```
 
-For retained results, use `plan --root STUDIO --run RUN --scope sheet --influence identity`
-for sheet use, or select the intended result scope. Multi-item declarations use
-`--file work-request.json`. Begin here before reading linked runtime documents;
-the route supplies complete current sections without another broad preload.
+For sheet use, select `plan --run RUN --scope sheet --influence identity`.
+Start here for complete routed sections. Use `plan --file work-request.json`
+for named items or `plan --add-item NAME` to append. Repeat `--item NAME`
+on `plan` or `advance`. Use `advance --jobs N` for parallel dispatcher calls.
 
 The plan opens work as needed and retains each current answer file. Fill current
 authored choices; bindings and formal records are derived. After interruption,
@@ -185,18 +185,20 @@ indexes every required section and reason for the complete operation, execution
 and destination contract. Expand whole-source sections with
 `--snapshot ID --index-source SELECTOR`; navigation delivers no body.
 `selection_reason_ids` resolve in shared `selection_reasons`.
-Read each page of the stage's `--all --view text --page-bytes auto` action.
-Follow `next_action` until `reading` is present. Cap the source bytes with
-`--host-page-bytes N`. Add `--response-dir DIRECTORY` to export JSON.
-Low-level reads default to JSON pages. The index lists sources, reasons and
-actions. Read each `body`. Follow `actions.continue` within sections and
-`actions.next` for the rest. Completion requires `reading.record`.
-Studio retains selection and progress.
+Read every `--all --view text --page-bytes auto` page via `next_action`
+until `reading`. Finish current edits before using `after_reading.argv`
+for an applicable next stage. Cap source bytes with `--host-page-bytes N`.
+Add `--response-dir DIRECTORY` to export JSON.
+Low-level reads default to JSON pages. The index lists sources, reasons
+and actions. Read each `body`,
+following `actions.continue` within sections and `actions.next` across them
+until `reading.record`. Studio retains selection and progress.
 
-Without an ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` start a new
-context. Follow returned actions. Pass `--reading-context ID` on independent
-commands in the same context. The reader reuses matching complete readings,
-delivers missing or changed sections and issues the current scope's record.
+Without an ID, `plan`, `advance`, `draft-inputs`, `inspect-inputs` and
+`stage-inputs` start a new context. Follow returned actions. Pass
+`--reading-context ID` on independent commands in this context. The reader
+reuses matching complete readings, delivers missing or changed sections and
+issues the current scope's record.
 Draft actions use `--bind-choices` on the exact unchanged draft. Concurrent edits
 return its inspection action and preserve edits and delivery. Low-level reads
 may use `context_reuse.arguments`. Prior records retain their original scopes.

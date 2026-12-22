@@ -45,7 +45,7 @@ def _start(args):
     aw._checked(work, complete=False)
     if not args.restart:
         return work
-    basis = work['basis']
+    basis = aw.expand_basis(work['basis'])
     if basis['operation'] != 'compose':
         raise ValueError('restart applies to composition. Branch an amendment with its actual baseline.')
     if args.restart == 'request':

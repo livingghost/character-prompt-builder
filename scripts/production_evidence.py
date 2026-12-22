@@ -127,7 +127,11 @@ def inspect(raw: bytes, kind: str) -> dict:
 
 def image_presentation(raw: bytes) -> dict:
     """Decode the actual image and derive its file extension and media type."""
-    measured = inspect(raw, 'image')
+    return measured_image_presentation(inspect(raw, 'image'))
+
+
+def measured_image_presentation(measured: dict) -> dict:
+    """Resolve the display format from an image measurement bound to its bytes."""
     image_format = measured['format']
     if image_format == 'SVG':
         suffix, media_type = '.svg', 'image/svg+xml'

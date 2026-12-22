@@ -14,11 +14,48 @@ import production_compiler as compiler
 from production_diagnostics import ProductionError
 import production_inputs as inputs
 import production_operations as operations
+import production_work_execution as work_execution
 import production_work_plan as plans
 import work_ledger
 import production_report_view
 import production_fixtures
 from test_editable_generation import EditableGenerationTests
+
+
+class DispatchWorkerTests(unittest.TestCase):
+    def test_bounded_workers_keep_run_identity_and_private_diagnostics(self):
+        import subprocess
+        import threading
+        from pathlib import Path
+        root = Path.cwd()
+        prepared = {'first': 'a.json', 'second': 'b.json', 'third': 'c.json'}
+        started, third = threading.Barrier(2, timeout=10), threading.Event()
+
+        def worker(argv, **kwargs):
+            run = argv[argv.index('--run') + 1]
+            self.assertEqual(argv[argv.index('--decisions-file') + 1], prepared[run])
+            self.assertEqual(kwargs['cwd'], root.resolve())
+            if run == 'third':
+                third.set()
+                raise OSError('private launcher output')
+            self.assertFalse(third.is_set())
+            started.wait()
+            if run == 'first':
+                self.assertTrue(third.wait(10))
+                return subprocess.CompletedProcess(argv, 0, b'{"ok":true}', b'')
+            return subprocess.CompletedProcess(argv, 3,
+                b'{"diagnostics":[{"code":"CREDENTIAL_UNAVAILABLE","message":"private provider details"}]}',
+                b'private stderr')
+
+        with patch.object(subprocess, 'run', side_effect=worker) as invoke:
+            results = work_execution.dispatch_many(root, prepared, jobs=2)
+        self.assertEqual(list(results), list(prepared))
+        self.assertEqual(invoke.call_count, 3)
+        self.assertIsNone(results['first'])
+        for run, code in [('second', 'CREDENTIAL_UNAVAILABLE'), ('third', 'EXECUTION_STOPPED')]:
+            diagnostic = results[run].diagnostic.as_dict()
+            self.assertEqual((diagnostic['run'], diagnostic['code']), (run, code))
+            self.assertNotIn('private', json.dumps(diagnostic))
 
 
 class CandidatePreparationTests(unittest.TestCase):
@@ -31,6 +68,79 @@ class CandidatePreparationTests(unittest.TestCase):
         self.choices['authoring']['generation']['count'] = count
         fixtures.write(self.root / self.choice_path, self.choices)
         return prompt
+
+    def approve(self, answer, authority):
+        answer['reason'] = 'This artificial instruction covers the synthetic fixture only.'
+        for stop in answer['stop_assessments']:
+            stop.update(clear=True, evidence='The synthetic request meets the fixture conditions.')
+        evidence = {key: authority['evidence'][key] for key in ('path', 'locator')}
+        if 'approval' in answer:
+            answer['approval'].update(actor=production_fixtures.ACTOR, mode='direct', evidence=evidence)
+        else:
+            answer['request_decision']['principal_approval'] = evidence
+        production_fixtures.assess_rendition(answer['request_decision']['rendition_review'])
+
+    def test_selected_dispatches_preserve_an_unselected_answer_and_recover_a_missing_worker(self):
+        import production_store as store
+        names = ['red', 'yellow', 'green']
+        runs = {name: operations.prepare(self.root, 'task.json')['run'] for name in names}
+        plan = plans.create(self.root, request={'items': [
+            {'name': name, 'source': {'run': run}, 'result': {'scope': 'delivery-only'}}
+            for name, run in runs.items()]})['plan']
+        report = plans.advance(self.root, plan)
+        authority = store.authority(self.root, self.task['task_id'])
+        for item in report['items']:
+            path = self.root / item['current']['answer_file']
+            answer = c.load(path)
+            self.approve(answer, authority)
+            fixtures.write(path, answer)
+        pending = c.load(self.root / plan)['items']['green']
+        send = work_execution.dispatch_many
+
+        def partial(root, requests, jobs):
+            self.assertEqual(set(requests), {runs['red'], runs['yellow']})
+            self.assertEqual(jobs, 2)
+            return {**send(root, {runs['red']: requests[runs['red']]}, jobs),
+                    runs['yellow']: OSError('The synthetic worker did not start.')}
+
+        with patch.object(work_execution, 'dispatch_many', side_effect=partial) as dispatch:
+            report = plans.advance(self.root, plan, items=names[:2], jobs=2)
+            dispatch.assert_called_once()
+        self.assertEqual([item['state'] for item in report['items']], ['needs-input', 'blocked'])
+        self.assertEqual(c.load(self.root / plan)['items']['green'], pending)
+
+        def claims():
+            return [sum(row['event'] == 'dispatch-claim' for row in operations.read_run(self.root, run).rows)
+                    for run in runs.values()]
+
+        self.assertEqual(claims(), [1, 0, 0])
+        report = plans.advance(self.root, plan, items=['yellow'], jobs=2)
+        self.assertEqual(report['items'][0]['phase'], 'observe')
+        self.assertEqual(claims(), [1, 1, 0])
+        with patch.object(work_execution, 'dispatch_many', side_effect=AssertionError('duplicate claim')):
+            plans.advance(self.root, plan, items=names[:2], jobs=2)
+        self.assertEqual(claims(), [1, 1, 0])
+
+    def test_dispatch_processes_settle_separate_synthetic_runs_and_keep_existing_claims(self):
+        import production_store as store
+        prepared, retained = {}, {}
+        for _ in range(2):
+            run = operations.prepare(self.root, 'task.json')['run']
+            authority = store.authority(self.root, self.task['task_id'])
+            draft = work_execution.draft(self.root, run)
+            answer = draft['choices']
+            self.approve(answer, authority)
+            directory = self.root / 'decisions' / run
+            prepared[run] = work_execution.prepare_dispatch(self.root, directory, answer, binding=draft['binding'])
+            retained[run] = directory, answer, draft['binding']
+            self.assertFalse(any(row['event'] == 'dispatch-claim' for row in operations.read_run(self.root, run).rows))
+        self.assertEqual(len(prepared), 2)
+        self.assertEqual(work_execution.dispatch_many(self.root, prepared, jobs=2), dict.fromkeys(prepared))
+        for run, (directory, answer, binding) in retained.items():
+            self.assertIsNone(work_execution.prepare_dispatch(self.root, directory, answer, binding=binding))
+            events = [row['event'] for row in operations.read_run(self.root, run).rows]
+            self.assertEqual(events.count('dispatch-claim'), 1)
+            self.assertEqual(events.count('candidate'), 1)
 
     def test_one_source_prepares_twenty_and_five_with_independent_requests(self):
         self.total()

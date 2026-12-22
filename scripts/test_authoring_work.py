@@ -449,6 +449,19 @@ class AuthoringWorkCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def test_first_turn_opens_the_supplied_brief_for_writing(self):
+        path = self.root / 'work.json'
+        request = 'Design an otter courier.'
+        brief = self.put('request.txt', request)
+        report = self.command('turn', path, '--request', brief)
+        basis = json.loads(path.read_bytes())['basis']
+        self.assertEqual(basis['operation'], 'compose')
+        self.assertEqual(basis['request'], request)
+        self.assertEqual(basis['sources'], {})
+        context = report['writing_context']
+        self.assertEqual(context['request'], request)
+        self.assertEqual(context['current_text'], {'prompt': '', 'negative': ''})
+
     def test_turn_revises_several_subjects_from_one_unchanged_original(self):
         path = self.root / 'text.json'
         brief = self.put('brief.txt', 'Swap the colors of the two kites.')

@@ -108,8 +108,14 @@ It uses `--all --view text --page-bytes auto` to page through all remaining
 original sections. Read each page, then follow its `next_action` until `reading`
 is non-null. Explicit page and host byte limits remain effective; reserve host
 output space for the reading controls as well as source text.
-Without a reading ID, `plan`, `advance`, `draft-inputs` and `stage-inputs` each
-start a new context with no prior deliveries. Keep the returned ID.
+When a draft reading is bound and another stage applies, `after_reading`
+offers that stage's command. Finish the current decisions and edits first.
+For example, after defining the character, run `after_reading.argv` to select
+depiction in the same context. The command keeps the reading ID and page
+budget. If the draft needs a different stage, use its `stage_actions`.
+Without a reading ID, `plan`, `advance`, `draft-inputs`, `inspect-inputs` and
+`stage-inputs` each start a new context with no prior deliveries.
+Keep the returned ID.
 Supply the current `--reading-context ID` to a production action you invoke
 directly, including `inspect-inputs`, `stage-inputs`, `check`, `save` and
 `prepare`. Follow returned actions unchanged. They carry your live context

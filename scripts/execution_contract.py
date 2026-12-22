@@ -537,8 +537,7 @@ def atomic(path: Path, raw: bytes, *, replace: bool = False, durable: bool = Tru
     moved = False
     try:
         if replace:
-            retain_replacement_lock(temp, path)
-            _patiently(lambda: replace_file(temp, path))
+            replace_file(temp, path, retry=True)
             moved = True
         elif os.name == "nt":
             _patiently(lambda: _rename_exclusive(temp, path))
@@ -782,51 +781,24 @@ def file_lock(path: Path, *, follow_symlinks: bool = False, read_only: bool = Fa
         source = path.resolve(strict=True) if follow_symlinks else path
         stream = _open_lock_stream(source, read_only=read_only)
         try:
+            # Capture the identity before waiting. Some mounts report the new
+            # path's identity for an old descriptor after a replacement.
+            opened = os.fstat(stream.fileno())
             _acquire_file_lock(stream)
             current = path.stat() if follow_symlinks else path.lstat()
             if stat.S_ISLNK(current.st_mode) or getattr(current, 'st_file_attributes', 0) & _REDIRECTED:
                 raise ValueError('file locking requires a regular data path')
-            if os.path.samestat(os.fstat(stream.fileno()), current):
+            if os.path.samestat(opened, current):
                 break
         except BaseException:
             stream.close()
             raise
         _release_file_lock(stream)
-    streams = held[key] = [stream]
+    held[key] = stream
     try:
         yield
     finally:
-        held.pop(key, None)
-        with contextlib.ExitStack() as cleanup:
-            for owned in streams:
-                cleanup.callback(_release_file_lock, owned)
-
-
-def retain_replacement_lock(source: Path, target: Path) -> None:
-    """Lock the complete replacement before its publication at the owned target."""
-    held = getattr(_held_file_locks, 'paths', None)
-    if not held:
-        return
-    streams = held.get(_file_lock_key(target))
-    if streams is None:
-        return
-    current = Path(target).stat()
-    retained = [stream for stream in streams
-                if os.path.samestat(os.fstat(stream.fileno()), current)]
-    if len(retained) != 1:
-        raise ValueError('the owned data file was replaced outside its update scope')
-    obsolete = [stream for stream in streams if stream is not retained[0]]
-    streams[:] = retained
-    with contextlib.ExitStack() as cleanup:
-        for stream in obsolete:
-            cleanup.callback(_release_file_lock, stream)
-    stream = _open_lock_stream(Path(source))
-    try:
-        _acquire_file_lock(stream)
-    except BaseException:
-        stream.close()
-        raise
-    streams.append(stream)
+        _release_file_lock(held.pop(key))
 
 
 def _rename_open_windows(source: Path, target: Path) -> None:
@@ -856,17 +828,38 @@ def _rename_open_windows(source: Path, target: Path) -> None:
         stream.close()
 
 
-def replace_file(source: Path, target: Path) -> None:
-    """Publish a replacement while retaining its independent lock handle."""
-    if os.name == 'nt':
-        held = getattr(_held_file_locks, 'paths', None)
-        streams = held.get(_file_lock_key(Path(target))) if held else None
-        if streams:
-            stream = streams[-1]
-            if os.path.samestat(os.fstat(stream.fileno()), Path(source).stat()):
-                _rename_open_windows(Path(source), Path(target))
+def replace_file(source: Path, target: Path, *, retry: bool = False) -> None:
+    """Keep the published file owned until its locked replacement takes its name."""
+    held = getattr(_held_file_locks, 'paths', None)
+    key = _file_lock_key(target) if held else None
+    owner = held.get(key) if held else None
+    pending = _open_lock_stream(source) if owner is not None else None
+
+    def publish():
+        if owner is not None:
+            if not os.path.samestat(os.fstat(owner.fileno()), target.stat()):
+                raise ValueError('the owned data file was replaced outside its update scope')
+            if not os.path.samestat(os.fstat(pending.fileno()), source.stat()):
+                raise ValueError('the pending replacement changed before publication')
+            if os.name == 'nt':
+                _rename_open_windows(source, target)
                 return
-    os.replace(source, target)
+        os.replace(source, target)
+
+    try:
+        if pending is not None:
+            _acquire_file_lock(pending)
+        if retry:
+            _patiently(publish)
+        else:
+            publish()
+    except BaseException:
+        if pending is not None:
+            pending.close()
+        raise
+    if pending is not None:
+        held[key] = pending
+        _release_file_lock(owner)
 
 
 def object_store(run: Path, raw: bytes) -> str:

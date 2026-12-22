@@ -49,7 +49,24 @@
           ]
         },
         "data": {
-          "type": "string"
+          "description": "The acquired content. A binary source can select an entry in basis.shared_binary matching its own sha256.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "shared": {
+                  "$ref": "#/$defs/hash"
+                }
+              },
+              "required": [
+                "shared"
+              ],
+              "additionalProperties": false
+            }
+          ]
         },
         "sha256": {
           "$ref": "#/$defs/hash"
@@ -218,6 +235,17 @@
           },
           "additionalProperties": {
             "$ref": "#/$defs/source"
+          }
+        },
+        "shared_binary": {
+          "type": "object",
+          "description": "Base64 payloads shared by binary acquisitions in this document. Each key is the SHA-256 of the decoded bytes.",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/hash"
+          },
+          "additionalProperties": {
+            "type": "string"
           }
         },
         "applications": {

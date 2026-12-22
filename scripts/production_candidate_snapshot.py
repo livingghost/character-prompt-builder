@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import shutil
 
+from authoring_work import expand_basis, stored_basis
 import execution_contract as c
 from input_evidence import InputEvidence
 
@@ -300,7 +301,7 @@ def acquire(root: Path, choices_path: str, *, choices: dict | None = None,
             file=choices_path, root=root))
         if selected['authoring']['task']['task_id'] != manifest['task_id']:
             raise ValueError('candidate snapshot choices identify another task')
-        return {'choices': selected, 'basis': c.decode(captured[manifest['basis_file']]),
+        return {'choices': selected, 'basis': expand_basis(c.decode(captured[manifest['basis_file']])),
             'files': captured, 'context': copy.deepcopy(manifest['source_context']),
             'source_choices': choices_path, 'origin': copy.deepcopy(manifest['origin']),
             'runtime_arguments': copy.deepcopy(manifest.get('runtime_arguments')),
@@ -325,7 +326,7 @@ def acquire(root: Path, choices_path: str, *, choices: dict | None = None,
         stack.enter_context(c.file_lock(c.local(root, basis_path)))
         basis_raw = c.read(c.local(root, basis_path))
         selected = inputs.normalize_task_choices(copy.deepcopy(choices if choices is not None else original))
-        selected_basis = copy.deepcopy(basis if basis is not None else c.decode(basis_raw))
+        selected_basis = copy.deepcopy(basis if basis is not None else expand_basis(c.decode(basis_raw)))
         overlay = dict(files or {})
         reader = _CapturedReader(root, overlay)
         source_run = (context.get('derived_from') or {}).get('source_run')
@@ -421,7 +422,7 @@ def preserve_proposal(root: Path, source_choices_path: str, *, choices: dict, ba
     staged.update(projected)
     choices_path = (Path(folder) / 'choices.json').as_posix()
     basis_path = (Path(folder) / 'work-basis.json').as_posix()
-    staged.update({'choices.json': c.encoded(relocated), 'work-basis.json': c.encoded(proposed_basis)})
+    staged.update({'choices.json': c.encoded(relocated), 'work-basis.json': c.encoded(stored_basis(proposed_basis))})
     manifest = {'artifact_type': 'production-candidate-snapshot', 'task_id': task_id,
         'choices_file': choices_path, 'basis_file': basis_path, 'origin': candidate['origin'],
         'source_context': candidate['context'], 'runtime_arguments': candidate['runtime_arguments'],
