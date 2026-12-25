@@ -70,7 +70,6 @@ from character_sheet_render.textmetrics import (
     REFERENCE_GUIDE,
     SCAFFOLD_GUIDE,
     SOFT,
-    build_raster_text_layer,
     estimated_text_units,
     fit_title_size,
     fit_wrapped_text,
@@ -224,6 +223,7 @@ def render_palette(
             anchor="middle",
             weight="400",
             fill=INK,
+            owner="palette label",
         )
 
 
@@ -287,6 +287,7 @@ def render_profile_summary(
             anchor="start",
             weight="600",
             fill=INK,
+            owner=f"profile summary {label}",
         )
 
 
@@ -308,7 +309,7 @@ def draw_header(
     title_size = fit_title_size(title, title_width, 42, minimum_size=12)
     if estimated_text_units(title) * title_size > title_width:
         raise ValueError(f"profile title does not fit without omission: {title!r}")
-    make_svg_text(svg, SIDE_MARGIN, 58, title, title_size)
+    make_svg_text(svg, SIDE_MARGIN, 58, title, title_size, owner="profile title")
     make_svg_text(
         svg,
         width - SIDE_MARGIN,
@@ -337,7 +338,8 @@ def draw_header(
             raise ValueError(
                 f"header field {header_field['field_id']} does not fit without omission"
             )
-        make_svg_text(svg, x, 116, value, value_size, weight="400", fill=INK)
+        make_svg_text(svg, x, 116, value, value_size, weight="400", fill=INK,
+                      owner=f"header field {header_field['field_id']}")
         x += field_width + gap
     svg.append(
         f'<line x1="{SIDE_MARGIN}" y1="130" x2="{width - SIDE_MARGIN}" y2="130" stroke="{INK}" stroke-width="4"/>'
@@ -1019,6 +1021,7 @@ def build_sheet_plan(
                 anchor="middle",
                 weight="800",
                 fill="#ffffff",
+                owner=f"panel {box['slot_id']} title",
             )
             footer_y = y + box_height - footer_height
             svg.append(
@@ -1145,17 +1148,8 @@ def publish_sheet(plan: SheetPlan, *, out_dir: Path) -> dict[str, Any]:
     package = copy.deepcopy(plan.package_metadata)
     layout = copy.deepcopy(plan.layout)
     fragments = list(plan.drawing)
-    raster_text_manifest = None
-    if plan.drawing.text_overlays:
-        raster_layers, raster_text_manifest = build_raster_text_layer(
-            width=width, height=height, overlays=plan.drawing.text_overlays,
-        )
-        for layer in raster_layers:
-            fragments.append(f'<image x="{layer["x"]}" y="{layer["y"]}" '
-                             f'width="{layer["width"]}" height="{layer["height"]}" href="{layer["uri"]}"/>')
     fragments.append("</svg>")
     svg_markup = "\n".join(fragments) + "\n"
-    layout["raster_text"] = raster_text_manifest
 
     out_dir.mkdir(parents=True, exist_ok=True)
     svg_path = out_dir / "sheet-render.svg"

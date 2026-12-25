@@ -125,14 +125,14 @@ def main() -> int:
             checks += 1
         validation = {"ok": True, "command_returncode": 0, "errors": [],
             "dependencies": {"ok": True, "definition": "pyproject.toml", "dependencies": [],
-                             "ffprobe": {"runs": True}, "sheet_fonts": {"ok": True, "required": True}},
+                             "ffprobe": {"runs": True}},
             "dependency_artifacts": {"ok": True, "definition": "pyproject.toml", "export_matches": True},
             "release_manifest": {"strict_release_tree": True}}
         if package_module.stage_report_errors(validation, strict_release_tree=True):
             errors.append("the complete project environment and artifact report must pass the stage gate")
         else:
             checks += 1
-        for field in ("ffprobe", "sheet_fonts"):
+        for field in ("ffprobe",):
             incomplete = copy.deepcopy(validation)
             del incomplete["dependencies"][field]
             if not package_module.stage_report_errors(incomplete, strict_release_tree=True):

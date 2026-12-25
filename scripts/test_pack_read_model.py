@@ -386,7 +386,7 @@ class PackReadModelTests(unittest.TestCase):
                 self.assertTrue(any(row['code'] == 'invalid-enabled-pack' for row in current.diagnostics))
 
     def test_retained_diagnostics_render_the_receiving_runtime_and_quiet_policy(self):
-        missing = '01a00396-052e-75c4-9734-9cc9fd12123a'
+        missing = '01a00500-0000-7000-8000-000000000099'
         state = {'enabled_packs': [self.manifest['pack_id'], missing]}
         packs.save_state(self.settings.state_file, state)
         first = cache.load_runtime_catalog(self.settings, quiet=True)

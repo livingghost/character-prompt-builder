@@ -36,50 +36,9 @@ REQUIREMENT_RE = re.compile(
 with PYPROJECT.open("rb") as _project_stream:
     IMPORT_NAMES = tomllib.load(_project_stream)["tool"]["character-prompt-builder"]["imports"]
 FFPROBE_ENABLES = "measured audio and video streams in temporal production evidence"
-CAPABILITIES = ('sheet', 'temporal-media')
+CAPABILITIES = ('temporal-media',)
 REPORT_FIELDS = ("ok", "python", "definition", "dependencies", "errors")
 HAS_PIP = "import importlib.util, sys; sys.exit(importlib.util.find_spec('pip') is None)"
-SHEET_TEXT = "\u4e2d\u6587 \u65e5\u672c\u8a9e \u3042\u30a2 \ud55c\uad6d\uc5b4"
-
-
-def sheet_font_report(texts: Sequence[str]) -> dict[str, Any]:
-    """Check the sheet renderer's regular and bold CJK coverage for the supplied text."""
-    from character_sheet_render.textmetrics import contains_cjk, segment_text_by_font
-
-    required = tuple(text for text in texts if contains_cjk(text))
-    roles: dict[str, Any] = {}
-    errors: list[str] = []
-    for role in ("regular", "bold"):
-        paths: set[str] = set()
-        failures: list[str] = []
-        for text in required:
-            try:
-                paths.update(str(path) for path, _ in segment_text_by_font(role, text))
-            except (ImportError, OSError, RuntimeError, ValueError) as exc:
-                failures.append(str(exc))
-        roles[role] = {"ok": not failures, "paths": sorted(paths), "errors": failures}
-        errors.extend(f"sheet {role} font: {error}" for error in failures)
-    return {
-        "ok": not errors,
-        "required": bool(required),
-        "checked_texts": list(texts),
-        "scope": "CJK glyph coverage for the checked text at regular and bold weights",
-        "roles": roles,
-        "errors": errors,
-        "installation": "Install system fonts covering the reported characters at both weights, then rerun the check.",
-    }
-
-
-def with_sheet_fonts(report: dict[str, Any], texts: Sequence[str]) -> dict[str, Any]:
-    fonts = sheet_font_report(texts)
-    return {
-        **report,
-        "ok": bool(report["ok"] and fonts["ok"]),
-        "errors": [*report["errors"], *fonts["errors"]],
-        "sheet_fonts": fonts,
-    }
-
-
 def externally_managed() -> bool:
     """Whether the system owns the running Python's packages (PEP 668), so pip refuses to install into it."""
     if sys.prefix != sys.base_prefix:
@@ -366,23 +325,18 @@ def _packages(project_path: Path) -> dict[str, Any]:
     }
 
 
-def selected_capabilities(capabilities: Sequence[str], sheet_text: Sequence[str]) -> tuple[str, ...]:
+def selected_capabilities(capabilities: Sequence[str]) -> tuple[str, ...]:
     """Resolve external requirements from the operations this invocation uses."""
     selected = set(capabilities)
     if selected - set(CAPABILITIES):
         raise ValueError('unknown dependency capability: ' + ', '.join(sorted(selected - set(CAPABILITIES))))
-    if sheet_text:
-        selected.add('sheet')
     return tuple(sorted(selected))
 
 
-def check(project_path: Path = PYPROJECT, *, sheet_text: Sequence[str] = (),
-          capabilities: Sequence[str] = ()) -> dict[str, Any]:
+def check(project_path: Path = PYPROJECT, *, capabilities: Sequence[str] = ()) -> dict[str, Any]:
     """Verify locked packages and the selected operations' external requirements."""
-    selected = selected_capabilities(capabilities, sheet_text)
+    selected = selected_capabilities(capabilities)
     report = {**_packages(project_path), 'capabilities': list(selected)}
-    if 'sheet' in selected:
-        report = with_sheet_fonts(report, (SHEET_TEXT, *sheet_text))
     if 'temporal-media' in selected:
         report = with_ffprobe(report)
     return report
@@ -398,14 +352,11 @@ def _failed_report(error: str) -> dict[str, Any]:
     }
 
 
-def check_in(python: str, *, sheet_text: Sequence[str] = (),
-             capabilities: Sequence[str] = ()) -> dict[str, Any]:
+def check_in(python: str, *, capabilities: Sequence[str] = ()) -> dict[str, Any]:
     """Run this check in a new process of the interpreter at python and return its report."""
     command = [python, str(Path(__file__).resolve())]
-    for capability in selected_capabilities(capabilities, sheet_text):
+    for capability in selected_capabilities(capabilities):
         command.extend(('--capability', capability))
-    for text in sheet_text:
-        command.append("--sheet-text=" + text)
     try:
         completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     except OSError as exc:
@@ -413,11 +364,9 @@ def check_in(python: str, *, sheet_text: Sequence[str] = (),
     try:
         report = json.loads(completed.stdout)
         result = {field: report[field] for field in REPORT_FIELDS}
-        result['capabilities'] = list(selected_capabilities(capabilities, sheet_text))
+        result['capabilities'] = list(selected_capabilities(capabilities))
         if "ffprobe" in report:
             result["ffprobe"] = report["ffprobe"]
-        if "sheet_fonts" in report:
-            result["sheet_fonts"] = report["sheet_fonts"]
         return result
     except (ValueError, KeyError, TypeError):
         detail = completed.stderr.strip().splitlines()
@@ -432,7 +381,6 @@ def check_environment(
     *,
     fresh: bool = False,
     plan: tuple[list[list[str]], str | None] | None = None,
-    sheet_text: Sequence[str] = (),
     capabilities: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Return the package and selected capability environment report.
@@ -442,14 +390,14 @@ def check_environment(
     packages installed after this process imported its modules.
     """
 
-    selected = selected_capabilities(capabilities, sheet_text)
+    selected = selected_capabilities(capabilities)
     python = sys.executable if venv is None else str(environment_python(venv))
     if venv is None and not fresh:
-        report = check(sheet_text=sheet_text, capabilities=selected)
+        report = check(capabilities=selected)
     elif venv is not None and not is_environment(venv):
         report = _failed_report(f"{venv} holds no virtual environment")
     else:
-        report = check_in(python, sheet_text=sheet_text, capabilities=selected)
+        report = check_in(python, capabilities=selected)
     dependencies = report.get("dependencies") or []
     missing = sorted(
         str(row.get("distribution"))
@@ -467,8 +415,6 @@ def check_environment(
     check_arguments = []
     for capability in selected:
         check_arguments.extend(('--capability', capability))
-    for text in sheet_text:
-        check_arguments.append("--sheet-text=" + text)
     if venv is not None:
         check_arguments.extend(("--venv", str(venv)))
     return {
@@ -553,13 +499,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="check the virtual environment at DIR; the printed commands create it when absent and install into it",
     )
     parser.add_argument(
-        "--sheet-text",
-        action="append",
-        default=[],
-        metavar="TEXT",
-        help="check regular and bold CJK glyph coverage for actual sheet text; repeat for multiple labels",
-    )
-    parser.add_argument(
         "--install",
         action="store_true",
         help="run the printed commands once the user confirms them, then check again",
@@ -574,14 +513,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--yes confirms --install; pass both")
     venv = Path(os.path.abspath(args.venv)) if args.venv else None
     plan = install_plan(venv)
-    report = check_environment(venv, plan=plan, sheet_text=args.sheet_text, capabilities=args.capability)
+    report = check_environment(venv, plan=plan, capabilities=args.capability)
     commands = pending_commands(report, plan) if args.install else []
     refusal = confirmation(commands, yes=args.yes) if commands else None
     if refusal:
         report["errors"].append(refusal)
     elif commands:
         ran, failure = run_commands(commands)
-        report = {**check_environment(venv, fresh=True, sheet_text=args.sheet_text,
+        report = {**check_environment(venv, fresh=True,
                                      capabilities=args.capability), "install_ran": ran}
         if failure:
             report["ok"] = False

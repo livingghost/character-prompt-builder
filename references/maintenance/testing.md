@@ -32,7 +32,7 @@ with `uv run --locked`. For a Studio working directory, use the project's
 For the complete maintenance check, run:
 
 ```bash
-python scripts/check_dependencies.py --capability sheet --capability temporal-media
+python scripts/check_dependencies.py --capability temporal-media
 python scripts/run_checks.py
 ```
 
@@ -288,8 +288,10 @@ python scripts/run_checks.py --only render_contract
 The runner first prints its worker selection, CPU counts, Python, platform and
 temporary directory. Its default output directory is inside the repository;
 `--out` selects another directory explicitly. The runner, fixtures and their
-children use `<out>/temporary` through `TMPDIR`, `TMP` and `TEMP`. I/O costs
-depend on that directory's filesystem. It prints one
+children use a temporary directory under the system temporary directory through
+`TMPDIR`, `TMP` and `TEMP`, and remove it after the run. Temporary files stay on
+the local temporary filesystem even when `--out` or the repository sits on a
+network or mounted filesystem where SQLite WAL locking is not supported. It prints one
 line per finished command, then the slowest ten and the log tail of each failure,
 and exits 1 when any command failed. Illustrative output with `--jobs 4`:
 

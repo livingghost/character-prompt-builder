@@ -18,9 +18,7 @@ import resvg_py
 from PIL import Image, ImageDraw, ImageFont
 
 from character_sheet import initialize_sidecar, sheet_status, validate_sidecar
-from character_sheet_render import textmetrics
 from character_sheet_render.board import rasterize_board
-from character_sheet_render.textmetrics import font_has_glyph, segment_text_by_font
 from compose_sheet_panel_fills import compose_panel_fills
 from harvest_sheet_render import harvest_sheet
 from render_character_sheet import (
@@ -45,7 +43,6 @@ from render_character_sheet import (
     desired_panel_width,
     SIDE_MARGIN,
     render_sheet,
-    resolve_cjk_fonts,
     select_profile_path,
     sheet_coverage,
     slot_image,
@@ -58,7 +55,7 @@ from sheet_fixtures import accepted_slot, unverified_slot
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_CHECKS = 154
+EXPECTED_CHECKS = 151
 
 
 def expect_error(fn: Callable[[], Any], text: str) -> bool:
@@ -87,59 +84,6 @@ def panel_prompts(render_result: Mapping[str, Any]) -> list[tuple[dict[str, Any]
         )
         for request in manifest["requests"]
     ]
-
-
-def cjk_font_lookup_order() -> tuple[bool, dict[str, Any]]:
-    """Known font paths come first, fontconfig answers when none loads, and text without a font fails."""
-
-    regular = textmetrics.usable_cjk_font_files("regular")
-    bold = textmetrics.usable_cjk_font_files("bold")
-    if not regular or not bold:
-        return False, {"regular": [str(path) for path in regular], "bold": [str(path) for path in bold]}
-    pair = list(dict.fromkeys([*regular, *bold]))[:2]
-    early, late = min(pair), max(pair)
-    absent = [Path(tempfile.gettempdir()) / "cpb-absent-known-font.ttc"]
-    listings = {"ja": f"{absent[0]}\n{late}\n{late}\n", "ko": f"{early}\n{late}\n"}
-    queries: list[str] = []
-
-    def fake_fc_list(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        queries.append(command[-1])
-        language = command[-1].split(":")[1].removeprefix("lang=")
-        return subprocess.CompletedProcess(command, 0, stdout=listings.get(language, ""), stderr="")
-
-    which = mock.Mock(return_value="fc-list")
-    try:
-        textmetrics.fontconfig_cjk_font_files.cache_clear()
-        with mock.patch.object(textmetrics.shutil, "which", which), \
-                mock.patch.object(textmetrics.subprocess, "run", side_effect=fake_fc_list):
-            with mock.patch.object(textmetrics, "cjk_font_candidates", return_value=regular):
-                known = textmetrics.usable_cjk_font_files("regular")
-                known_asked_fontconfig = which.called
-            with mock.patch.object(textmetrics, "cjk_font_candidates", return_value=absent):
-                listed = textmetrics.usable_cjk_font_files("regular")
-                runs = segment_text_by_font("regular", "見本")
-        textmetrics.fontconfig_cjk_font_files.cache_clear()
-        with mock.patch.object(textmetrics.shutil, "which", return_value=None), \
-                mock.patch.object(textmetrics, "cjk_font_candidates", return_value=absent):
-            fails_closed = expect_error(lambda: segment_text_by_font("regular", "見本"), "no usable CJK font file")
-    finally:
-        textmetrics.fontconfig_cjk_font_files.cache_clear()
-    detail = {
-        "known": [str(path) for path in known],
-        "listed": [str(path) for path in listed],
-        "queries": queries,
-        "runs": [[str(path), text] for path, text in runs],
-        "fails_closed": fails_closed,
-    }
-    passed = (
-        known == regular
-        and not known_asked_fontconfig
-        and listed == list(dict.fromkeys([late, early]))
-        and queries == [f":lang={language}:weight=regular" for language in ("ja", "ko", "zh-cn", "zh-tw")]
-        and runs == [(late, "見本")]
-        and fails_closed
-    )
-    return passed, detail
 
 
 def generation_package() -> dict[str, Any]:
@@ -1107,73 +1051,6 @@ def main() -> int:
             and "declared target 13" in "\n".join(many_colors_plan.drawing),
             )
 
-        cjk_value = copy.deepcopy(sidecar_value)
-        cjk_name = "견본 見本 みほん 样本 / Sample"
-        cjk_zone = "코 鼻 はな / nose"
-        cjk_value["fields"]["identity.name"] = cjk_name
-        cjk_value["tables"]["colors"].append(
-            {
-                "row_id": "colors.03",
-                "values": {"zone": cjk_zone, "base": "#27231F"},
-            }
-        )
-        cjk_render = render_sheet(
-            profile,
-            cjk_value,
-            sheet_dir=render_root,
-            mode="scaffold",
-            out_dir=render_root / "cjk-scaffold",
-            profile_path=DEFAULT_PROFILE_PATH,
-        )
-        cjk_layout = json.loads(cjk_render["layout"].read_text(encoding="utf-8"))
-        raster_text = cjk_layout.get("raster_text") or {}
-        overlays = raster_text.get("overlays") or []
-        resolved_fonts = resolve_cjk_fonts(overlays)
-        name_runs = segment_text_by_font("regular", cjk_name)
-        glyphs_are_real = all(
-            font_has_glyph(path, character)
-            for path, segment in name_runs
-            for character in segment
-            if not character.isspace()
-        ) and not any(
-            font_has_glyph(path, "͸") for path in resolved_fonts.values()
-        )
-        with Image.open(cjk_render["png"]).convert("RGB") as cjk_image:
-            name_crop = cjk_image.crop((35, 94, cjk_image.width // 3, 123))
-            name_has_ink = any(
-                max(pixel) < 180 for pixel in name_crop.getdata()
-            )
-        check(
-            "design text outside the Latin script prints with hash-recorded real fonts and survives into the PNG",
-            any(overlay.get("text") == cjk_name for overlay in overlays)
-            and any(str(overlay.get("text", "")).startswith(cjk_zone) for overlay in overlays)
-            and all(
-                len(font.get("sha256", "")) == 64
-                for font in raster_text.get("fonts", {}).values()
-            )
-            and all(
-                overlay.get("fonts")
-                and set(overlay["fonts"]) <= set(raster_text.get("fonts", {}))
-                for overlay in overlays
-            )
-            and glyphs_are_real
-            and name_has_ink,
-            raster_text,
-        )
-        repeated_cjk_render = render_sheet(
-            profile,
-            cjk_value,
-            sheet_dir=render_root,
-            mode="scaffold",
-            out_dir=render_root / "cjk-scaffold-repeated",
-            profile_path=DEFAULT_PROFILE_PATH,
-        )
-        check(
-            "the same sheet renders to the same SVG and PNG bytes",
-            repeated_cjk_render["png"].read_bytes() == cjk_render["png"].read_bytes()
-            and (render_root / "cjk-scaffold-repeated" / "sheet-render.svg").read_bytes()
-            == (render_root / "cjk-scaffold" / "sheet-render.svg").read_bytes(),
-        )
         unprinted_png = render_root / "no-matching-font.png"
         without_fonts = functools.partial(resvg_py.svg_to_bytes, skip_system_fonts=True)
         with mock.patch.object(resvg_py, "svg_to_bytes", without_fonts):
@@ -1187,10 +1064,6 @@ def main() -> int:
         check(
             "board text with no installed matching font stops the render rather than vanishing",
             no_font_stops and not unprinted_png.exists(),
-        )
-        check(
-            "CJK fonts resolve from the known paths first, then from fontconfig, and fail closed without either",
-            *cjk_font_lookup_order(),
         )
         render_package = json.loads(scaffold["package"].read_text(encoding="utf-8"))
         check(

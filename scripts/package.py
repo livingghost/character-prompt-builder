@@ -286,11 +286,8 @@ def stage_report_errors(
         or dependencies.get("ok") is not True
         or not isinstance(dependencies.get("ffprobe"), Mapping)
         or dependencies["ffprobe"].get("runs") is not True
-        or not isinstance(dependencies.get("sheet_fonts"), Mapping)
-        or dependencies["sheet_fonts"].get("ok") is not True
-        or dependencies["sheet_fonts"].get("required") is not True
     ):
-        errors.append("validation did not pass the pyproject.toml Python, package, FFmpeg and font environment")
+        errors.append("validation did not pass the pyproject.toml Python, package and FFmpeg environment")
     artifacts = validation.get("dependency_artifacts")
     if (not isinstance(artifacts, Mapping) or artifacts.get("ok") is not True
             or artifacts.get("definition") != "pyproject.toml" or artifacts.get("export_matches") is not True):

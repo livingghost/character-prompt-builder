@@ -443,7 +443,8 @@ class StoredHistoryTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 with closing(sqlite3.connect(path)) as connection, connection:
                     connection.execute('CREATE TABLE events (marker TEXT)')
-                    if removed:
+                if removed:
+                    with closing(sqlite3.connect(path)) as connection, connection:
                         connection.execute('DROP TABLE events')
                 with self.assertRaisesRegex(sqlite3.DatabaseError, 'schema is incomplete'):
                     store.read_history(root, RUN)

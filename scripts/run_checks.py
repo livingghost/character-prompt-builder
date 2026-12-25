@@ -48,7 +48,10 @@ It writes ``<out>/summary.json`` and exits 1 when any command failed. The report
 includes the same execution context and source identity, elapsed time from setup through source
 cleanup, and separate setup, source-copy, bytecode, command and cleanup durations.
 The default output is a new ``.validation-checks-*`` directory in the repository.
-The runner, commands and their children keep temporary files in ``<out>/temporary``.
+The runner, commands and their children keep temporary files in a temporary
+directory under the system temporary directory (not ``<out>/temporary``), so
+SQLite and file-lock tests run on the local temporary filesystem rather than a
+repository mount. It is removed when the run finishes.
 The copied Python sources receive checked-hash bytecode once. Child commands
 reuse it without writing caches, and still detect source content changes.
 Each command's duration is elapsed subprocess time under that concurrent workload.
@@ -328,9 +331,9 @@ def prepare_bytecode(root: Path) -> int:
     return compiled
 
 
-def temporary_environment(out: Path) -> dict[str, str]:
-    """Keep Python and native child-process temporary files with this check run."""
-    temporary = (out / "temporary").resolve()
+def temporary_environment(temporary: Path) -> dict[str, str]:
+    """Keep Python and native child-process temporary files in one temporary root."""
+    temporary = temporary.resolve()
     temporary.mkdir(parents=True, exist_ok=True)
     return {name: str(temporary) for name in ("TMPDIR", "TMP", "TEMP")}
 
@@ -342,7 +345,7 @@ def worker_environment(workers: int) -> dict[str, str]:
 
 
 def run_one(index: int, label: str, argv: Sequence[str], out: Path, root: Path, *,
-            child_workers: int, seed: Path | None = None) -> dict[str, Any]:
+            child_workers: int, seed: Path | None = None, temporary: Path | None = None) -> dict[str, Any]:
     """Run one command with its own runtime and record its result and ownership."""
     home = None
     log = out / f"{index:03d}.log"
@@ -350,7 +353,8 @@ def run_one(index: int, label: str, argv: Sequence[str], out: Path, root: Path, 
     with log.open("wb") as handle:
         try:
             home = command_runtime(out, index, seed=seed)
-            environment = {**os.environ, **temporary_environment(out), **worker_environment(child_workers),
+            environment = {**os.environ, **temporary_environment(temporary or (out / "temporary")),
+                           **worker_environment(child_workers),
                            "CPB_HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
         except (OSError, ValueError) as exc:
             handle.write(f"the command runtime could not be prepared: {exc}\n".encode("utf-8"))
@@ -391,37 +395,42 @@ def run(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None, out: Pat
         precompile: bool = True) -> int:
     """Run against one isolated source tree and report elapsed setup through cleanup."""
     started = time.monotonic()
-    environment = temporary_environment(out)
-    previous_environment = {name: os.environ.get(name) for name in environment}
-    previous_temporary = tempfile.tempdir
-    os.environ.update(environment)
-    tempfile.tempdir = environment["TMPDIR"]
-    try:
-        return _run_in_directory(selected, jobs=jobs, out=out, started=started, precompile=precompile)
-    finally:
-        tempfile.tempdir = previous_temporary
-        for name, value in previous_environment.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+    with tempfile.TemporaryDirectory(prefix="cpb-checks-") as temporary_root:
+        temporary = Path(temporary_root)
+        environment = temporary_environment(temporary)
+        previous_environment = {name: os.environ.get(name) for name in environment}
+        previous_temporary = tempfile.tempdir
+        os.environ.update(environment)
+        tempfile.tempdir = str(temporary)
+        try:
+            return _run_in_directory(selected, jobs=jobs, out=out, started=started, precompile=precompile,
+                                     temporary=temporary)
+        finally:
+            tempfile.tempdir = previous_temporary
+            for name, value in previous_environment.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 def _run_in_directory(selected: Sequence[tuple[str, list[str]]], *, jobs: int | None,
-                      out: Path, started: float, precompile: bool) -> int:
+                      out: Path, started: float, precompile: bool, temporary: Path) -> int:
     context = execution_context(jobs)
+    context["temporary_directory"] = str(temporary.resolve())
     print_context(context)
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="source-", dir=out) as temporary:
+    with tempfile.TemporaryDirectory(prefix="source-", dir=out) as temporary_copy:
         setup_finished = time.monotonic()
-        root = copy_check_tree(ROOT, Path(temporary) / ROOT.name)
+        root = copy_check_tree(ROOT, Path(temporary_copy) / ROOT.name)
         source = source_identity(root)
         print(f"source: {source['release']}; runner {source['runner_sha256'][:12]}; "
               f"inventory {source['inventory_sha256'][:12]}", flush=True)
         copy_finished = time.monotonic()
         compiled = prepare_bytecode(root) if precompile else 0
         bytecode_finished = time.monotonic()
-        results = _run(selected, jobs=context["jobs"], child_workers=context["child_command_workers"], out=out, root=root)
+        results = _run(selected, jobs=context["jobs"], child_workers=context["child_command_workers"], out=out, root=root,
+                       temporary=temporary)
         commands_finished = time.monotonic()
     finished = time.monotonic()
     timings = {"setup": setup_finished - started, "copy": copy_finished - setup_finished,
@@ -438,7 +447,8 @@ def _run_in_directory(selected: Sequence[tuple[str, list[str]]], *, jobs: int | 
     return 1 if failed else 0
 
 
-def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers: int, out: Path, root: Path) -> list[dict[str, Any]]:
+def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers: int, out: Path, root: Path,
+         temporary: Path | None = None) -> list[dict[str, Any]]:
     """Run each command once and print every result before source cleanup."""
     total = len(selected)
     results: list[dict[str, Any]] = []
@@ -456,7 +466,7 @@ def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers:
     seed = None
     if preparation is not None:
         index, (label, argv) = preparation
-        first = run_one(index, label, argv, out, root, child_workers=child_workers)
+        first = run_one(index, label, argv, out, root, child_workers=child_workers, temporary=temporary)
         report(first)
         pending = [entry for entry in numbered if entry[0] != index]
         if first["exit"] != 0:
@@ -468,7 +478,7 @@ def _run(selected: Sequence[tuple[str, list[str]]], *, jobs: int, child_workers:
             seed = Path(first["runtime_home"])
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = [pool.submit(run_one, index, label, argv, out, root,
-                               child_workers=child_workers, seed=seed)
+                               child_workers=child_workers, seed=seed, temporary=temporary)
                    for index, (label, argv) in pending]
         try:
             for future in concurrent.futures.as_completed(futures):

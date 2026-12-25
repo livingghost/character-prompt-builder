@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.25.1
+
+- Require English, printable ASCII labels on character-sheet boards and draw them with installed Latin fonts. Keep non-ASCII model hints and prose out of the raster layer, and retain full montage labels in JSON reports.
+- Remove CJK font discovery, embedded raster text and the `sheet` dependency capability. CI installs DejaVu explicitly on Linux, and sheet rendering no longer needs platform CJK fonts.
+- Move test temporary files onto the local system temporary filesystem and preserve locked-file ownership across atomic replacements and mounts that report replacement inodes.
+- Isolate pack-runtime tests from nonrelease personal packs and remove hardcoded external pack identifiers.
+
 ## 2026.12.22.1
 
 - Add named requests to an unfinished plan, inspect or advance selected items, and run independent dispatcher calls with a bounded worker count. Preserve each item's answers, claims, results and completion evidence through concurrent edits and interrupted recovery.

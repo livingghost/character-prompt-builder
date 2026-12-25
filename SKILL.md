@@ -17,7 +17,7 @@ Write English prompts and searches. Reply in the user's language. Translate the 
 uv run --project <skill-root> --locked python <skill-root>/scripts/check_dependencies.py
 ```
 
-Runtime syncs packages and reports readiness. Check fonts with `--capability sheet`, FFprobe with `--capability temporal-media`: [Dependencies](DEPENDENCIES.md).
+Runtime syncs packages and reports readiness. Check FFprobe with `--capability temporal-media`: [Dependencies](DEPENDENCIES.md).
 
 Run documented `python scripts/<name>.py ...` as `uv run --project <skill-root> --locked python <skill-root>/scripts/<name>.py ...`. Start in an existing directory; after Studio initialization, use its directory. `--project` selects the environment. Execute returned `argv` as given.
 

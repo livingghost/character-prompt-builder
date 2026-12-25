@@ -41,19 +41,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The Character Sheet gate renders CJK design text through resolved
-      # font files. The Windows image ships Meiryo, Malgun Gothic and
-      # Microsoft YaHei; the Linux image ships no CJK font and the raster
-      # layer fails closed without one. Where the resolver's known paths are
-      # absent, it asks fontconfig, as this step does.
-      - name: Install the CJK fonts
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-list --format '%{file}\n' ':lang=ja:weight=regular' | grep .
-          fc-list --format '%{file}\n' ':lang=ja:weight=bold' | grep .
-
       # Temporal evidence reads audio and video through ffprobe, which neither
       # runner image ships.
       - name: Install FFmpeg
@@ -62,7 +49,7 @@ jobs:
             choco install ffmpeg --no-progress -y
           else
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
           fi
           ffprobe -version | head -n 1
 
@@ -135,19 +122,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The Character Sheet gate renders CJK design text through resolved
-      # font files. The Windows image ships Meiryo, Malgun Gothic and
-      # Microsoft YaHei; the Linux image ships no CJK font and the raster
-      # layer fails closed without one. Where the resolver's known paths are
-      # absent, it asks fontconfig, as this step does.
-      - name: Install the CJK fonts
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-list --format '%{file}\n' ':lang=ja:weight=regular' | grep .
-          fc-list --format '%{file}\n' ':lang=ja:weight=bold' | grep .
-
       # Temporal evidence reads audio and video through ffprobe, which neither
       # runner image ships.
       - name: Install FFmpeg
@@ -156,7 +130,7 @@ jobs:
             choco install ffmpeg --no-progress -y
           else
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
           fi
           ffprobe -version | head -n 1
 

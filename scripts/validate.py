@@ -1869,7 +1869,7 @@ def validate(
             + ", ".join(missing_default_pack_ids)
         )
     dependency_report = check_dependencies(root / metadata.pyproject_file,
-                                           capabilities=('sheet', 'temporal-media'))
+                                           capabilities=('temporal-media',))
     if not dependency_report.get("ok"):
         errors.append("project Python environment validation failed")
     from release_contract import check_dependency_artifacts

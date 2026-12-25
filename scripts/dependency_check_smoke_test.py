@@ -43,7 +43,6 @@ def check_with_versions(path: Path, versions: dict[str, str]) -> dict:
     with mock.patch.object(deps.importlib.metadata, "version", side_effect=version), \
             mock.patch.object(deps.importlib, "import_module", return_value=object()), \
             mock.patch.object(deps, "functional_checks", return_value=[]), \
-            mock.patch.object(deps, "with_sheet_fonts", side_effect=lambda report, texts: report), \
             mock.patch.object(deps, "with_ffprobe", side_effect=lambda report: report):
         return deps.check(path)
 
@@ -155,7 +154,7 @@ class EnvironmentReportTests(unittest.TestCase):
             with mock.patch.object(deps, "check_in", return_value=child) as check_in, \
                     mock.patch.object(deps, "ffprobe_report") as ffprobe_report:
                 report = deps.check_environment(venv, plan=([], None))
-        check_in.assert_called_once_with(str(deps.environment_python(venv)), capabilities=(), sheet_text=())
+        check_in.assert_called_once_with(str(deps.environment_python(venv)), capabilities=())
         ffprobe_report.assert_not_called()
         self.assertEqual((report["python"], report["ffprobe"]), ("3.12.0", child["ffprobe"]))
 
@@ -217,8 +216,7 @@ class FfprobeTests(unittest.TestCase):
         absent = {"required": True, "enables": deps.FFPROBE_ENABLES, "path": None, "runs": False, "version": None}
         passing = {"ok": True, "python": "3", "definition": "pyproject.toml", "dependencies": [], "errors": []}
         with mock.patch.object(deps, "_packages", return_value=passing), \
-                mock.patch.object(deps, "with_sheet_fonts", side_effect=lambda report, texts: report), \
-                mock.patch.object(deps, "ffprobe_report", return_value=absent):
+                    mock.patch.object(deps, "ffprobe_report", return_value=absent):
             report = deps.check(deps.PYPROJECT, capabilities=('temporal-media',))
         self.assertFalse(report["ok"])
         self.assertTrue(report["ffprobe"]["required"])
@@ -292,83 +290,20 @@ class DefinitionTests(unittest.TestCase):
         self.assertIn("does not satisfy", " ".join(report["errors"]))
 
 
-class SheetFontTests(unittest.TestCase):
-    TEXT = "\u65e5\u672c\u8a9e"
-
-    @staticmethod
-    def passing_environment():
-        return {"ok": True, "python": "3", "definition": "pyproject.toml",
-                "dependencies": [], "errors": []}
-
-    def test_missing_fonts_fail_before_rendering_and_name_both_weights(self):
-        from character_sheet_render import textmetrics
-        with mock.patch.object(textmetrics, "usable_cjk_font_files", return_value=[]):
-            report = deps.sheet_font_report([self.TEXT])
-        self.assertFalse(report["ok"])
-        self.assertFalse(report["roles"]["regular"]["ok"])
-        self.assertFalse(report["roles"]["bold"]["ok"])
-        self.assertIn("no usable CJK font", " ".join(report["errors"]))
-
-    def test_a_regular_font_does_not_satisfy_bold_text(self):
-        from character_sheet_render import textmetrics
-        font = Path("synthetic-regular.ttf")
-        with mock.patch.object(textmetrics, "usable_cjk_font_files",
-                               side_effect=lambda role: [font] if role == "regular" else []), \
-                mock.patch.object(textmetrics, "font_has_glyph", return_value=True):
-            report = deps.sheet_font_report([self.TEXT])
-        self.assertTrue(report["roles"]["regular"]["ok"])
-        self.assertFalse(report["roles"]["bold"]["ok"])
-        self.assertFalse(report["ok"])
-
-    def test_available_files_do_not_hide_missing_requested_glyphs(self):
-        from character_sheet_render import textmetrics
-        with mock.patch.object(textmetrics, "usable_cjk_font_files", return_value=[Path("synthetic.ttf")]), \
-                mock.patch.object(textmetrics, "font_has_glyph", return_value=False):
-            report = deps.sheet_font_report([self.TEXT])
-        self.assertFalse(report["ok"])
-        self.assertIn("U+65E5", " ".join(report["errors"]))
-
-    def test_sheet_capability_checks_representative_and_requested_text(self):
-        from character_sheet_render import textmetrics
-        with mock.patch.object(deps, "_packages", side_effect=lambda path: self.passing_environment()), \
-                mock.patch.object(deps, "ffprobe_report", return_value={"required": True, "runs": True}), \
-                mock.patch.object(textmetrics, "usable_cjk_font_files", return_value=[]):
+class ExternalToolCapabilityTests(unittest.TestCase):
+    def test_only_temporal_media_is_an_external_capability(self):
+        with mock.patch.object(deps, "_packages", side_effect=lambda path: {
+                "ok": True, "python": "3", "definition": "pyproject.toml",
+                "dependencies": [], "errors": []}), \
+                mock.patch.object(deps, "with_ffprobe", side_effect=lambda report: report) as media:
             ordinary = deps.check(deps.PYPROJECT)
-            sheet = deps.check(deps.PYPROJECT, capabilities=('sheet',))
-            requested = deps.check_environment(plan=([], None), sheet_text=[self.TEXT])
-        self.assertTrue(ordinary['ok'])
-        self.assertNotIn('sheet_fonts',ordinary)
-        self.assertNotIn('ffprobe',ordinary)
-        self.assertFalse(sheet['ok'])
-        self.assertEqual(sheet["sheet_fonts"]["checked_texts"], [deps.SHEET_TEXT])
-        self.assertFalse(requested["ok"])
-        self.assertEqual(requested["sheet_fonts"]["checked_texts"], [deps.SHEET_TEXT, self.TEXT])
-
-    def test_unselected_external_tools_do_not_run_or_block_an_operation(self):
-        with mock.patch.object(deps,'_packages',side_effect=lambda path:self.passing_environment()), \
-                mock.patch.object(deps,'with_sheet_fonts',side_effect=lambda report,texts:report) as sheet, \
-                mock.patch.object(deps,'with_ffprobe',side_effect=lambda report:report) as media:
-            deps.check(capabilities=('sheet',))
-            sheet.assert_called_once();media.assert_not_called()
-            sheet.reset_mock()
-            deps.check(capabilities=('temporal-media',))
-            media.assert_called_once();sheet.assert_not_called()
-
-    def test_virtual_environment_keeps_its_own_font_result_and_requested_text(self):
-        child = {**self.passing_environment(), "sheet_fonts": {"ok": False, "roles": {"bold": {"ok": False}}}}
-        child.update(ok=False, errors=["child environment has no bold font"])
-        completed = subprocess.CompletedProcess([], 1, stdout=json.dumps(child), stderr="")
-        with mock.patch.object(deps.subprocess, "run", return_value=completed) as run:
-            report = deps.check_in("python-in-env", sheet_text=[self.TEXT])
-        self.assertEqual(run.call_args.args[0][-1], "--sheet-text=" + self.TEXT)
-        self.assertEqual(report["sheet_fonts"], child["sheet_fonts"])
-        self.assertFalse(report["ok"])
-
-    def test_a_label_starting_with_a_hyphen_survives_the_real_child_cli(self):
-        text = "-" + self.TEXT
-        report = deps.check_in(sys.executable, sheet_text=[text])
-        self.assertEqual(report["definition"], "pyproject.toml")
-        self.assertEqual(report["sheet_fonts"]["checked_texts"], [deps.SHEET_TEXT, text])
+            self.assertTrue(ordinary["ok"])
+            self.assertNotIn("ffprobe", ordinary)
+            media.assert_not_called()
+            deps.check(deps.PYPROJECT, capabilities=("temporal-media",))
+            media.assert_called_once()
+            with self.assertRaisesRegex(ValueError, "unknown dependency capability: sheet"):
+                deps.check(deps.PYPROJECT, capabilities=("sheet",))
 
 
 def run_main(arguments, *, reports, run=None, terminal=None):

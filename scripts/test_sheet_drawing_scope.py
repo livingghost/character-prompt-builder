@@ -25,7 +25,7 @@ from character_sheet_render.profiles import (
 )
 from character_sheet_render.prompts import build_fill_prompt
 from character_sheet_render.resolution import apply_sheet_context, resolve_state_panels
-from character_sheet_render.textmetrics import build_raster_text_layer, segment_text_by_font
+from character_sheet_render.textmetrics import latin_label
 from state_protocol import validate_against_schema
 
 
@@ -189,7 +189,7 @@ class SheetDrawingScopeTests(unittest.TestCase):
             request_path = Path(result["panel_requests"])
             manifest = json.loads(request_path.read_text(encoding="utf-8"))
             requests = manifest["requests"]
-            self.assertEqual(layout, {**plan.layout, "raster_text": None})
+            self.assertEqual(layout, plan.layout)
             package = json.loads(Path(result["package"]).read_text(encoding="utf-8"))
             published_metadata = {key: copy.deepcopy(package[key]) for key in metadata}
             published_metadata["fill_transport"].pop("panel_requests_sha256")
@@ -246,74 +246,30 @@ class SheetDrawingScopeTests(unittest.TestCase):
 
     def test_planning_owns_its_text_and_geometry_without_publishing(self):
         profile, sheet = view_profile(), view_sheet()
-        sheet["fields"]["identity.name"] = "見本"
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             with mock.patch.object(board, 'rasterize_board', side_effect=AssertionError('Unexpected rasterization')), \
-                    mock.patch.object(board, 'build_raster_text_layer', side_effect=AssertionError('Unexpected text rasterization')), \
                     mock.patch.object(board, 'create_edit_mask', side_effect=AssertionError('Unexpected mask publication')):
                 first = build_sheet_plan(profile, sheet, sheet_dir=root, mode="scaffold")
                 layout, drawing = copy.deepcopy(first.layout), list(first.drawing)
-                overlays = copy.deepcopy(first.drawing.text_overlays)
                 sheet["fields"]["identity.name"] = "Second character"
                 profile["title"] = "Second sheet"
                 second = build_sheet_plan(profile, sheet, sheet_dir=root, mode="scaffold")
             self.assertEqual(list(root.iterdir()), [])
-            self.assertTrue(any(row['text'] == '見本' for row in overlays))
-            self.assertEqual(first.drawing.text_overlays, overlays)
-            self.assertEqual(first.drawing, drawing)
+            self.assertIn('Glass Serpent', "\n".join(first.drawing))
             self.assertEqual(first.layout, layout)
-            self.assertEqual(second.drawing.text_overlays, [])
+            self.assertEqual(list(first.drawing), drawing)
             self.assertNotEqual(first.drawing, second.drawing)
 
-    def test_bounded_text_preserves_fractional_positions_overlap_and_board_clipping(self):
-        from PIL import Image, ImageDraw, ImageFont
-        text = "見本"
-        width, height = 240, 160
-        overlays = [
-            {"text": text, "x": x, "y": y, "size": 22, "anchor": anchor,
-             "font_role": "regular", "weight": "400", "fill": fill}
-            for x, y, anchor, fill in [
-                (5.25, 20.5, "start", "#26221c"),
-                (17.5, 21.5, "start", "#cc3300"),
-                (-7.75, 80.25, "start", "#26221c"),
-                (231.5, 160.5, "end", "#26221c"),
-                (100.25, 120.5, "middle", "#26221c"),
-            ]
-        ]
-        expected = Image.new("RGBA", (width, height))
-        draw = ImageDraw.Draw(expected)
-        for overlay in overlays:
-            runs = [(ImageFont.truetype(str(path), overlay['size']), segment)
-                    for path, segment in segment_text_by_font(overlay['font_role'], overlay['text'])]
-            advances = [font.getlength(segment) for font, segment in runs]
-            x = overlay['x']
-            if overlay['anchor'] == 'end':
-                x -= sum(advances)
-            elif overlay['anchor'] == 'middle':
-                x -= sum(advances) / 2
-            for (font, segment), advance in zip(runs, advances):
-                draw.text((x, overlay['y']), segment, font=font, fill=overlay['fill'], anchor='ls')
-                x += advance
-        layers, manifest = build_raster_text_layer(width=width, height=height, overlays=overlays)
-        actual = Image.new("RGBA", (width, height))
-        for index, layer in enumerate(layers):
-            self.assertGreaterEqual(layer['x'], 0)
-            self.assertGreaterEqual(layer['y'], 0)
-            self.assertLessEqual(layer['x'] + layer['width'], width)
-            self.assertLessEqual(layer['y'] + layer['height'], height)
-            for other in layers[:index]:
-                self.assertFalse(layer['x'] < other['x'] + other['width']
-                                 and other['x'] < layer['x'] + layer['width']
-                                 and layer['y'] < other['y'] + other['height']
-                                 and other['y'] < layer['y'] + layer['height'])
-            with Image.open(io.BytesIO(base64.b64decode(layer['uri'].split(',', 1)[1]))) as region:
-                actual.paste(region, (layer['x'], layer['y']))
-        self.assertEqual(actual.tobytes(), expected.tobytes())
-        self.assertIsNotNone(actual.getbbox())
-        self.assertEqual(len(manifest['overlays']), len(overlays))
-        self.assertLess(sum(layer['width'] * layer['height'] for layer in layers), width * height // 2)
-        self.assertEqual(build_raster_text_layer(width=width, height=height, overlays=overlays), (layers, manifest))
+    def test_printed_labels_require_ascii_and_name_non_ascii_input(self):
+        profile, sheet = view_profile(), view_sheet()
+        sheet["fields"]["identity.name"] = "見本"
+        with tempfile.TemporaryDirectory() as temp, \
+                self.assertRaisesRegex(ValueError, "English.*見本"):
+            build_sheet_plan(profile, sheet, sheet_dir=Path(temp), mode="scaffold")
+        with self.assertRaisesRegex(ValueError, "ASCII"):
+            latin_label("café")
+        self.assertEqual(latin_label("  Quiet  tiger "), "Quiet tiger")
 
     def test_protected_region_guard_uses_threshold_and_clips_each_board_edge(self):
         from PIL import Image

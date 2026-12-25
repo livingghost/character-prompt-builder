@@ -1,9 +1,9 @@
 {
   "package": "character-prompt-builder",
-  "version": "2026.12.22.1",
+  "version": "2026.12.25.1",
   "version_scheme": "YYYY.MM.DD.N",
   "release_timezone": "UTC",
-  "generated_at": "2026-12-22",
+  "generated_at": "2026-12-25",
   "license": "GPL-3.0-only",
   "language": "English project content and canonical English retrieval; user-language interpretation belongs to the calling agent",
   "purpose": "state-aware expansion of character ideas into coherent model-aware image prompts",
@@ -82,7 +82,7 @@
     "included_in_archive": false
   },
   "file_count_excluding_manifest": 1322,
-  "total_bytes_excluding_manifest": 29739451,
+  "total_bytes_excluding_manifest": 29711344,
   "files": [
     {
       "path": ".agents/plugins/marketplace.json",
@@ -97,12 +97,12 @@
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 513,
-      "sha256": "46816ce49066d58cdc1f3c43232987fea181c5fae4e0d3b0aedfa7509240b4f5"
+      "sha256": "c83c1dbbda82978800b5bca27b5fae0f4df020fe7edbf99a6d287759bf068426"
     },
     {
       "path": ".codex-plugin/plugin.json",
       "bytes": 564,
-      "sha256": "29283e94f0c4a682900f8bb199b1a6b981325d215a98571f06dd0b2e362969ae"
+      "sha256": "112f207d37711665b70e7aeb64d3a4cd516e9487c0927ad731e2038623df037c"
     },
     {
       "path": ".python-version",
@@ -116,8 +116,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 193341,
-      "sha256": "bc0811656d13421b1c6527028f369a9fcaf7c658a421965ed470f6aabdb98565"
+      "bytes": 194048,
+      "sha256": "219a79e4c0c0295feb6888d6f3b3962ff4a2d1968d66613d27693e2ce0a6d025"
     },
     {
       "path": "CLAUDE.md",
@@ -131,8 +131,8 @@
     },
     {
       "path": "DEPENDENCIES.md",
-      "bytes": 11303,
-      "sha256": "1ae55a5d3d584db4b95c1b681a359a751d8af3682abf2d2e96b75db57b829a33"
+      "bytes": 10994,
+      "sha256": "b3653114f4ec11efed9586e43b43ad6bdf763cb315d98a1b5667a980110eb6ba"
     },
     {
       "path": "LICENSE",
@@ -146,8 +146,8 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 19974,
-      "sha256": "47bb98a9c5cd1802567c81dc61897e6742b6a7b39fdee0d817d2fbcd829aca14"
+      "bytes": 19941,
+      "sha256": "1d58fe2dd2e74e6dedf781fdecc62c05c00313e0842d845542bd093c37c36a8c"
     },
     {
       "path": "agents/openai.yaml",
@@ -171,8 +171,8 @@
     },
     {
       "path": "config/implementation-files.json",
-      "bytes": 40314,
-      "sha256": "ca3c8b6c35bfa1fb216861b0fa3341b8a2c738888810a61ee81433743b6563da"
+      "bytes": 40140,
+      "sha256": "d63352f50f078df21a68e55e18deb06c78e8c6a0c76b9a38d5bc99ef6e801719"
     },
     {
       "path": "config/integration-capabilities.json",
@@ -1761,8 +1761,8 @@
     },
     {
       "path": "knowledge/references/runtime/character-sheet-discipline.json",
-      "bytes": 70485,
-      "sha256": "f83d6fbda4ae3f5da39297a273082709b8320aa8d54620d1b486aa8bdfbd2aa5"
+      "bytes": 70362,
+      "sha256": "60a1c165e853f150194ecdb7c1f53a5fe6cf36c40c7b87c54d83e4045d3f407d"
     },
     {
       "path": "knowledge/references/runtime/craft-consultation.json",
@@ -2027,7 +2027,7 @@
     {
       "path": "package-manifest.toml",
       "bytes": 2145,
-      "sha256": "2178790f6c38b91b37c291807b53dd1a0936259507d734ea4c028239df42001b"
+      "sha256": "7e1b8e20fdb1bef3b7040038e83c062b8b417d24656e0a7edfe4641da065318c"
     },
     {
       "path": "packs/commons/pack.json",
@@ -2872,7 +2872,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 825,
-      "sha256": "71608a58e064a2a672da6b80a5ef8e52db5c529f8a8fa7c9235ae219f8d1fa9b"
+      "sha256": "fda1ee5e4859d8cdcc9d4bc80cdca45d6d3e13aa49806aa3735ea731d48828ae"
     },
     {
       "path": "references/adapters/gpt-image.md",
@@ -3026,8 +3026,8 @@
     },
     {
       "path": "references/maintenance/testing.md",
-      "bytes": 44123,
-      "sha256": "07f9112100c3e3bc921c9abf05940ea3f244df4468ae7b3735a459e68cdc182b"
+      "bytes": 44299,
+      "sha256": "7445c3be00bad391cc73104334ff75eae174e2dbd1326513d9b1aca1e0bde50b"
     },
     {
       "path": "references/model-prompt-recommendations.md",
@@ -3131,8 +3131,8 @@
     },
     {
       "path": "references/release/validation.md",
-      "bytes": 21478,
-      "sha256": "e5b90961d1631925d1c107126bad03476371256d333c74a73977378d0838170e"
+      "bytes": 21343,
+      "sha256": "757a50559660e12fee383f1bcf7a1c7cd0c5e8d122c07836f1c24a6fd995fb00"
     },
     {
       "path": "references/research/filmworld-design-notes.md",
@@ -3191,8 +3191,8 @@
     },
     {
       "path": "references/runtime/character-sheet-discipline.md",
-      "bytes": 68453,
-      "sha256": "558e9d10e3c1c51765f04714727b1fac991ac9eac02f94b3844b99144db3a662"
+      "bytes": 68330,
+      "sha256": "d4976f85afb87b627882576c7eb24ea0849f103fc983bfdec33f1272a92cf6db"
     },
     {
       "path": "references/runtime/craft-consultation.md",
@@ -4166,8 +4166,8 @@
     },
     {
       "path": "scripts/character_sheet_render/board.py",
-      "bytes": 51086,
-      "sha256": "4422148f85888561dfbecf8689bb98e18bca92a764da40cdb6d81e21239a44f4"
+      "bytes": 50795,
+      "sha256": "2d86c50092102c612b349729b82b3ba3ace7a4579d53300599ab9373f926a28c"
     },
     {
       "path": "scripts/character_sheet_render/coverage.py",
@@ -4201,18 +4201,18 @@
     },
     {
       "path": "scripts/character_sheet_render/textmetrics.py",
-      "bytes": 18465,
-      "sha256": "f020b25d3db54a2d9122d461e7a8eb89b085d69c5b1c52ef30111fb7df54dcc3"
+      "bytes": 4912,
+      "sha256": "54d059c8ddbc3853aa99ac549c832194d2edf507b9e724b7148f82018a01470d"
     },
     {
       "path": "scripts/character_sheet_smoke_test.py",
-      "bytes": 145029,
-      "sha256": "17a0b747ade634c65be21e0b7e23d893b22e35d76a3f986e63bc15518a2f6594"
+      "bytes": 139105,
+      "sha256": "a320109a995915543955ab039f9d20011192fa2f5876785f997b9ca2685ca47d"
     },
     {
       "path": "scripts/check_dependencies.py",
-      "bytes": 24548,
-      "sha256": "3660e7b5468f88274a5820586281520e4b503c14a57fcb49a6be4b774e8dacc6"
+      "bytes": 21969,
+      "sha256": "e3437889e4b614aec6a1f7edcd6c44f65c8d4087b91686f2e8c52946ca62df73"
     },
     {
       "path": "scripts/check_tag_prompt.py",
@@ -4271,8 +4271,8 @@
     },
     {
       "path": "scripts/dependency_check_smoke_test.py",
-      "bytes": 25905,
-      "sha256": "e0b709b743af7b045b2a1b4dddb3120d9b76552ecda5e9bc4d7d7f0bb0721455"
+      "bytes": 21962,
+      "sha256": "a6a9db3bdcd199afa915e77aaae7a318baf728daee326d3a854cb889cbdbc3da"
     },
     {
       "path": "scripts/direction_case_fixtures.py",
@@ -4326,8 +4326,8 @@
     },
     {
       "path": "scripts/execution_contract.py",
-      "bytes": 36939,
-      "sha256": "73ddc41c16f4c34f829aa632924b8e85ac958af7a1e21dc05f29cb64f967462a"
+      "bytes": 37532,
+      "sha256": "2db28cfb81c878b4e26a57c039ab0e6568369dad373211b546c54ceacdd71463"
     },
     {
       "path": "scripts/execution_lifecycle.py",
@@ -4711,8 +4711,8 @@
     },
     {
       "path": "scripts/package.py",
-      "bytes": 51111,
-      "sha256": "6a7e8240b0f72352b35b5c40c7f7f4ac4cff56d94f07e927ff1de84e297eec65"
+      "bytes": 50909,
+      "sha256": "da892bb8bbf1e15e7bcc052c9a2a04a62e04d84157fc74a3c12f589977d5e95f"
     },
     {
       "path": "scripts/package_full.py",
@@ -5316,8 +5316,8 @@
     },
     {
       "path": "scripts/release_file_operations_smoke_test.py",
-      "bytes": 53694,
-      "sha256": "a8bc633a464bbf74f4a50466035d2328735f0c22ec0dbf317169a08702da221d"
+      "bytes": 53633,
+      "sha256": "5ab991c02ee87518b72cfcae23f15645c4b9c6371394ea34e925c7271744612b"
     },
     {
       "path": "scripts/release_management_smoke_test.py",
@@ -5331,8 +5331,8 @@
     },
     {
       "path": "scripts/render_character_sheet.py",
-      "bytes": 9088,
-      "sha256": "c6a3c7eb169b347beac6e3098e8488ad08f09d2c453488a556e1df9d11d3bef5"
+      "bytes": 8915,
+      "sha256": "f59d138d2ee2400a91d2540b21d8027064d423f0992f572dd83228c1b2fe4546"
     },
     {
       "path": "scripts/render_contract.py",
@@ -5426,13 +5426,13 @@
     },
     {
       "path": "scripts/run_checks.py",
-      "bytes": 27453,
-      "sha256": "c41b98b0134c74535621f43625fc2bf84bdc97baeb7c1fa81e68d593c9122f4b"
+      "bytes": 28187,
+      "sha256": "35a96f40a900fbab9bb5f75229b104a18943f69cf2a4bb7fdf0feb3d221ff664"
     },
     {
       "path": "scripts/run_checks_smoke_test.py",
-      "bytes": 38901,
-      "sha256": "8b26e912f2d69f90fb71c97038c2280cbb4ff1af15c4acd074e47c6f71767a0b"
+      "bytes": 39534,
+      "sha256": "0f0a56e8716395ec5e74ddc5b4fba489b3c65d2e77449a0e65610b292b71a7d3"
     },
     {
       "path": "scripts/runtime_evidence.py",
@@ -5626,8 +5626,8 @@
     },
     {
       "path": "scripts/sheet_review.py",
-      "bytes": 13655,
-      "sha256": "46d4538cd88c1caf3c5f91a82bfac56f20d64e4e3f0488d71ba156ee6cde7423"
+      "bytes": 12960,
+      "sha256": "c0811c799e9a7ab19bac5e6dedfc91c18e6a5c14277c9f39e2210199a16c19f2"
     },
     {
       "path": "scripts/sheet_review_smoke_test.py",
@@ -5916,8 +5916,8 @@
     },
     {
       "path": "scripts/test_execution_replay.py",
-      "bytes": 37727,
-      "sha256": "55c0ed896f5c2e3610c6aeb9559c1f3afd5ddf95db3eaa237e36d37a16a7db2b"
+      "bytes": 37806,
+      "sha256": "e59fda0d4b512825c076547966a2c2d495f54ae774134cdb2ccbb8c9cae40bb3"
     },
     {
       "path": "scripts/test_expression_authoring.py",
@@ -5982,7 +5982,7 @@
     {
       "path": "scripts/test_pack_read_model.py",
       "bytes": 54761,
-      "sha256": "78eaa6ee8a15336ccbe20cdc00442be08d88f838a54ccb2dc824d79d703c22ec"
+      "sha256": "6edbfcc70792dc24ab3ee579c9c205a6f5246b40edc154e703372d45758f6252"
     },
     {
       "path": "scripts/test_pack_validation_cache.py",
@@ -6231,8 +6231,8 @@
     },
     {
       "path": "scripts/test_sheet_drawing_scope.py",
-      "bytes": 26873,
-      "sha256": "552a002679b492fe659d96f087936e41930b9eeec0089f51d1e5c1fe7aad79c2"
+      "bytes": 24170,
+      "sha256": "7a9fca1bc45f3bb4ef0c9f68f7533c4e81b15d0610049f2f68f252d62b692936"
     },
     {
       "path": "scripts/test_studio_placement.py",
@@ -6286,8 +6286,8 @@
     },
     {
       "path": "scripts/validate.py",
-      "bytes": 127431,
-      "sha256": "145b0a04419cc6e62745a8a3c203053d853d508ff5a7ed87cbcd3749470480f9"
+      "bytes": 127423,
+      "sha256": "6ad4fe0f04c854d5ffe864637fd1f2c7013d1ff310a5dc3021f754ea47fd3df9"
     },
     {
       "path": "scripts/validate_catalog_site.py",
@@ -6692,7 +6692,7 @@
     {
       "path": "uv.lock",
       "bytes": 113758,
-      "sha256": "ead9d8b18f8b014608dfa5a21c81495db0e803d5175e7fd6abe209bd2e370723"
+      "sha256": "2682aa241c6aa9fe248f0b29489442b9fa92d4e8b984a977a6f93508bd41f10c"
     }
   ]
 }

@@ -113,24 +113,17 @@ def _resolve(item: dict, *, anchor: bool, documents: dict | None = None, verifie
     return {**item,'sheet':str(sidecar),'artifact':copy.deepcopy(artifact)}, image
 
 
-def _label(draw, xy: tuple[int,int], text: str, max_width: int, regular_fonts) -> None:
-    """Use the repository's bundled/system font coverage, retaining full labels in JSON."""
-    from character_sheet_render.textmetrics import font_at_16px, segment_text_by_font
-    x,y = xy
-    try:
-        runs = segment_text_by_font('regular', text, usable=regular_fonts())
-        for path, run in runs:
-            font = font_at_16px(path)
-            width = draw.textlength(run,font=font)
-            if x+width>xy[0]+max_width:
-                # Labels are identifiers, not evidence. The JSON preserves the full text.
-                draw.text((x,y),'…',font=font,fill='#111111'); break
-            draw.text((x,y),run,font=font,fill='#111111'); x+=width
-    except (ValueError,OSError,ImportError):
-        draw.text((x,y),text[:70],fill='#111111')
+def _label(draw, xy: tuple[int,int], text: str, max_width: int) -> None:
+    """Draw the label prefix that fits, keeping the full text in the JSON report."""
+    from PIL import ImageFont
+    font = ImageFont.load_default()
+    shown = ''.join(ch if ord(ch) < 128 else '?' for ch in text)
+    while shown and draw.textlength(shown, font=font) > max_width:
+        shown = shown[:-1]
+    draw.text(xy, shown, font=font, fill='#111111')
 
 
-def _montage(anchor, candidates, *, heads: bool, cell: int, regular_fonts):
+def _montage(anchor, candidates, *, heads: bool, cell: int):
     from PIL import Image, ImageOps, ImageDraw
     gutter, title = 16, 36
     canvas = Image.new('RGB',(2*cell+3*gutter,len(candidates)*(cell+title+gutter)+gutter),'#ffffff')
@@ -139,9 +132,9 @@ def _montage(anchor, candidates, *, heads: bool, cell: int, regular_fonts):
         top = gutter + index*(cell+title+gutter)
         for column, (item,image) in enumerate((anchor,candidate)):
             left = gutter + column*(cell+gutter)
-            _label(draw,(left,top),('Anchor: ' if column==0 else 'Candidate: ')+item['label'],cell,regular_fonts)
+            _label(draw,(left,top),('Anchor: ' if column==0 else 'Candidate: ')+item['label'],cell)
             if heads and item['head'] is None:
-                _label(draw,(left,top+title),'Head crop not supplied; no anatomy inferred.',cell,regular_fonts)
+                _label(draw,(left,top+title),'Head crop not supplied; no anatomy inferred.',cell)
                 continue
             selected = _crop(image,item['head']) if heads else image
             reduced = ImageOps.contain(selected,(cell,cell),Image.Resampling.LANCZOS)
@@ -189,11 +182,6 @@ def build_review(anchor: dict, candidates: Sequence[dict], regions: Sequence[dic
     staging = Path(tempfile.mkdtemp(prefix='.sheet-review-', dir=out_dir.parent))
     try:
         from publication_artifacts import StagedArtifacts
-        from character_sheet_render.textmetrics import usable_cjk_font_files
-        from functools import cache
-        @cache
-        def regular_fonts():
-            return usable_cjk_font_files('regular')
 
         artifacts = StagedArtifacts(staging)
         for region in regions:
@@ -216,7 +204,7 @@ def build_review(anchor: dict, candidates: Sequence[dict], regions: Sequence[dic
                         comparison['candidates'].append({'label':item['label'], 'artifact_id':item['artifact']['artifact_id'],
                                                         **measured, 'delta_from_anchor':delta})
                 for kind in ('full', 'head'):
-                    image = _montage(resolved_anchor, page, heads=kind=='head', cell=cell_size, regular_fonts=regular_fonts)
+                    image = _montage(resolved_anchor, page, heads=kind=='head', cell=cell_size)
                     try:
                         raw = io.BytesIO(); image.save(raw, format='PNG')
                         name = f'{kind}-{start//pairs_per_page+1:03d}.png'

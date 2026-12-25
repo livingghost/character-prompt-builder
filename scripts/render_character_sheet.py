@@ -160,7 +160,6 @@ from character_sheet_render.sheetdata import (
 from character_sheet_render.textmetrics import (
     DISABLED,
     FONT_FAMILY,
-    FULLWIDTH_TEXT_UNIT,
     INK,
     LATIN_TEXT_UNIT,
     MUTED,
@@ -169,17 +168,11 @@ from character_sheet_render.textmetrics import (
     REFERENCE_GUIDE,
     SCAFFOLD_GUIDE,
     SOFT,
-    build_raster_text_layer,
-    cjk_font_candidates,
-    contains_cjk,
-    contains_fullwidth_glyphs,
     estimated_text_units,
     fit_title_size,
     fit_wrapped_text,
     make_svg_text,
     make_wrapped_svg_text,
-    raster_font_role,
-    resolve_cjk_fonts,
     wrap_lines,
 )
 

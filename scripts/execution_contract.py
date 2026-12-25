@@ -774,6 +774,7 @@ def file_lock(path: Path, *, follow_symlinks: bool = False, read_only: bool = Fa
     held = getattr(_held_file_locks, 'paths', None)
     if held is None:
         held = _held_file_locks.paths = {}
+        _held_file_locks.identities = {}
     if key in held:
         yield
         return
@@ -795,9 +796,11 @@ def file_lock(path: Path, *, follow_symlinks: bool = False, read_only: bool = Fa
             raise
         _release_file_lock(stream)
     held[key] = stream
+    _held_file_locks.identities[key] = opened
     try:
         yield
     finally:
+        _held_file_locks.identities.pop(key, None)
         _release_file_lock(held.pop(key))
 
 
@@ -834,12 +837,18 @@ def replace_file(source: Path, target: Path, *, retry: bool = False) -> None:
     key = _file_lock_key(target) if held else None
     owner = held.get(key) if held else None
     pending = _open_lock_stream(source) if owner is not None else None
+    pending_opened = os.fstat(pending.fileno()) if pending is not None else None
 
     def publish():
         if owner is not None:
-            if not os.path.samestat(os.fstat(owner.fileno()), target.stat()):
+            # Compare the identity recorded when the owner was opened: on some
+            # mounts an old descriptor's fstat reports the replacement's inode.
+            owner_identity = getattr(_held_file_locks, 'identities', {}).get(key)
+            if owner_identity is None:
+                owner_identity = os.fstat(owner.fileno())
+            if not os.path.samestat(owner_identity, target.stat()):
                 raise ValueError('the owned data file was replaced outside its update scope')
-            if not os.path.samestat(os.fstat(pending.fileno()), source.stat()):
+            if not os.path.samestat(pending_opened, source.stat()):
                 raise ValueError('the pending replacement changed before publication')
             if os.name == 'nt':
                 _rename_open_windows(source, target)
@@ -859,6 +868,7 @@ def replace_file(source: Path, target: Path, *, retry: bool = False) -> None:
         raise
     if pending is not None:
         held[key] = pending
+        _held_file_locks.identities[key] = pending_opened
         _release_file_lock(owner)
 
 

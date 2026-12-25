@@ -200,6 +200,7 @@ class Runner(unittest.TestCase):
         previous_temporary = tempfile.tempdir
         previous_environment = {name: os.environ.get(name) for name in ("TMPDIR", "TMP", "TEMP")}
         parent_temporaries = []
+        temporary_roots = []
         original_runtime = run_checks.command_runtime
         def observe_parent(out, index, *, seed=None):
             with tempfile.TemporaryDirectory() as temporary:
@@ -216,9 +217,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(0, code, printed)
         self.assertEqual(tempfile.tempdir, previous_temporary)
         self.assertEqual({name: os.environ.get(name) for name in previous_environment}, previous_environment)
-        temporary_root = (self.out / "temporary").resolve()
         self.assertEqual(len(parent_temporaries), 2)
-        self.assertTrue(all(path.is_relative_to(temporary_root) for path in parent_temporaries))
         default = json.loads((ROOT / "config/default-pack-state.json").read_text(encoding="utf-8"))
         roots = set()
         homes = set()
@@ -235,6 +234,7 @@ class Runner(unittest.TestCase):
             self.assertEqual(observed["native_workers"], {
                 name: "2" for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OPENCV_FOR_THREADS_NUM")})
             temporary_directories.add(observed["temporary_directory"])
+            temporary_root = Path(observed["temporary_directory"])
             expected_environment = {name: str(temporary_root) for name in ("TMPDIR", "TMP", "TEMP")}
             self.assertEqual(observed["temporary_environment"], expected_environment)
             self.assertEqual(observed["grandchild"]["environment"], expected_environment)
@@ -256,6 +256,12 @@ class Runner(unittest.TestCase):
         self.assertEqual({Path(command["runtime_home"]) for command in summary["commands"]}, homes)
         self.assertTrue(all(command["runtime_seed"] is None for command in summary["commands"]))
         self.assertEqual(temporary_directories, {context["temporary_directory"]})
+        assert_root = Path(context["temporary_directory"]).resolve()
+        self.assertEqual(assert_root, temporary_root.resolve())
+        self.assertTrue(all(path.is_relative_to(assert_root) for path in parent_temporaries))
+        self.assertTrue(assert_root.name.startswith("cpb-checks-"))
+        self.assertFalse(assert_root.is_relative_to(self.out.resolve()))
+        self.assertFalse(assert_root.exists())
         self.assertIn("CLI-help workers per suite: 2", printed)
         self.assertIn(f"temporary files: {context['temporary_directory']}", printed)
         self.assertIn(f"workers: 2 (explicit); available CPUs: {context['available_cpus']} ({context['cpu_source']})", printed)
@@ -298,9 +304,11 @@ class Runner(unittest.TestCase):
 
         class TimedDirectory(original_directory):
             def cleanup(self):
-                summary_seen_during_cleanup.append((out / "summary.json").exists())
+                before_summary = not (out / "summary.json").exists()
+                summary_seen_during_cleanup.append(before_summary)
                 super().cleanup()
-                clock[0] += 4
+                if before_summary:
+                    clock[0] += 4
 
         with mock.patch.object(run_checks, "time", SimpleNamespace(monotonic=lambda: clock[0])), \
                 mock.patch.object(run_checks, "execution_context", return_value=context), \
@@ -316,7 +324,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(summary["timings_seconds"], {"setup": 0, "copy": 2, "bytecode": 5, "commands": 4, "cleanup": 4})
         self.assertGreater(summary["bytecode_files"], 0)
         self.assertEqual(summary["commands"][0]["seconds"], 3)
-        self.assertEqual(summary_seen_during_cleanup, [False])
+        self.assertEqual(summary_seen_during_cleanup, [True, False])
         observed = json.loads((self.out / "001.log").read_text(encoding="utf-8"))
         self.assertFalse(Path(observed["cwd"]).exists())
         self.assertIn("in 15.0s with 1 workers", printed)
@@ -331,14 +339,17 @@ class Runner(unittest.TestCase):
                     ("explicit reader", [sys.executable, probe, run_checks.PACK_RUNTIME, str(barrier), "first"]),
                     ("default reader", [sys.executable, probe, "", str(barrier), "second"])]
         self.out.mkdir()
-        with contextlib.redirect_stdout(io.StringIO()):
-            commands = run_checks._run(selected, jobs=2, child_workers=1, out=self.out, root=ROOT)
+        source = run_checks.copy_check_tree(ROOT, self.work / "catalog-source")
+        state = source / "config/default-pack-state.json"
+        with contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(run_checks, "DEFAULT_PACK_STATE", state):
+            commands = run_checks._run(selected, jobs=2, child_workers=1, out=self.out, root=source)
         for command in commands:
             self.assertEqual(command['exit'], 0, Path(command['log']).read_text(encoding='utf-8'))
         seed = Path(commands[0]["runtime_home"])
         self.assertIsNone(commands[0]["runtime_seed"])
         self.assertEqual(json.loads((seed / "pack-state.json").read_text(encoding="utf-8")),
-                         json.loads((ROOT / "config/default-pack-state.json").read_text(encoding="utf-8")))
+                         json.loads(state.read_text(encoding="utf-8")))
         for index, owner in ((2, "first"), (3, "second")):
             command = commands[index - 1]
             self.assertEqual(command["runtime_seed"], str(seed))
